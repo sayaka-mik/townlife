@@ -7,13 +7,14 @@ Each cycle:
   2. Deterministic verifier (scripts/verify_game.py) checks JS syntax + headless Chromium runtime & screenshots.
      - If verification fails, Builder gets 1 targeted fix attempt before stopping cleanly.
   3. Git commit + tag + full standalone physical backup in ../backup/townlife_<version>_<timestamp>/.
-  4. Reviewer / Game Director (Claude Opus 5.5 by default, read-only plan mode) inspects diff,
-     verify report, and screenshots, writing concrete feedback + next-cycle instructions to LOOP_REVIEW.md.
-  5. Human-readable summary is appended to CHANGELOG_LOOP.md.
+  4. Optional opt-in GitHub push (--git-push) so live GitHub Pages updates right after each verified cycle.
+  5. Reviewer / Game Director (Claude Opus 5.5 Low by default; Opus 5.5 Medium on final cycle, read-only plan mode)
+     inspects diff, verify report, and screenshots, writing concrete feedback + next-cycle instructions to LOOP_REVIEW.md.
+  6. Human-readable summary is appended to CHANGELOG_LOOP.md (and pushed if --git-push is enabled).
 
 Usage:
-  python3 scripts/auto_loop.py --cycles 3
-  python3 scripts/auto_loop.py --cycles 2 --dry-run
+  python3 scripts/auto_loop.py --cycles 5 --git-push
+  python3 scripts/auto_loop.py --cycles 5 --git-push --dry-run
 """
 
 from __future__ import annotations
@@ -28,7 +29,6 @@ import time
 from pathlib import Path
 from typing import Any
 
-# Allow importing sibling helper
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIR.parent
 sys.path.insert(0, str(SCRIPT_DIR))
@@ -83,6 +83,30 @@ def git_dirty() -> bool:
 def git_head_short() -> str:
     r = run_cmd(["git", "rev-parse", "--short", "HEAD"])
     return r.stdout.strip() or "unknown"
+
+
+def git_current_branch() -> str:
+    r = run_cmd(["git", "rev-parse", "--abbrev-ref", "HEAD"])
+    return r.stdout.strip() or "main"
+
+
+def git_has_remote(remote: str = "origin") -> bool:
+    r = run_cmd(["git", "remote", "get-url", remote])
+    return r.returncode == 0 and bool(r.stdout.strip())
+
+
+def git_push_best_effort(remote: str = "origin", tag: str | None = None) -> bool:
+    branch = git_current_branch()
+    r = run_cmd(["git", "push", remote, branch], timeout_sec=120)
+    if r.returncode != 0:
+        log_line(f"[WARN] git push {remote} {branch} failed: {(r.stderr or r.stdout).strip()[:300]}")
+        return False
+    if tag:
+        rt = run_cmd(["git", "push", remote, tag], timeout_sec=60)
+        if rt.returncode != 0:
+            log_line(f"[WARN] git push tag {tag} failed: {(rt.stderr or rt.stdout).strip()[:200]}")
+    log_line(f"[PUSH] Pushed {branch}" + (f" + tag {tag}" if tag else "") + f" to {remote}")
+    return True
 
 
 def git_diff_stat(base_sha: str, target_sha: str = "HEAD") -> str:
@@ -163,7 +187,10 @@ def run_agy(
         cmd.extend(["--mode", mode])
 
     if dry_run:
-        log_line(f"[DRY-RUN] Would run: agy -p <{len(prompt)} chars> --model {model} --mode {mode or 'default'} --print-timeout {timeout_str}")
+        log_line(
+            f"[DRY-RUN] Would run: agy -p <{len(prompt)} chars> --model {model} "
+            f"--mode {mode or 'default'} --print-timeout {timeout_str}"
+        )
         if log_path:
             log_path.parent.mkdir(parents=True, exist_ok=True)
             log_path.write_text(f"[DRY-RUN PROMPT]\n{prompt}\n", encoding="utf-8")
@@ -210,7 +237,7 @@ def build_builder_prompt(cycle_num: int, total_cycles: int, version_tag: str) ->
     has_review = REVIEW_FILE.exists() and bool(REVIEW_FILE.read_text(encoding="utf-8").strip())
     review_instruction = (
         "1) 먼저 `AGENTS.md`, `LOOP_STATE.md`, 그리고 직전 검수자가 남긴 `LOOP_REVIEW.md`를 읽으세요.\n"
-        "   - `LOOP_REVIEW.md`에 지정된 버그 수정 또는 다음 사이클 우선 작업이 있으면 그것을 최우선으로 수행하세요.\n"
+        "   - `LOOP_STATE.md`의 현재 배치 미완료 항목 중 최상단 1개 항목을 기본 목표로 삼되, `LOOP_REVIEW.md`에 지정된 버그 수정/지시사항도 함께 반영하세요.\n"
         if has_review
         else "1) 먼저 `AGENTS.md`와 `LOOP_STATE.md`를 읽으세요.\n"
         "   - `LOOP_STATE.md`의 미완료 백로그 중 최상단 1개 항목만 이번 사이클 목표로 선택해 완결하세요.\n"
@@ -219,18 +246,19 @@ def build_builder_prompt(cycle_num: int, total_cycles: int, version_tag: str) ->
 현재 자동 개발 루프 **사이클 {cycle_num}/{total_cycles}** (`{version_tag}`)을 수행합니다.
 
 ### 작업 규칙 (필수)
-{review_instruction}2) **범위 엄수**: 한 사이클에 욕심내서 여러 페이즈를 다 하지 마세요. **딱 1개의 기능 슬라이스(또는 검수 지적 수정 + 소규모 기능 1개)**를 깔끔하게 끝까지 작동하도록 완성하세요.
+{review_instruction}2) **범위 엄수**: 한 사이클에 욕심내서 여러 항목을 다 하지 마세요. **딱 1개의 로드맵 항목(예: B1, B2...) + 직전 검수의 경미한 버그 수정**만 깔끔하게 끝까지 작동하도록 완성하세요.
 3) **절대 금지**:
    - `../openworldgame/`은 절대 수정하지 마세요.
    - `AGENTS.md`가 금지한 요소(전투/몬스터/스태미나 고갈 페널티/복잡한 컨베이어 자동화/빌드 도구 도입)를 넣지 마세요.
    - Zero-Build Native ES Modules (`index.html` + `src/*.js`) 및 모바일 가로 화면(`100vw × 100dvh`) 호환을 유지하세요.
-   - `git commit`이나 `../backup` 복사는 외부 파이썬 루프가 자동 처리하므로 직접 실행하지 마세요.
+   - `git commit`, `git push`, `../backup` 복사는 외부 파이썬 루프가 자동 처리하므로 직접 실행하지 마세요.
 4) **자체 검증**:
    - 수정이 끝나면 반드시 `python3 scripts/verify_game.py --quick`을 실행해 모든 JS 문법 오류가 0건인지 확인하세요.
+   - 기존 세이브(`townlife_save_v1`)와의 하위 호환성을 반드시 유지하세요.
    - `LOOP_STATE.md`의 체크박스와 사이클 작업 기록을 최신 상태로 갱신하세요.
 5) **최종 응답 형식 (반드시 마지막 2줄에 포함)**:
    - 변경 내용을 대표하는 짧은 영문 슬러그와 한국어 1줄 요약을 아래 형식으로 출력하세요:
-VERSION_SLUG: <short_english_slug_like_pumpkin_apple_crops>
+VERSION_SLUG: <short_english_slug_like_morning_report_and_balance>
 SUMMARY: <이번 사이클에 구현/수정한 핵심 내용 한국어 1~2문장 요약>
 """
 
@@ -268,9 +296,9 @@ def build_reviewer_prompt(
     is_last = cycle_num >= total_cycles
 
     next_section = (
-        "이번이 이번 배치의 마지막 사이클입니다. 사용자가 복귀해 직접 플레이할 때 확인하면 좋을 포인트와, 다음 배치(이후 사이클) 추천 작업 2개를 정리하세요."
+        "이번이 이번 배치의 마지막 사이클입니다. 사용자가 복귀해 직접 플레이할 때 확인하면 좋을 포인트와, 다음 배치 추천 작업 2개를 정리하세요."
         if is_last
-        else f"다음 사이클({cycle_num + 1}/{total_cycles})에서 Builder가 수행할 **구체적이고 작은 목표 1개**(버그가 있으면 버그 수정 포함, 완료 기준 3줄 이내)를 명확히 지시하세요."
+        else f"다음 사이클({cycle_num + 1}/{total_cycles})에서 Builder가 수행할 **구체적이고 작은 목표 1개**(`LOOP_STATE.md` 다음 미완료 항목 기준 + 이번에 발견한 버그 수정 포함, 완료 기준 3줄 이내)를 명확히 지시하세요."
     )
 
     return f"""당신은 TownLife(3D 개척·구획 정리 타이쿤)의 **검수자 겸 게임 디렉터(Reviewer)**입니다.
@@ -306,7 +334,7 @@ def build_reviewer_prompt(
 
 ### 출력 형식 (한국어, 간결하게)
 1. **판정**: PASS / NEEDS_FIX (치명적 버그·렌더링 깨짐·세이브 누락·AGENTS.md 위반 여부)
-2. **타이쿤 재미·밸런스·UX 피드백** (3~5개 불릿 — 초보 개발자가 놓치기 쉬운 게임성·경제 루프·조작감 위주)
+2. **타이쿤 재미·밸런스·UX 피드백** (3~5개 불릿 — 게임성·경제 루프·조작감·모바일 가로 레이아웃 위주)
 3. **다음 사이클 지시사항**: {next_section}
 """
 
@@ -320,17 +348,19 @@ def append_changelog(
     verify_json: dict[str, Any],
     review_excerpt: str,
     cycle_num: int,
+    pushed: bool = False,
 ) -> None:
     desktop_shot = f"loop_logs/screenshots/cycle_{cycle_num}_desktop.png"
     mobile_shot = f"loop_logs/screenshots/cycle_{cycle_num}_mobile.png"
     browser = verify_json.get("browser") or {}
     d_metrics = (browser.get("desktop") or {}).get("metrics") or {}
     m_metrics = (browser.get("mobile") or {}).get("metrics") or {}
+    push_note = " (GitHub 푸시 완료)" if pushed else ""
 
     entry = f"""
 ## {version_tag} ({datetime.datetime.now().strftime("%Y-%m-%d %H:%M")})
 - **핵심 변경**: {summary}
-- **Git 커밋**: `{commit_sha}`
+- **Git 커밋**: `{commit_sha}`{push_note}
 - **물리 백업 폴더**: `{backup_path}`
 - **자동 검증**: {"✅ 통과" if verify_ok else "⚠️ 주의/실패"} (JS {verify_json.get("syntax", {}).get("checked_files", "?")}개 검사, Desktop canvas `{d_metrics.get("canvasWidth", "?")}×{d_metrics.get("canvasHeight", "?")}`, Mobile overflowX=`{m_metrics.get("overflowX", "?")}`)
 - **스크린샷**: `{desktop_shot}`, `{mobile_shot}`
@@ -356,12 +386,23 @@ def print_usage_best_effort() -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="TownLife autonomous Builder <-> Reviewer loop")
-    parser.add_argument("--cycles", type=int, default=3, help="Number of cycles to run (default: 3)")
+    parser.add_argument("--cycles", type=int, default=5, help="Number of cycles to run (default: 5)")
     parser.add_argument("--builder-model", default="gemini-helium-high", help="Model ID for Builder")
-    parser.add_argument("--reviewer-model", default="claude-opus-5-5-medium", help="Model ID for Reviewer")
+    parser.add_argument("--reviewer-model", default="claude-opus-5-5-low", help="Model ID for Reviewer (cycles 1..N-1)")
+    parser.add_argument(
+        "--final-reviewer-model",
+        default="claude-opus-5-5-medium",
+        help="Model ID for Reviewer on the final cycle (default: claude-opus-5-5-medium)",
+    )
     parser.add_argument("--builder-timeout", default="12m", help="Per-turn timeout for Builder (default: 12m)")
     parser.add_argument("--reviewer-timeout", default="6m", help="Per-turn timeout for Reviewer (default: 6m)")
     parser.add_argument("--backup-dir", default=str(PROJECT_ROOT.parent / "backup"), help="Physical backup root")
+    parser.add_argument(
+        "--git-push",
+        action="store_true",
+        help="Opt-in: push verified commits & tags to origin after each cycle (for live GitHub Pages)",
+    )
+    parser.add_argument("--git-remote", default="origin", help="Git remote name when --git-push is set")
     parser.add_argument("--skip-reviewer", action="store_true", help="Run Builder + verify + backup only")
     parser.add_argument("--dry-run", action="store_true", help="Print steps and prompts without invoking agy")
     args = parser.parse_args()
@@ -370,11 +411,15 @@ def main() -> int:
     backup_root = Path(args.backup_dir).resolve()
 
     log_line("============================================================")
-    log_line(f"TownLife Auto Loop Start | cycles={args.cycles} | dry_run={args.dry_run}")
+    log_line(f"TownLife Auto Loop Start | cycles={args.cycles} | dry_run={args.dry_run} | git_push={args.git_push}")
     log_line(f"Builder  : {args.builder_model} (timeout={args.builder_timeout})")
-    log_line(f"Reviewer : {args.reviewer_model} (timeout={args.reviewer_timeout})")
+    log_line(f"Reviewer : {args.reviewer_model} (final={args.final_reviewer_model}, timeout={args.reviewer_timeout})")
     log_line(f"Backup   : {backup_root}")
     log_line("============================================================")
+
+    if args.git_push and not git_has_remote(args.git_remote):
+        log_line(f"[ERROR] --git-push requested, but git remote '{args.git_remote}' is not configured.")
+        return 2
 
     if not args.dry_run and git_dirty():
         log_line("Working tree has uncommitted changes before start. Please commit or stash first.")
@@ -386,6 +431,7 @@ def main() -> int:
         ver_num = start_ver_idx + idx - 1
         version_prefix = f"v0.{ver_num}"
         base_sha = git_head_short()
+        reviewer_model = args.final_reviewer_model if idx == args.cycles else args.reviewer_model
         log_line(f"\n>>> [Cycle {idx}/{args.cycles}] Starting {version_prefix} (base={base_sha})")
 
         # 1. Builder turn
@@ -454,16 +500,19 @@ def main() -> int:
                 verify_json=verify_json,
                 review_excerpt="자동 검증 실패로 안전 중단되었습니다. `loop_logs/`를 확인해 주세요.",
                 cycle_num=idx,
+                pushed=False,
             )
             run_cmd(["git", "add", "CHANGELOG_LOOP.md"])
             run_cmd(["git", "commit", "-m", f"docs: record cycle {idx} verify failure"])
             return 1
 
-        # 3. Git commit + Tag + Physical Backup in ../backup/
+        # 3. Git commit + Tag + Physical Backup in ../backup/ (+ optional push)
         diff_stat = ""
         diff_patch = ""
         commit_sha = base_sha
         backup_path_str = "(dry-run)"
+        git_tag = version_tag.replace("_", "-", 1)
+        pushed_code = False
 
         if not args.dry_run:
             run_cmd(["git", "add", "-A"])
@@ -472,7 +521,7 @@ def main() -> int:
                 log_line(f"[Cycle {idx}] git commit failed: {c_res.stderr}")
                 return 1
             commit_sha = git_head_short()
-            run_cmd(["git", "tag", "-f", version_tag.replace("_", "-", 1)])
+            run_cmd(["git", "tag", "-f", git_tag])
             diff_stat = git_diff_stat(base_sha, commit_sha)
             diff_patch = git_diff_patch(base_sha, commit_sha)
 
@@ -485,8 +534,13 @@ def main() -> int:
             )
             backup_path_str = str(dest)
             log_line(f"[Cycle {idx}] Physical backup saved -> {backup_path_str}")
+
+            if args.git_push:
+                pushed_code = git_push_best_effort(args.git_remote, tag=git_tag)
         else:
             log_line(f"[DRY-RUN] Would git commit & copy backup to {backup_root}/townlife_{version_tag}_<ts>")
+            if args.git_push:
+                log_line(f"[DRY-RUN] Would git push {args.git_remote} main + tag {git_tag}")
 
         # 4. Reviewer turn (read-only plan mode)
         review_text = ""
@@ -502,10 +556,10 @@ def main() -> int:
                 backup_path=backup_path_str,
             )
             r_log = LOG_DIR / f"cycle_{idx}_reviewer.log"
-            log_line(f"[Cycle {idx}] Running Reviewer ({args.reviewer_model}, read-only plan mode)...")
+            log_line(f"[Cycle {idx}] Running Reviewer ({reviewer_model}, read-only plan mode)...")
             rc_r, out_r, err_r = run_agy(
                 prompt=r_prompt,
-                model=args.reviewer_model,
+                model=reviewer_model,
                 timeout_str=args.reviewer_timeout,
                 mode="plan",
                 log_path=r_log,
@@ -515,7 +569,6 @@ def main() -> int:
                 log_line(f"[Cycle {idx}] Reviewer exited with rc={rc_r}. See {r_log}")
                 if looks_like_quota_error(f"{out_r}\n{err_r}"):
                     log_line("[STOP] Quota or rate limit detected during Reviewer turn.")
-                    # Still record Builder's completed backup in CHANGELOG before stopping!
                     if not args.dry_run:
                         append_changelog(
                             version_tag=version_tag,
@@ -526,9 +579,12 @@ def main() -> int:
                             verify_json=verify_json,
                             review_excerpt="(Reviewer 쿼터 한도로 검수 생략 — Builder 변경 및 백업은 정상 완료)",
                             cycle_num=idx,
+                            pushed=pushed_code,
                         )
                         run_cmd(["git", "add", "CHANGELOG_LOOP.md"])
                         run_cmd(["git", "commit", "-m", f"docs: changelog for {version_tag}"])
+                        if args.git_push:
+                            git_push_best_effort(args.git_remote)
                     return 0
             else:
                 review_text = out_r.strip()
@@ -550,12 +606,15 @@ def main() -> int:
                 verify_json=verify_json,
                 review_excerpt=review_text[:2000],
                 cycle_num=idx,
+                pushed=pushed_code,
             )
             doc_files = [str(p.name) for p in (CHANGELOG_FILE, REVIEW_FILE, STATE_FILE) if p.exists()]
             if doc_files:
                 run_cmd(["git", "add", *doc_files])
             if git_dirty():
                 run_cmd(["git", "commit", "-m", f"docs: review & changelog for {version_tag}"])
+                if args.git_push:
+                    git_push_best_effort(args.git_remote)
 
         log_line(f"<<< [Cycle {idx}/{args.cycles}] Completed {version_tag}!")
 
