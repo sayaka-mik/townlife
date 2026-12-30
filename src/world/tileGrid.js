@@ -114,42 +114,44 @@ export class TileGridSystem {
     this.pierPostInst.frustumCulled = false;
     this.pierPostInst.count = 0;
 
-    // 4. Wheat Crop Stages 0 (seed), 1 (sprout), 2 (golden ripe!)
-    const seedGeom = new THREE.ConeGeometry(0.26, 0.24, 5);
-    seedGeom.translate(0, 0.12, 0);
+    // 4. Wheat Crop Stages 0 (sprout blades), 1 (green multi-stalk bundle), 2 (golden drooping wheat sheaves!)
+    const seedGeom = this._buildWheatSeedGeometry();
     const seedMat = new THREE.MeshStandardMaterial({
-      color: 0x99b854,
+      vertexColors: true,
       flatShading: true,
-      roughness: 0.85,
+      roughness: 0.8,
     });
     this.wheatSeedInst = new THREE.InstancedMesh(seedGeom, seedMat, MAX_INSTANCES);
     this.wheatSeedInst.frustumCulled = false;
     this.wheatSeedInst.count = 0;
 
-    const sproutGeom = new THREE.ConeGeometry(0.45, 0.72, 6);
-    sproutGeom.translate(0, 0.36, 0);
+    const sproutGeom = this._buildWheatSproutGeometry();
     const sproutMat = new THREE.MeshStandardMaterial({
-      color: pal.wheatGreen,
+      vertexColors: true,
       flatShading: true,
-      roughness: 0.82,
+      roughness: 0.78,
     });
     this.wheatSproutInst = new THREE.InstancedMesh(sproutGeom, sproutMat, MAX_INSTANCES);
+    this.wheatSproutInst.castShadow = true;
     this.wheatSproutInst.frustumCulled = false;
     this.wheatSproutInst.count = 0;
 
-    // Ripe Wheat: lush golden cluster (merged 4 stalks in 1 geometry -> 1 draw call!)
-    const ripeGeom = this._buildWheatClusterGeometry();
+    // Ripe Wheat: lush fanned multi-stalk golden wheat bouquets with drooping grain ears (1 draw call!)
+    const ripeGeom = this._buildWheatRipeGeometry();
     const ripeMat = new THREE.MeshStandardMaterial({
-      color: pal.wheatGold,
-      emissive: 0x5c4208,
-      emissiveIntensity: 0.24,
+      vertexColors: true,
+      emissive: 0x4d3406,
+      emissiveIntensity: 0.2,
       flatShading: true,
-      roughness: 0.72,
+      roughness: 0.68,
     });
     this.wheatRipeInst = new THREE.InstancedMesh(ripeGeom, ripeMat, MAX_INSTANCES);
     this.wheatRipeInst.castShadow = true;
+    this.wheatRipeInst.receiveShadow = true;
     this.wheatRipeInst.frustumCulled = false;
     this.wheatRipeInst.count = 0;
+    this._wheatSproutAnchors = [];
+    this._wheatRipeAnchors = [];
 
     // 5. Pumpkin Vine & Ripe Pumpkin Fruit (adjacent empty tilled_soil spawning!)
     const pkSeedGeom = new THREE.DodecahedronGeometry(0.24, 0);
@@ -663,34 +665,205 @@ export class TileGridSystem {
     return this._mergeGeometries(parts);
   }
 
-  _buildWheatClusterGeometry() {
-    const offsets = [
-      [-0.55, -0.55],
-      [0.55, -0.55],
-      [-0.55, 0.55],
-      [0.55, 0.55],
-      [0, 0],
-    ];
+  _paintPartColor(geom, bottomHex, topHex = bottomHex, minY = 0, maxY = 1) {
+    const nonIdx = geom.index ? geom.toNonIndexed() : geom;
+    const pos = nonIdx.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+    const cA = new THREE.Color(bottomHex);
+    const cB = new THREE.Color(topHex);
+    const cMix = new THREE.Color();
+    const span = Math.max(0.001, maxY - minY);
+    for (let i = 0; i < pos.count; i++) {
+      const t = Math.max(0, Math.min(1, (pos.getY(i) - minY) / span));
+      cMix.copy(cA).lerp(cB, t);
+      colors[i * 3] = cMix.r;
+      colors[i * 3 + 1] = cMix.g;
+      colors[i * 3 + 2] = cMix.b;
+    }
+    nonIdx.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    if (nonIdx !== geom) geom.dispose();
+    return nonIdx;
+  }
+
+  _mergeColoredGeometries(geoms) {
     const positions = [];
     const normals = [];
-    const tmp = new THREE.Vector3();
-    for (const [ox, oz] of offsets) {
-      const stalk = new THREE.ConeGeometry(0.38, 1.28, 5);
-      const nonIdx = stalk.toNonIndexed();
+    const colors = [];
+    for (const g of geoms) {
+      const nonIdx = g.index ? g.toNonIndexed() : g;
       const pos = nonIdx.attributes.position;
       const norm = nonIdx.attributes.normal;
+      const col = nonIdx.attributes.color;
       for (let i = 0; i < pos.count; i++) {
-        tmp.fromBufferAttribute(pos, i);
-        positions.push(tmp.x + ox, tmp.y + 0.64, tmp.z + oz);
+        positions.push(pos.getX(i), pos.getY(i), pos.getZ(i));
         normals.push(norm.getX(i), norm.getY(i), norm.getZ(i));
+        if (col) {
+          colors.push(col.getX(i), col.getY(i), col.getZ(i));
+        } else {
+          colors.push(1, 1, 1);
+        }
       }
-      nonIdx.dispose();
-      stalk.dispose();
+      if (nonIdx !== g) nonIdx.dispose();
+      g.dispose();
     }
     const merged = new THREE.BufferGeometry();
     merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     merged.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    merged.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     return merged;
+  }
+
+  /**
+   * Stage 0 Wheat: delicate fanned tufts of 3-4 emerging green sprout blades (NO cones!).
+   */
+  _buildWheatSeedGeometry() {
+    const parts = [];
+    const tufts = [
+      [-0.58, -0.48, 0.2],
+      [0.54, -0.52, 1.4],
+      [-0.5, 0.56, 2.5],
+      [0.58, 0.5, 3.8],
+      [0.02, -0.02, 0.9],
+    ];
+    for (const [tx, tz, rot0] of tufts) {
+      const blades = 3;
+      for (let b = 0; b < blades; b++) {
+        const yaw = rot0 + (b / blades) * Math.PI * 2 + (tx + tz) * 0.4;
+        const h = 0.26 + (b % 2) * 0.08;
+        const tilt = 0.3 + (b % 3) * 0.12;
+        const rawBlade = new THREE.BoxGeometry(0.085, h, 0.032);
+        rawBlade.translate(0, h * 0.5, 0);
+        const blade = this._paintPartColor(rawBlade, 0x5c9630, 0xaae056, 0, h);
+        blade.rotateX(tilt);
+        blade.rotateY(yaw);
+        blade.translate(tx, 0, tz);
+        parts.push(blade);
+      }
+    }
+    return this._mergeColoredGeometries(parts);
+  }
+
+  /**
+   * Stage 1 Wheat: lush green multi-stalk bundles fanning gently outward (NO cones!).
+   */
+  _buildWheatSproutGeometry() {
+    const parts = [];
+    const tufts = [
+      [-0.6, -0.54, 0.3],
+      [0.58, -0.52, 1.7],
+      [-0.54, 0.56, 2.9],
+      [0.56, 0.54, 4.1],
+      [0.0, 0.0, 0.8],
+    ];
+    for (let tIdx = 0; tIdx < tufts.length; tIdx++) {
+      const [tx, tz, rot0] = tufts[tIdx];
+      const stalkCount = 4;
+      for (let b = 0; b < stalkCount; b++) {
+        const yaw = rot0 + (b / stalkCount) * Math.PI * 2 + tIdx * 0.35;
+        const h1 = 0.46 + (b % 2) * 0.1;
+        const h2 = 0.32 + ((b + tIdx) % 2) * 0.08;
+        const tilt1 = 0.15 + (b % 3) * 0.07;
+
+        const rawLower = new THREE.BoxGeometry(0.068, h1, 0.05);
+        rawLower.translate(0, h1 * 0.5, 0);
+        const lower = this._paintPartColor(rawLower, 0x3b762a, 0x62ab40, 0, h1);
+        lower.rotateX(tilt1);
+        lower.rotateY(yaw);
+        lower.translate(tx, 0, tz);
+        parts.push(lower);
+
+        const topX = Math.sin(yaw) * Math.sin(tilt1) * h1;
+        const topY = Math.cos(tilt1) * h1;
+        const topZ = Math.cos(yaw) * Math.sin(tilt1) * h1;
+
+        const rawUpper = new THREE.BoxGeometry(0.06, h2, 0.036);
+        rawUpper.translate(0, h2 * 0.5, 0);
+        const upper = this._paintPartColor(rawUpper, 0x62ab40, 0x98d95b, 0, h2);
+        upper.rotateX(tilt1 + 0.28);
+        upper.rotateY(yaw);
+        upper.translate(tx + topX, topY - 0.02, tz + topZ);
+        parts.push(upper);
+      }
+    }
+    return this._mergeColoredGeometries(parts);
+  }
+
+  /**
+   * Stage 2 Ripe Wheat: fan-shaped multi-stalk golden bouquets with slightly drooping plump grain ears!
+   * Vertex-colored straw stems + sunlit golden ears in a single draw call.
+   */
+  _buildWheatRipeGeometry() {
+    const parts = [];
+    const tufts = [
+      [-0.64, -0.56, 0.25],
+      [0.62, -0.56, 1.55],
+      [-0.58, 0.58, 2.75],
+      [0.62, 0.56, 3.95],
+      [0.0, 0.0, 0.9],
+    ];
+    for (let tIdx = 0; tIdx < tufts.length; tIdx++) {
+      const [tx, tz, rot0] = tufts[tIdx];
+      const stalkCount = 4;
+      for (let b = 0; b < stalkCount; b++) {
+        const yaw = rot0 + (b / stalkCount) * Math.PI * 2 + tIdx * 0.28;
+        const h1 = 0.68 + ((b + tIdx) % 3) * 0.09;
+        const tilt1 = 0.16 + (b % 2) * 0.11;
+
+        // 1. Slender outward-fanning golden-straw stalk
+        const rawStalk = new THREE.BoxGeometry(0.056, h1, 0.056);
+        rawStalk.translate(0, h1 * 0.5, 0);
+        const stalk = this._paintPartColor(rawStalk, 0x9c7b26, 0xd8b23f, 0, h1);
+        stalk.rotateX(tilt1);
+        stalk.rotateY(yaw);
+        stalk.translate(tx, 0, tz);
+        parts.push(stalk);
+
+        // Compute top joint of stalk
+        const jx = Math.sin(yaw) * Math.sin(tilt1) * h1;
+        const jy = Math.cos(tilt1) * h1;
+        const jz = Math.cos(yaw) * Math.sin(tilt1) * h1;
+
+        // 2. Gracefully drooping neck segment
+        const neckLen = 0.22;
+        const neckTilt = tilt1 + 0.34;
+        const rawNeck = new THREE.BoxGeometry(0.048, neckLen, 0.048);
+        rawNeck.translate(0, neckLen * 0.5, 0);
+        const neck = this._paintPartColor(rawNeck, 0xd6ad38, 0xf0c94e, 0, neckLen);
+        neck.rotateX(neckTilt);
+        neck.rotateY(yaw);
+        neck.translate(tx + jx, jy - 0.02, tz + jz);
+        parts.push(neck);
+
+        const ex = jx + Math.sin(yaw) * Math.sin(neckTilt) * neckLen;
+        const ey = jy + Math.cos(neckTilt) * neckLen - 0.02;
+        const ez = jz + Math.cos(yaw) * Math.sin(neckTilt) * neckLen;
+
+        // 3. Plump segmented drooping golden wheat ear (head)
+        const earTilt = neckTilt + 0.28 + (b % 2) * 0.14;
+        const earLen = 0.4;
+        const rawEar = new THREE.DodecahedronGeometry(0.11, 0);
+        rawEar.scale(0.88, 2.25, 0.84);
+        rawEar.translate(0, earLen * 0.42, 0);
+        const ear = this._paintPartColor(rawEar, 0xdda224, 0xffe46b, 0, earLen);
+        ear.rotateX(earTilt);
+        ear.rotateY(yaw);
+        ear.translate(tx + ex, ey - 0.02, tz + ez);
+        parts.push(ear);
+
+        // 4. Crisp short blade accent flanking the base of the tuft for fullness
+        if (b % 2 === 0) {
+          const leafH = 0.4;
+          const rawLeaf = new THREE.BoxGeometry(0.068, leafH, 0.024);
+          rawLeaf.translate(0, leafH * 0.5, 0);
+          const leaf = this._paintPartColor(rawLeaf, 0x7e9432, 0xcab040, 0, leafH);
+          leaf.rotateX(0.58);
+          leaf.rotateY(yaw + 0.55);
+          leaf.translate(tx, 0.02, tz);
+          parts.push(leaf);
+        }
+      }
+    }
+    return this._mergeColoredGeometries(parts);
   }
 
   _buildHighlightCursor() {
@@ -1872,6 +2045,7 @@ export class TileGridSystem {
     let harvestedWheat = 0;
     const harvested = { wheat: 0, pumpkin: 0, apple: 0 };
     const harvestedFish = { river_fish: 0, silver_trout: 0 };
+    const harvestEvents = [];
     let cropBonusCount = 0;
     let cropBonusBiome = null;
     let refundedItem = null;
@@ -2023,6 +2197,7 @@ export class TileGridSystem {
           }
           harvestedWheat += 2 + extra;
           harvested.wheat += 2 + extra;
+          harvestEvents.push({ wx, wz, itemId: 'wheat', count: 2 + extra, bonus: extra > 0 });
           actedCount++;
           changedCenters.push([wx, wz]);
         } else if (existing.obj === 'pumpkin_fruit') {
@@ -2038,6 +2213,7 @@ export class TileGridSystem {
             cropBonusBiome = (b?.cropBonusChance || 0) > 0 ? b.name : '수확 창고';
           }
           harvested.pumpkin += 1 + extra;
+          harvestEvents.push({ wx, wz, itemId: 'pumpkin', count: 1 + extra, bonus: extra > 0 });
           actedCount++;
           changedCenters.push([wx, wz]);
         } else if (existing.obj === 'pumpkin') {
@@ -2063,6 +2239,7 @@ export class TileGridSystem {
           const qty = (spaced ? 3 : 1) + extra;
           existing.stage = 2; // Perennial stays mature and fruits again tomorrow!
           harvested.apple += qty;
+          harvestEvents.push({ wx, wz, itemId: 'apple', count: qty, bonus: extra > 0 });
           actedCount++;
           changedCenters.push([wx, wz]);
         } else if (existing.obj === 'apple_tree') {
@@ -2084,7 +2261,10 @@ export class TileGridSystem {
               ? rawCatch
               : { river_fish: 1 };
           for (const [fishId, qty] of Object.entries(catchItems)) {
-            if (qty > 0) harvestedFish[fishId] = (harvestedFish[fishId] || 0) + qty;
+            if (qty > 0) {
+              harvestedFish[fishId] = (harvestedFish[fishId] || 0) + qty;
+              harvestEvents.push({ wx, wz, itemId: fishId, count: qty, isFish: true });
+            }
           }
           existing.stage = 0;
           existing.meta = null;
@@ -2152,6 +2332,7 @@ export class TileGridSystem {
       harvestedWheat,
       harvested,
       harvestedFish,
+      harvestEvents,
       cropBonusCount,
       cropBonusBiome,
       refundedItem,
@@ -2292,6 +2473,34 @@ export class TileGridSystem {
       this.trapMarkerInst.instanceMatrix.needsUpdate = true;
     }
 
+    if (this._wheatSproutAnchors && this._wheatSproutAnchors.length > 0) {
+      for (let i = 0; i < this._wheatSproutAnchors.length; i++) {
+        const a = this._wheatSproutAnchors[i];
+        const swayZ = Math.sin(elapsedTime * 1.9 + a.phase) * 0.045;
+        const swayX = Math.cos(elapsedTime * 1.4 + a.phase * 1.2) * 0.028;
+        d.position.set(a.wx, a.y, a.wz);
+        d.rotation.set(swayX, a.yaw, swayZ);
+        d.scale.set(1, 1, 1);
+        d.updateMatrix();
+        this.wheatSproutInst.setMatrixAt(i, d.matrix);
+      }
+      this.wheatSproutInst.instanceMatrix.needsUpdate = true;
+    }
+
+    if (this._wheatRipeAnchors && this._wheatRipeAnchors.length > 0) {
+      for (let i = 0; i < this._wheatRipeAnchors.length; i++) {
+        const a = this._wheatRipeAnchors[i];
+        const swayZ = Math.sin(elapsedTime * 2.1 + a.phase) * 0.068;
+        const swayX = Math.cos(elapsedTime * 1.55 + a.phase * 0.9) * 0.042;
+        d.position.set(a.wx, a.y, a.wz);
+        d.rotation.set(swayX, a.yaw, swayZ);
+        d.scale.set(1, 1, 1);
+        d.updateMatrix();
+        this.wheatRipeInst.setMatrixAt(i, d.matrix);
+      }
+      this.wheatRipeInst.instanceMatrix.needsUpdate = true;
+    }
+
     if (this._obeliskAnchors && this._obeliskAnchors.length > 0) {
       for (let i = 0; i < this._obeliskAnchors.length; i++) {
         const a = this._obeliskAnchors[i];
@@ -2332,6 +2541,8 @@ export class TileGridSystem {
     this._readyTrapAnchors = [];
     this._lampPositions = [];
     this._obeliskAnchors = [];
+    this._wheatSproutAnchors = [];
+    this._wheatRipeAnchors = [];
 
     for (const [k, t] of this.tiles.entries()) {
       const [tx, tz] = k.split(',').map(Number);
@@ -2367,16 +2578,20 @@ export class TileGridSystem {
 
       if (t.obj === 'wheat') {
         const cropY = groundY + 0.11;
+        const yaw = ((tx * 17 + tz * 31) % 6) * 0.52;
+        const phase = wx * 0.24 + wz * 0.17;
         d.position.set(wx, cropY, wz);
-        d.rotation.set(0, ((tx * 17 + tz * 31) % 6) * 0.5, 0);
+        d.rotation.set(0, yaw, 0);
         d.scale.set(1, 1, 1);
         d.updateMatrix();
         if (t.stage <= 0 && cSeed < MAX_INSTANCES) {
           this.wheatSeedInst.setMatrixAt(cSeed++, d.matrix);
         } else if (t.stage === 1 && cSprout < MAX_INSTANCES) {
           this.wheatSproutInst.setMatrixAt(cSprout++, d.matrix);
+          this._wheatSproutAnchors.push({ wx, y: cropY, wz, yaw, phase });
         } else if (t.stage >= 2 && cRipe < MAX_INSTANCES) {
           this.wheatRipeInst.setMatrixAt(cRipe++, d.matrix);
+          this._wheatRipeAnchors.push({ wx, y: cropY, wz, yaw, phase });
         }
       } else if (t.obj === 'pumpkin') {
         const cropY = groundY + 0.11;

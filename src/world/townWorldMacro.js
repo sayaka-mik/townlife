@@ -89,30 +89,101 @@ export function buildConstrainedWorldMacro(seed = 202604) {
     yaw: 0,
   };
 
-  // Starter pre-placed ore node cluster inside (0,0) western knoll + richer veins in outer parcels
+  // Starter open-air quarry rock outcrops & ore veins inside (0,0) western knoll
+  // Cliff walls sit immediately behind (west of) the mineable veins so it reads unmistakably as a quarry!
+  const mineOutcrops = [];
   const oreNodes = [];
-  const starterOres = [
-    { x: -64, z: 10, kind: 'stone' },
-    { x: -68, z: 22, kind: 'iron' },
-    { x: -60, z: 32, kind: 'stone' },
-    { x: -72, z: 38, kind: 'iron' },
-    { x: -58, z: 46, kind: 'stone' },
-    { x: -68, z: 54, kind: 'crystal' },
-    { x: -50, z: 58, kind: 'iron' },
-    { x: -75, z: -2, kind: 'stone' },
-  ];
-  starterOres.forEach((o, i) => {
-    oreNodes.push({
-      id: `ore_start_${i}`,
-      x: o.x + jitter(100 + i, 3.2),
-      z: o.z + jitter(150 + i, 3.2),
-      kind: o.kind,
-    });
-  });
 
-  // Procedural outer-parcel ore veins across the 1,000x1,000 world
-  // Highland mine parcels spawn denser iron & crystal veins!
+  const starterQuarrySites = [
+    {
+      id: 'outcrop_start_n',
+      x: -80,
+      z: 0,
+      radius: 4.4,
+      height: 5.2,
+      gravelRadius: 9.5,
+      clearRadius: 11.0,
+      yaw: 0.4,
+      kind: 'granite',
+      veins: [{ idIdx: 7, ox: 5.0, oz: -1.5, kind: 'stone' }],
+    },
+    {
+      id: 'outcrop_start_mid',
+      x: -73,
+      z: 19,
+      radius: 5.4,
+      height: 6.4,
+      gravelRadius: 13.5,
+      clearRadius: 14.5,
+      yaw: -0.25,
+      kind: 'basalt',
+      veins: [
+        { idIdx: 0, ox: 5.6, oz: -7.5, kind: 'stone' },
+        { idIdx: 1, ox: 6.2, oz: 1.5, kind: 'iron' },
+        { idIdx: 2, ox: 10.5, oz: 10.2, kind: 'stone' },
+      ],
+    },
+    {
+      id: 'outcrop_start_s',
+      x: -74,
+      z: 46,
+      radius: 5.2,
+      height: 6.0,
+      gravelRadius: 13.5,
+      clearRadius: 14.5,
+      yaw: 0.35,
+      kind: 'crystal_cliff',
+      veins: [
+        { idIdx: 3, ox: 5.2, oz: -7.2, kind: 'iron' },
+        { idIdx: 4, ox: 12.2, oz: 0.5, kind: 'stone' },
+        { idIdx: 5, ox: 6.2, oz: 6.8, kind: 'crystal' },
+      ],
+    },
+    {
+      id: 'outcrop_start_se',
+      x: -54,
+      z: 63,
+      radius: 3.9,
+      height: 4.5,
+      gravelRadius: 8.8,
+      clearRadius: 10.0,
+      yaw: 1.15,
+      kind: 'granite',
+      veins: [{ idIdx: 6, ox: 3.4, oz: -4.8, kind: 'iron' }],
+    },
+  ];
+
+  for (const site of starterQuarrySites) {
+    const ox = site.x + jitter(210 + mineOutcrops.length, 1.4);
+    const oz = site.z + jitter(260 + mineOutcrops.length, 1.4);
+    mineOutcrops.push({
+      id: site.id,
+      x: ox,
+      z: oz,
+      radius: site.radius,
+      height: site.height,
+      colliderRadius: site.radius * 0.72,
+      gravelRadius: site.gravelRadius,
+      clearRadius: site.clearRadius,
+      yaw: site.yaw,
+      kind: site.kind,
+    });
+    for (const v of site.veins) {
+      oreNodes.push({
+        id: `ore_start_${v.idIdx}`,
+        x: ox + v.ox + jitter(100 + v.idIdx, 0.85),
+        z: oz + v.oz + jitter(150 + v.idIdx, 0.85),
+        kind: v.kind,
+        outcropId: site.id,
+      });
+    }
+  }
+  oreNodes.sort((a, b) => a.id.localeCompare(b.id));
+
+  // Procedural outer-parcel quarry outcrops & clustered ore veins across the 1,000x1,000 world
+  // Highland mine parcels spawn dramatic cliff clusters with denser iron & crystal veins!
   let outerIdx = 0;
+  let outcropIdx = 0;
   for (let px = -2; px <= 2; px++) {
     for (let pz = -2; pz <= 2; pz++) {
       if (px === 0 && pz === 0) continue;
@@ -121,13 +192,48 @@ export function buildConstrainedWorldMacro(seed = 202604) {
       const biomeId = getParcelBiomeId(px, pz);
       const isMineBiome = biomeId === 'highland_mine';
       const isOuterPlateau = biomeId === 'outer_plateau';
-      const count = isMineBiome
+      const totalVeins = isMineBiome
         ? 8 + Math.floor(hash2D(px + 10, pz + 10, s + 313) * 3)
         : 4 + Math.floor(hash2D(px + 10, pz + 10, s + 313) * 3);
+      const clusterCount = isMineBiome ? 3 : totalVeins >= 5 ? 2 : 1;
       const distRing = Math.max(Math.abs(px), Math.abs(pz));
-      for (let k = 0; k < count; k++) {
-        const ox = cx + (hash2D(outerIdx, 1, s + 409) - 0.5) * 155;
-        const oz = cz + (hash2D(outerIdx, 2, s + 521) - 0.5) * 155;
+
+      const parcelOutcrops = [];
+      for (let c = 0; c < clusterCount; c++) {
+        const angle = (c / clusterCount) * Math.PI * 2 + hash2D(px * 7 + c, pz * 11, s + 701) * 1.6;
+        const spread = clusterCount === 1 ? 24 : 42 + hash2D(c, px + pz * 3, s + 733) * 28;
+        const ocx = cx + Math.cos(angle) * spread;
+        const ocz = cz + Math.sin(angle) * spread;
+        const radius = isMineBiome
+          ? 4.2 + hash2D(outcropIdx, 1, s + 809) * 2.1
+          : 3.5 + hash2D(outcropIdx, 1, s + 809) * 1.4;
+        const height = isMineBiome
+          ? 4.6 + hash2D(outcropIdx, 2, s + 823) * 2.2
+          : 3.6 + hash2D(outcropIdx, 2, s + 823) * 1.6;
+        const outDef = {
+          id: `outcrop_out_${outcropIdx++}`,
+          x: ocx,
+          z: ocz,
+          radius,
+          height,
+          colliderRadius: radius * 0.72,
+          gravelRadius: radius * 1.55 + 1.8,
+          clearRadius: radius * 2.25 + 2.5,
+          yaw: hash2D(outcropIdx, 3, s + 857) * Math.PI * 2,
+          kind: isMineBiome ? (c === 0 ? 'crystal_cliff' : 'basalt') : 'granite',
+        };
+        mineOutcrops.push(outDef);
+        parcelOutcrops.push(outDef);
+      }
+
+      for (let k = 0; k < totalVeins; k++) {
+        const parent = parcelOutcrops[k % parcelOutcrops.length];
+        const slot = Math.floor(k / parcelOutcrops.length);
+        const orbitAngle =
+          parent.yaw + (slot / Math.max(1, Math.ceil(totalVeins / parcelOutcrops.length))) * Math.PI * 1.45 - 0.65;
+        const distFromCliff = parent.radius * 0.85 + 2.2 + (hash2D(outerIdx, 1, s + 409) * 1.6);
+        const ox = parent.x + Math.cos(orbitAngle) * distFromCliff;
+        const oz = parent.z + Math.sin(orbitAngle) * distFromCliff;
         const roll = hash2D(outerIdx, 3, s + 617);
         const kind = isMineBiome
           ? roll > 0.5
@@ -140,7 +246,7 @@ export function buildConstrainedWorldMacro(seed = 202604) {
             : roll > 0.35
               ? 'iron'
               : 'stone';
-        oreNodes.push({ id: `ore_out_${outerIdx}`, x: ox, z: oz, kind });
+        oreNodes.push({ id: `ore_out_${outerIdx}`, x: ox, z: oz, kind, outcropId: parent.id });
         outerIdx++;
       }
     }
@@ -221,6 +327,7 @@ export function buildConstrainedWorldMacro(seed = 202604) {
     ],
     pois: [hubPoi],
     oreNodes,
+    mineOutcrops,
     biomePcg: {
       treeCellSize: 13,
       groveNoiseScale: 0.0062,

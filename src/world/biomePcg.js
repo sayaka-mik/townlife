@@ -63,6 +63,9 @@ export class BiomePCG {
         }
         if (tileGrid && tileGrid.isMaskedByPlayer(wx, wz)) continue;
         if (parcelSystem && parcelSystem.isWorldPosCleared(wx, wz)) continue;
+        if (macro.mineOutcrops?.some((oc) => Math.hypot(wx - oc.x, wz - oc.z) < (oc.clearRadius || 10))) {
+          continue;
+        }
 
         const groveDensity = valueNoise2D(wx * pcg.groveNoiseScale, wz * pcg.groveNoiseScale, seed + 503);
         const inDenseGrove = groveDensity > pcg.groveThreshold;
@@ -108,6 +111,9 @@ export class BiomePCG {
         if (wx < minX || wx >= maxX || wz < minZ || wz >= maxZ) continue;
         if (tileGrid && tileGrid.isMaskedByPlayer(wx, wz)) continue;
         if (parcelSystem && parcelSystem.isWorldPosCleared(wx, wz)) continue;
+        if (macro.mineOutcrops?.some((oc) => Math.hypot(wx - oc.x, wz - oc.z) < (oc.clearRadius || 10))) {
+          continue;
+        }
 
         const excl = terrain.getExclusionInfo(wx, wz);
         if (

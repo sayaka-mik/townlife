@@ -206,6 +206,14 @@ export class AudioManager {
     this._playTone(1318.51, 1567.98, 0.24, 'triangle', 0.2, 0.12);
   }
 
+  playPickup(comboIdx = 0) {
+    // Gentle ascending marimba-like pop when 3D harvest drops magnet into player
+    const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+    const f = pentatonic[Math.max(0, comboIdx) % pentatonic.length];
+    this._playTone(f * 0.96, f * 1.06, 0.085, 'sine', 0.14);
+    this._playTone(f * 1.5, f * 1.52, 0.055, 'triangle', 0.07, 0.015);
+  }
+
   // ===== Lazy-Loaded MP3 BGM Crossfade =====
   _ensureAudio(key) {
     const entry = this.tracks[key];

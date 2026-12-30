@@ -9,6 +9,7 @@ import { DayNightCycle } from './engine/dayNight.js';
 import { RegionManager } from './engine/regionManager.js';
 import { SaveSystem } from './engine/saveSystem.js';
 import { VFXManager } from './engine/vfx.js';
+import { HarvestDropManager } from './engine/harvestDrops.js';
 import { getProceduralTextures } from './engine/proceduralTextures.js';
 import { buildConstrainedWorldMacro } from './world/townWorldMacro.js';
 import { ParcelSystem } from './world/parcelSystem.js';
@@ -80,6 +81,7 @@ class TownLifeApp {
     this.propFactory = new PropFactory();
     this.vfx = new VFXManager(this.worldRoot);
     this.audio = new AudioManager();
+    this.harvestDrops = new HarvestDropManager(this.worldRoot, this.terrain, this.audio);
     this.floatingText = new FloatingTextManager();
     this.economy = new EconomySystem();
     this.economy.loadState(saved?.economy);
@@ -168,18 +170,19 @@ class TownLifeApp {
           isPerfect ? 20 : 14,
           isPerfect ? 5.2 : 4.4
         );
-        const floatLabel = isPerfect
-          ? `완벽! +1 ${fishName}`
-          : biomeBonusActive
-            ? `송어+! +1 ${fishName}`
-            : `+1 ${fishName}`;
-        this.floatingText.spawn(
+        this.harvestDrops.spawnDrop(
           spot.waterX,
-          spot.waterY + 1.6,
+          spot.waterY + 0.15,
           spot.waterZ,
-          floatLabel,
-          isPerfect || fishId === 'silver_trout' ? 'gold' : 'ore'
+          fishId,
+          1,
+          { spread: 1.8, initialVy: 6.5 }
         );
+        if (isPerfect) {
+          this.floatingText.spawn(spot.waterX, spot.waterY + 1.6, spot.waterZ, '완벽!', 'gold');
+        } else if (biomeBonusActive) {
+          this.floatingText.spawn(spot.waterX, spot.waterY + 1.6, spot.waterZ, '송어+!', 'gold');
+        }
         const leftNote =
           remainingCatches === 0
             ? ' (이 잔교 오늘 어장 소진)'
@@ -222,6 +225,7 @@ class TownLifeApp {
       this.tileGrid,
       this.audio
     );
+    this.harvestDrops.setDefaultTargetGetter(() => this.player.position);
 
     const startPos =
       saved?.playerPos && Number.isFinite(saved.playerPos.x) && Number.isFinite(saved.playerPos.z)
@@ -875,21 +879,26 @@ class TownLifeApp {
         this.economy.addItem(res.itemId, res.count);
         this.economy.stats.totalMined += 1;
         const item = ITEMS[res.itemId];
-        const bonusSuffix = res.bonusDropped ? ' (광맥+1!)' : '';
-        this.floatingText.spawn(
+        this.harvestDrops.spawnDrop(
           res.node.x,
-          res.node.y + 1.8,
+          res.node.y + 0.65,
           res.node.z,
-          `+${res.count} ${item?.short || res.itemId}${bonusSuffix}`,
-          res.bonusDropped ? 'gold' : 'ore'
+          res.itemId,
+          res.count,
+          { spread: 3.1, initialVy: 5.9 }
         );
         if (res.bonusDropped) {
+          this.floatingText.spawn(
+            res.node.x,
+            res.node.y + 1.9,
+            res.node.z,
+            '광맥+1!',
+            'gold'
+          );
           this.hud.showToast(`${res.biomeName || '고원 광산'} 보너스! ${item?.name || res.itemId} +1 추가 획득`, 'gold');
         }
         this._syncDynamicColliders();
         this._persistState();
-      } else {
-        this.floatingText.spawn(res.node.x, res.node.y + 1.6, res.node.z, '채광!', 'ore');
       }
       return;
     }
@@ -974,26 +983,29 @@ class TownLifeApp {
       this.floatingText.spawn(cx, Math.max(cy, -0.4) + 1.2, cz, '통발 설치!', 'ore');
     } else if (slot.id === 'scythe') {
       if (totalHarvested > 0 || totalFish > 0) {
-        const labels = [];
         for (const cropId of ['wheat', 'pumpkin', 'apple']) {
           const qty = harvestedMap[cropId] || 0;
-          if (qty <= 0) continue;
-          this.economy.addItem(cropId, qty);
-          labels.push(`+${qty} ${ITEMS[cropId]?.name || cropId}`);
+          if (qty > 0) this.economy.addItem(cropId, qty);
         }
         for (const fishId of ['river_fish', 'silver_trout']) {
           const qty = harvestedFish[fishId] || 0;
-          if (qty <= 0) continue;
-          this.economy.addItem(fishId, qty);
-          labels.push(`+${qty} ${ITEMS[fishId]?.name || fishId}`);
+          if (qty > 0) this.economy.addItem(fishId, qty);
+        }
+        if (Array.isArray(res.harvestEvents)) {
+          for (const ev of res.harvestEvents) {
+            const ey = Math.max(this.terrain.getHeight(ev.wx, ev.wz), -0.45);
+            const dropY = ev.itemId === 'apple' ? ey + 2.0 : ey + 0.35;
+            this.harvestDrops.spawnDrop(ev.wx, dropY, ev.wz, ev.itemId, ev.count, {
+              spread: ev.isFish ? 2.1 : 2.9,
+              initialVy: ev.itemId === 'apple' ? 4.4 : 5.6,
+            });
+          }
         }
         if (totalHarvested > 0) this.economy.stats.totalHarvests += totalHarvested;
         if (totalFish > 0) this.economy.stats.totalFished = (this.economy.stats.totalFished || 0) + totalFish;
         this.audio.playHarvest();
-        const bonusTag = (res.cropBonusCount || 0) > 0 ? ` · 풍작 +${res.cropBonusCount}!` : '';
-        this.floatingText.spawn(cx, Math.max(cy, -0.4) + 1.6, cz, labels.join(' · ') + bonusTag, totalFish > 0 && totalHarvested === 0 ? 'ore' : 'gold');
         if ((res.cropBonusCount || 0) > 0) {
-          this.floatingText.spawn(cx, Math.max(cy, -0.4) + 2.35, cz, `풍작! +${res.cropBonusCount}`, 'gold');
+          this.floatingText.spawn(cx, Math.max(cy, -0.4) + 2.1, cz, `풍작! +${res.cropBonusCount}`, 'gold');
           this.hud.showToast(`${res.cropBonusBiome || '초원'} 풍작 보너스! 작물 +${res.cropBonusCount}개 추가 수확`, 'gold');
         }
       } else {
@@ -1122,17 +1134,20 @@ class TownLifeApp {
       if (collected.ok) {
         const labels = [];
         let caughtTotal = 0;
+        const wy = Math.max(this.terrain.getHeight(collected.wx, collected.wz), -0.45);
         for (const [fishId, qty] of Object.entries(collected.catchItems)) {
           if (qty <= 0) continue;
           this.economy.addItem(fishId, qty);
           caughtTotal += qty;
-          labels.push(`+${qty} ${ITEMS[fishId]?.name || fishId}`);
+          labels.push(`${ITEMS[fishId]?.name || fishId} ×${qty}`);
+          this.harvestDrops.spawnDrop(collected.wx, wy + 0.4, collected.wz, fishId, qty, {
+            spread: 2.2,
+            initialVy: 6.1,
+          });
         }
         this.economy.stats.totalFished = (this.economy.stats.totalFished || 0) + caughtTotal;
-        const wy = Math.max(this.terrain.getHeight(collected.wx, collected.wz), -0.45);
         this.audio.playHarvest();
         this.vfx.spawnBurst(collected.wx, wy + 0.5, collected.wz, 0x7ef2ff, 12, 3.8);
-        this.floatingText.spawn(collected.wx, wy + 1.6, collected.wz, labels.join(' · '), 'ore');
         this.hud.showToast(`통발 어획물 수거: ${labels.join(' · ')}`, 'gain');
         this._persistState();
       }
@@ -1420,6 +1435,7 @@ class TownLifeApp {
     this.oreManager.update(dt);
     this.npcManager.update(this.elapsedTime);
     this.vfx.update(dt);
+    this.harvestDrops.update(dt, this.player.position);
     this.textures.updateWaterScroll(dt);
     this.audio.update(dt);
 
