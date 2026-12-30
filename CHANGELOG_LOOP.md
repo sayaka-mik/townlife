@@ -627,3 +627,33 @@
   - **완료 기준**: ① 기존 세이브가 `미요 A`로 정상 복원되고 `미요 B` 이상 복제·구획 배치가 세이브/로드까지 유지됨, ② 지도 `[M]`에 배치된 `미요 A~Z` 마커 표시 및 거리 기반 이름표 자동 축소/숨김
 
 ---
+
+## v0.17_d4_miyo_clones_and_parcel_dispatch (2026-12-30 20:03)
+- **핵심 변경**: 최대 26명(미요 A~Z) 복제 영입·고유 악센트·구획 전담 배치·오프청크 수면 정산·지도 마커 및 기존 단일 세이브 무손실 마이그레이션을 구현했습니다.
+- **Git 커밋**: `516bb8c` (GitHub 푸시 완료)
+- **물리 백업 폴더**: `/home/monika/AGENT/backup/townlife_v0.17_d4_miyo_clones_and_parcel_dispatch_20261230_200250`
+- **자동 검증**: ✅ 통과 (JS 41개 검사, Desktop canvas `1280×720`, Mobile overflowX=`False`)
+- **스크린샷**: `loop_logs/screenshots/cycle_4_desktop.png`, `loop_logs/screenshots/cycle_4_mobile.png`
+
+### 검수자(Reviewer) 요약
+### 1. 판정: **PASS**
+- **안정성·규약 준수**: 41개 모듈 구문 검사 및 `verify_game.py` 데스크톱/모바일 기능 검증 전 항목 통과(`ok: true`). `../openworldgame/` 미수정, 전투·스태미나·복셀 굴착·컨베이어 자동화 유입 없음, Zero-Build ES Modules 및 모바일 가로 레이아웃(`1280×720` / 모바일 비겹침·`overflowX: false`) 완벽 유지.
+- **D4 핵심 달성**: [miyoManager.js](file:///home/monika/AGENT/townlife/src/gameplay/miyoManager.js) 신설 및 [helperMiyo.js](file:///home/monika/AGENT/townlife/src/gameplay/helperMiyo.js) 리팩터링으로 최대 26명(`미요 A`~`Z`) 복제·고유 악센트·구획 전담 배치·원거리 컬링/수면 정산(`sleepActionCap`)·단일 세이브 무손실 마이그레이션과 지도 `[M]` 마커까지 깔끔하게 마무리됨.
+
+---
+
+### 2. 타이쿤 재미 · 밸런스 · UX 피드백
+- **체증형 복제 비용 + 목재 싱크 설계 우수**: [npcAssets.js](file:///home/monika/AGENT/townlife/src/config/npcAssets.js)의 `getMiyoCloneCost`가 `미요 B(900G+목재15) → C(1,500G+목재25) → D(2,200G+목재35)`로 완만히 가파른 곡선을 그리며, D3에서 도입한 도끼 벌목·숲 재건과 D4 미요 확장이 하나의 경제 루프로 잘 맞물림.
+- **수동 플레이 보호 장치 적절**: `miyoChopped`까지 거래 등급 점수 `0.5×` 가중치를 일관 적용([economy.js](file:///home/monika/AGENT/townlife/src/gameplay/economy.js))하고, 오프청크 수면 정산에 레벨별 `sleepActionCap`(5/8/12)을 둔 점은 방치형 인플레를 막으면서도 구획 확장 동기를 살리는 좋은 밸런싱.
+- **모바일 가로·데스크톱 HUD 완성도 높음**: [cycle_4_desktop.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_4_desktop.png)와 [cycle_4_mobile.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_4_mobile.png) 모두 10버튼 핫바, 조이스틱, 상호작용 버튼(`미요 A (Lv.1 · 보조)`), 튜토리얼·의뢰 트래커가 겹침 없이 깔끔하게 배치됨.
+- **지도 `[M]` 가독성 소폭 개선 여지**: [cycle_4_map_modal.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_4_map_modal.png)에서 상단 `미요 1명` 표시와 캔버스 마커는 잘 보이나, 우측 범례에 **미요 마커 설명**이 없고 구획 선택 패널에서 **해당 구획에 배치된 미요 목록**을 바로 확인하기 어려움 → D5 지부/구획 건물 인스펙터와 함께 보강하면 경영 편의성이 크게 올라감.
+
+---
+
+### 3. 다음 사이클(5/5) 지시사항 — **D5 (`v0.18`): 외곽 보조 거점(개척 지부) · 직원 미요 4탭 통합 모달 · 구획 건물 3종 & 최종 검증**
+[LOOP_STATE.md](file:///home/monika/AGENT/townlife/LOOP_STATE.md)의 마지막 미완료 항목인 **D5 (`v0.18`)**를 구현하고 2차 배치를 완결하세요.
+
+- **핵심 구현 범위**:
+  1. `src/world/parcelBuildingManager.js` 신설 및 세이브 연동: `(0,0)` 외 소유 구획에 **`보조 거점(outpost_hub)`**(오두막·침대 수면·지도 `[M]` 즉시 워프·`지부 관리인
+
+---

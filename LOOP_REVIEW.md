@@ -1,23 +1,26 @@
-# TownLife Reviewer Feedback (after v0.16_d3_biome_ponds_axe_wood_reforest)
+# TownLife Reviewer Feedback (after v0.17_d4_miyo_clones_and_parcel_dispatch)
 
 ### 1. 판정: **PASS**
-- **무결성·규약 준수**: 40개 모듈 문법 통과, `verify_game.py` 전 항목 `ok: true`, `AGENTS.md`(전투·스태미나·공장 자동화 금지, 2-레이어 타일, 모바일 가로 대응) 위반 없음.
-- **시각·레이아웃 검증**:
-  - 데스크톱([cycle_3_desktop.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_3_desktop.png))·모바일 가로([cycle_3_mobile.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_3_mobile.png)) 모두 **10버튼 핫바(`탭`·`0 맨손`·`1~4 도구`·`5~8 슬롯`)**가 좌측 조이스틱·우측 사용 버튼과 겹침 없이 깔끔하게 배치됨.
-  - 지도 모달([cycle_3_map_modal.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_3_map_modal.png))에서 `송어+` 6구획 전부 전용 연못+완만한 모래 수변이 정확히 렌더링되고, `목재+` 4구획 배지 및 `숲 재건` 버튼까지 일치 확인.
+- **안정성·규약 준수**: 41개 모듈 구문 검사 및 `verify_game.py` 데스크톱/모바일 기능 검증 전 항목 통과(`ok: true`). `../openworldgame/` 미수정, 전투·스태미나·복셀 굴착·컨베이어 자동화 유입 없음, Zero-Build ES Modules 및 모바일 가로 레이아웃(`1280×720` / 모바일 비겹침·`overflowX: false`) 완벽 유지.
+- **D4 핵심 달성**: [miyoManager.js](file:///home/monika/AGENT/townlife/src/gameplay/miyoManager.js) 신설 및 [helperMiyo.js](file:///home/monika/AGENT/townlife/src/gameplay/helperMiyo.js) 리팩터링으로 최대 26명(`미요 A`~`Z`) 복제·고유 악센트·구획 전담 배치·원거리 컬링/수면 정산(`sleepActionCap`)·단일 세이브 무손실 마이그레이션과 지도 `[M]` 마커까지 깔끔하게 마무리됨.
 
 ---
 
-### 2. 타이쿤 재미·밸런스·UX 피드백
-- **벌목 → 목재 제작 → 숲 재건 순환 완성도 우수**: `도끼` 벌목으로 얻은 `목재(wood)`가 잔교·울타리·출하함·통발·가로등 제작/할인에 직접 연결되고, `목재+` 구역에서 `숲 재건(120G·1주·1.8×)`으로 지속 가능한 임업 루프가 형성됨. 다음 사이클의 미요 복제 비용에 목재 싱크가 붙으면 자원 가치가 더 살아남.
-- **3탭 핫바(`농사`·`건축`·`수변`) 동선 개선**: `1~4` 고정 도구에 도끼를 넣으면서도 모바일 10버튼 폭을 유지한 판단이 좋음. 다만 수변 탭이 3번째 탭이라 신규 유저가 잔교/통발 위치를 놓치지 않도록 튜토리얼·안내서의 탭 안내 문구 일관성만 유지하면 됨.
-- **`송어+` 연못 실루엣 단조로움(경미)**: [cycle_3_map_modal.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_3_map_modal.png) 기준 좌측 6개 `송어+` 연못이 구획 정중앙에 거의 동일한 정원형으로 반복됨. 기능상 완벽하나 추후 폴리싱 여유가 있을 때 중심 오프셋/반경/노이즈 변주를 소폭 주면 월드 자연스러움이 크게 올라감.
-- **구획 인스펙터의 숲 상태 가시성**: 현재 소유 구획에 바로 `숲 재건 (180G·2주)` 버튼이 노출되는데, 아직 벌목하지 않은 구획에서도 재건 투자 시 어떤 변화(밀도 보너스/잔여 벌목 수)가 있는지 한 줄 힌트가 있으면 불필요한 오클릭을 줄일 수 있음.
+### 2. 타이쿤 재미 · 밸런스 · UX 피드백
+- **체증형 복제 비용 + 목재 싱크 설계 우수**: [npcAssets.js](file:///home/monika/AGENT/townlife/src/config/npcAssets.js)의 `getMiyoCloneCost`가 `미요 B(900G+목재15) → C(1,500G+목재25) → D(2,200G+목재35)`로 완만히 가파른 곡선을 그리며, D3에서 도입한 도끼 벌목·숲 재건과 D4 미요 확장이 하나의 경제 루프로 잘 맞물림.
+- **수동 플레이 보호 장치 적절**: `miyoChopped`까지 거래 등급 점수 `0.5×` 가중치를 일관 적용([economy.js](file:///home/monika/AGENT/townlife/src/gameplay/economy.js))하고, 오프청크 수면 정산에 레벨별 `sleepActionCap`(5/8/12)을 둔 점은 방치형 인플레를 막으면서도 구획 확장 동기를 살리는 좋은 밸런싱.
+- **모바일 가로·데스크톱 HUD 완성도 높음**: [cycle_4_desktop.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_4_desktop.png)와 [cycle_4_mobile.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_4_mobile.png) 모두 10버튼 핫바, 조이스틱, 상호작용 버튼(`미요 A (Lv.1 · 보조)`), 튜토리얼·의뢰 트래커가 겹침 없이 깔끔하게 배치됨.
+- **지도 `[M]` 가독성 소폭 개선 여지**: [cycle_4_map_modal.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_4_map_modal.png)에서 상단 `미요 1명` 표시와 캔버스 마커는 잘 보이나, 우측 범례에 **미요 마커 설명**이 없고 구획 선택 패널에서 **해당 구획에 배치된 미요 목록**을 바로 확인하기 어려움 → D5 지부/구획 건물 인스펙터와 함께 보강하면 경영 편의성이 크게 올라감.
 
 ---
 
-### 3. 다음 사이클(4/5) 지시사항
-- **목표 (`LOOP_STATE.md` D4 — `v0.17`)**: **토끼귀 조수 '미요' 복제 시스템(`미요 A` ~ `미요 Z`) 및 다중 구획 배치 관리 구현**
-  - `src/gameplay/miyoManager.js`를 신설하고 `helperMiyo.js`를 리팩터링해 최대 26명(`미요 A`~`Z`, 고유 리본/배지 악센트 컬러·개별 모드·배치 구획) 관리 및 기존 단일 `miyo` 세이브 → `미요 A` 100% 무손실 마이그레이션 구현.
-  - 미요 대화/관리 모달에 **골드+목재 체증 비용의 복제 영입(`미요 B`~`Z`)**과 **소유 구획별 배치 UI**를 추가하고, 활성 청크 밖 배치 미요는 경량 시뮬레이션 + 수면 틱 정산으로 성능 저하 없이 소속 구획(수확·통발·재파종·채광·Lv.3 벌목/출하)을 보조하도록 연결.
-  - **완료 기준**: ① 기존 세이브가 `미요 A`로 정상 복원되고 `미요 B` 이상 복제·구획 배치가 세이브/로드까지 유지됨, ② 지도 `[M]`에 배치된 `미요 A~Z` 마커 표시 및 거리 기반 이름표 자동 축소/숨김 동작, ③ `verify_game.py`에 D4 복제·배치·오프청크 수면 정산·마이그레이션 검증 추가 및 데스크톱/모바일 UI 겹침 `0` 통과.
+### 3. 다음 사이클(5/5) 지시사항 — **D5 (`v0.18`): 외곽 보조 거점(개척 지부) · 직원 미요 4탭 통합 모달 · 구획 건물 3종 & 최종 검증**
+[LOOP_STATE.md](file:///home/monika/AGENT/townlife/LOOP_STATE.md)의 마지막 미완료 항목인 **D5 (`v0.18`)**를 구현하고 2차 배치를 완결하세요.
+
+- **핵심 구현 범위**:
+  1. `src/world/parcelBuildingManager.js` 신설 및 세이브 연동: `(0,0)` 외 소유 구획에 **`보조 거점(outpost_hub)`**(오두막·침대 수면·지도 `[M]` 즉시 워프·`지부 관리인(staff)` 미요 1명 배치)과 **구획 특화 건물 3종**(`parcel_barn` 구획 수확+25%/출하+10%, `parcel_mill` 구획 목재+1/채광+25%, `parcel_monument` 구획 미요 속도+30% + 전역 출하+2%·최대 +20% 캡) 건설·효과 적용.
+  2. **직원 미요 4탭 통합 모달 & UI 마감**: 지부에 배치된 `staff` 미요와 대화 시 `miyo.webp` 스탠딩 + `[매입상 | 대장간 | 토지·건축 | 미요 관리]` 4탭 통합 모달 제공, 지도 `[M]` 구획 패널에 배치 미요·지부/건물 현황 및 범례 추가, `?` 개척 안내서에 D3~D5 신규 기능(도끼·숲 재건·미요 복제·보조 거점·구획 건물) 반영.
+- **완료 기준**:
+  1. 외곽 소유 구획에 `outpost_hub` 건설 후 지도 워프·지부 침대 수면·`staff` 미요 배치 시 4탭 통합 모달이 데스크톱과 모바일 가로 화면에서 깨짐 없이 정상 동작할 것.
+  2. 구획 건물 3종(`parcel_barn`/`parcel_mill`/`parcel_monument`)의 소속 구획 단위 보너스와 기념비 전역 출하 보너스(최대 +20% 캡)가 실제 수확·채광·벌목·정산 및 세이브/로드에 정확히 반영될 것.
+  3. `verify_game.py`에 보조 거점·직원 미요 통합 모달(모바일 포함)·구획 건물 3종·세이브 복원 검증을 추가해 전 항목 `ok: true`를 통과할 것.
