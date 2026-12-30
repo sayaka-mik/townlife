@@ -20,8 +20,11 @@ export class WorldMapModal {
     this.ctx = this.canvas.getContext('2d');
     this.coordsEl = document.getElementById('map-player-coords');
     this.seedEl = document.getElementById('map-seed-label');
+    this.obeliskListEl = document.getElementById('map-obelisk-list');
+    this.obeliskCountEl = document.getElementById('map-obelisk-count');
     this.homeWarpBtn = document.getElementById('map-home-warp-btn');
     this.newSeedBtn = document.getElementById('map-new-seed-btn');
+    this._renderedObelisks = [];
 
     this.baseLayer = document.createElement('canvas');
     this.baseLayer.width = this.canvas.width;
@@ -38,6 +41,29 @@ export class WorldMapModal {
       this.homeWarpBtn.addEventListener('click', () => {
         this.close();
         this.callbacks.onWarpHome?.();
+      });
+    }
+    if (this.canvas) {
+      this.canvas.addEventListener('click', (e) => {
+        if (!this.isOpen || this._renderedObelisks.length === 0) return;
+        const rect = this.canvas.getBoundingClientRect();
+        const scaleX = this.canvas.width / Math.max(1, rect.width);
+        const scaleY = this.canvas.height / Math.max(1, rect.height);
+        const mx = (e.clientX - rect.left) * scaleX;
+        const my = (e.clientY - rect.top) * scaleY;
+        let hit = null;
+        let bestDist = 16;
+        for (const ob of this._renderedObelisks) {
+          const d = Math.hypot(mx - ob.cx, my - ob.cy);
+          if (d <= bestDist) {
+            bestDist = d;
+            hit = ob;
+          }
+        }
+        if (hit) {
+          this.close();
+          this.callbacks.onWarpToObelisk?.(hit);
+        }
       });
     }
     if (this.newSeedBtn) {
@@ -185,11 +211,17 @@ export class WorldMapModal {
               ? '#40a856'
               : t.obj === 'fish_trap'
                 ? '#5cd6ff'
-                : t.floor === 'wooden_pier'
-                  ? '#c9935b'
-                  : t.floor === 'stone_path'
-                    ? '#d4d8dc'
-                    : '#7d5638';
+                : t.obj === 'street_lamp'
+                  ? '#ffd975'
+                  : t.obj === 'fence'
+                    ? '#a87c50'
+                    : t.obj === 'warp_obelisk'
+                      ? '#4be8ff'
+                      : t.floor === 'wooden_pier'
+                        ? '#c9935b'
+                        : t.floor === 'stone_path'
+                          ? '#d4d8dc'
+                          : '#7d5638';
       ctx.fillRect(cx - 1.5, cy - 1.5, 3, 3);
       if (t.obj === 'apple_tree' && t.stage >= 3) {
         ctx.fillStyle = '#ff4f4f';
@@ -197,6 +229,62 @@ export class WorldMapModal {
       } else if (t.obj === 'fish_trap' && t.stage >= 1) {
         ctx.fillStyle = '#ffe066';
         ctx.fillRect(cx - 0.5, cy - 0.5, 1.5, 1.5);
+      }
+    }
+
+    // Placed Warp Obelisk Markers (glowing cyan diamonds, clickable on canvas!)
+    const obelisks = this.tileGrid.getWarpObelisks ? this.tileGrid.getWarpObelisks() : [];
+    this._renderedObelisks = obelisks.map((ob) => {
+      const [cx, cy] = this.worldToCanvas(ob.wx, ob.wz);
+      return { ...ob, cx, cy };
+    });
+    for (const ob of this._renderedObelisks) {
+      ctx.save();
+      ctx.translate(ob.cx, ob.cy);
+      ctx.beginPath();
+      ctx.moveTo(0, -8);
+      ctx.lineTo(7, 0);
+      ctx.lineTo(0, 8);
+      ctx.lineTo(-7, 0);
+      ctx.closePath();
+      ctx.fillStyle = '#4be8ff';
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = '#0c2233';
+      ctx.stroke();
+      ctx.restore();
+      ctx.font = '700 10.5px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#c4f8ff';
+      ctx.fillText(ob.name.replace('워프 ', ''), ob.cx, ob.cy - 11);
+    }
+
+    if (this.obeliskCountEl) {
+      this.obeliskCountEl.textContent = String(obelisks.length);
+    }
+    if (this.obeliskListEl) {
+      this.obeliskListEl.innerHTML = '';
+      if (obelisks.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'map-obelisk-empty';
+        empty.textContent = '설치된 비석 없음 · [건축] 탭에서 워프 비석을 배치하세요';
+        this.obeliskListEl.appendChild(empty);
+      } else {
+        for (const ob of obelisks) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'map-obelisk-item';
+          btn.innerHTML = `
+            <span class="ob-dot"></span>
+            <span class="ob-name">${ob.name}</span>
+            <span class="ob-coord">(${Math.round(ob.wx)}, ${Math.round(ob.wz)})</span>
+          `;
+          btn.addEventListener('click', () => {
+            this.close();
+            this.callbacks.onWarpToObelisk?.(ob);
+          });
+          this.obeliskListEl.appendChild(btn);
+        }
       }
     }
 

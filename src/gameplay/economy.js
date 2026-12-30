@@ -27,6 +27,9 @@ export class EconomySystem {
       wooden_pier: 12,
       shipping_bin: 1,
       fish_trap: 2,
+      fence: 8,
+      street_lamp: 2,
+      warp_obelisk: 1,
     };
     this.shippingQueue = {}; // itemId -> count waiting for morning settlement
     this.featuredItemId = 'wheat';

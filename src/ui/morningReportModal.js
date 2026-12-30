@@ -94,7 +94,7 @@ export class MorningReportModal {
               <div>품목</div>
               <div>수량</div>
               <div>기본 수익</div>
-              <div>시세 보너스</div>
+              <div>전날 보너스</div>
               <div>정산액</div>
             </div>
             ${rowsHtml}

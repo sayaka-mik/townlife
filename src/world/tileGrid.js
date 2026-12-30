@@ -334,6 +334,126 @@ export class TileGridSystem {
     this.trapMarkerInst.count = 0;
     this._readyTrapAnchors = [];
 
+    // 9. Wooden Fence (auto-connecting center post + X/Z double rails)
+    const fencePostGeom = this._buildFencePostGeometry();
+    const fenceMat = new THREE.MeshStandardMaterial({
+      color: pal.woodWarm,
+      map: tex.wood.map,
+      bumpMap: tex.wood.bumpMap,
+      bumpScale: 0.1,
+      flatShading: true,
+      roughness: 0.88,
+    });
+    this.fencePostInst = new THREE.InstancedMesh(fencePostGeom, fenceMat, 512);
+    this.fencePostInst.castShadow = true;
+    this.fencePostInst.receiveShadow = true;
+    this.fencePostInst.frustumCulled = false;
+    this.fencePostInst.count = 0;
+
+    const fenceRailGeom = this._buildFenceRailGeometry();
+    this.fenceRailInst = new THREE.InstancedMesh(fenceRailGeom, fenceMat, 1024);
+    this.fenceRailInst.castShadow = true;
+    this.fenceRailInst.receiveShadow = true;
+    this.fenceRailInst.frustumCulled = false;
+    this.fenceRailInst.count = 0;
+
+    // 10. Street Lamp (dark iron post + warm lantern glass auto-lit at dusk/night)
+    const lampPostGeom = this._buildStreetLampPostGeometry();
+    const lampPostMat = new THREE.MeshStandardMaterial({
+      color: 0x3b4652,
+      flatShading: true,
+      roughness: 0.62,
+      metalness: 0.35,
+    });
+    this.lampPostInst = new THREE.InstancedMesh(lampPostGeom, lampPostMat, 128);
+    this.lampPostInst.castShadow = true;
+    this.lampPostInst.receiveShadow = true;
+    this.lampPostInst.frustumCulled = false;
+    this.lampPostInst.count = 0;
+
+    const lampGlassGeom = new THREE.BoxGeometry(0.46, 0.56, 0.46);
+    lampGlassGeom.translate(0, 3.05, 0);
+    this.lampGlassMat = new THREE.MeshStandardMaterial({
+      color: 0xffe6a6,
+      emissive: 0xffb347,
+      emissiveIntensity: 0.15,
+      flatShading: true,
+      roughness: 0.25,
+    });
+    this.lampGlassInst = new THREE.InstancedMesh(lampGlassGeom, this.lampGlassMat, 128);
+    this.lampGlassInst.frustumCulled = false;
+    this.lampGlassInst.count = 0;
+
+    const lampHaloGeom = new THREE.SphereGeometry(0.66, 12, 10);
+    lampHaloGeom.translate(0, 3.05, 0);
+    this.lampHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xffd27a,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.lampHaloInst = new THREE.InstancedMesh(lampHaloGeom, this.lampHaloMat, 128);
+    this.lampHaloInst.frustumCulled = false;
+    this.lampHaloInst.count = 0;
+    this.lampHaloInst.visible = false;
+
+    // Performance-friendly pool of 4 warm PointLights assigned to nearest street lamps at dusk/night
+    this._lampPositions = [];
+    this._nightFactor = 0;
+    this._lampPointLights = [];
+    for (let i = 0; i < 4; i++) {
+      const pl = new THREE.PointLight(0xffcb72, 0, 18, 1.5);
+      pl.visible = false;
+      this.group.add(pl);
+      this._lampPointLights.push(pl);
+    }
+
+    // 11. Warp Obelisk (carved pedestal + tapered rune spire + floating cyan crystal)
+    const obBaseGeom = new THREE.CylinderGeometry(0.72, 0.92, 0.42, 6);
+    obBaseGeom.translate(0, 0.21, 0);
+    const obBaseMat = new THREE.MeshStandardMaterial({
+      color: 0x6f7c8a,
+      flatShading: true,
+      roughness: 0.85,
+      metalness: 0.12,
+    });
+    this.obeliskBaseInst = new THREE.InstancedMesh(obBaseGeom, obBaseMat, 64);
+    this.obeliskBaseInst.castShadow = true;
+    this.obeliskBaseInst.receiveShadow = true;
+    this.obeliskBaseInst.frustumCulled = false;
+    this.obeliskBaseInst.count = 0;
+
+    const obSpireGeom = this._buildObeliskSpireGeometry();
+    const obSpireMat = new THREE.MeshStandardMaterial({
+      color: 0x4b5c6e,
+      emissive: 0x123e54,
+      emissiveIntensity: 0.35,
+      flatShading: true,
+      roughness: 0.55,
+      metalness: 0.25,
+    });
+    this.obeliskSpireInst = new THREE.InstancedMesh(obSpireGeom, obSpireMat, 64);
+    this.obeliskSpireInst.castShadow = true;
+    this.obeliskSpireInst.receiveShadow = true;
+    this.obeliskSpireInst.frustumCulled = false;
+    this.obeliskSpireInst.count = 0;
+
+    const obCrystalGeom = new THREE.OctahedronGeometry(0.36, 0);
+    obCrystalGeom.scale(0.85, 1.38, 0.85);
+    const obCrystalMat = new THREE.MeshStandardMaterial({
+      color: 0x6cf0ff,
+      emissive: 0x26b8de,
+      emissiveIntensity: 0.95,
+      flatShading: true,
+      roughness: 0.18,
+      metalness: 0.1,
+    });
+    this.obeliskCrystalInst = new THREE.InstancedMesh(obCrystalGeom, obCrystalMat, 64);
+    this.obeliskCrystalInst.frustumCulled = false;
+    this.obeliskCrystalInst.count = 0;
+    this._obeliskAnchors = [];
+
     this.group.add(
       this.soilInst,
       this.pathInst,
@@ -355,7 +475,15 @@ export class TileGridSystem {
       this.trapBodyInst,
       this.trapFloatInst,
       this.trapReadyInst,
-      this.trapMarkerInst
+      this.trapMarkerInst,
+      this.fencePostInst,
+      this.fenceRailInst,
+      this.lampPostInst,
+      this.lampGlassInst,
+      this.lampHaloInst,
+      this.obeliskBaseInst,
+      this.obeliskSpireInst,
+      this.obeliskCrystalInst
     );
   }
 
@@ -469,6 +597,64 @@ export class TileGridSystem {
       apple.translate(x, y, z);
       parts.push(apple);
     }
+    return this._mergeGeometries(parts);
+  }
+
+  _buildFencePostGeometry() {
+    const parts = [];
+    const post = new THREE.BoxGeometry(0.28, 1.25, 0.28);
+    post.translate(0, 0.625, 0);
+    parts.push(post);
+    const cap = new THREE.ConeGeometry(0.22, 0.22, 4);
+    cap.rotateY(Math.PI / 4);
+    cap.translate(0, 1.36, 0);
+    parts.push(cap);
+    return this._mergeGeometries(parts);
+  }
+
+  _buildFenceRailGeometry() {
+    // Unit-length (1.0 along X) double horizontal rails centered at origin; scaled per segment!
+    const parts = [];
+    const top = new THREE.BoxGeometry(1.0, 0.14, 0.11);
+    top.translate(0, 0.96, 0);
+    parts.push(top);
+    const bot = new THREE.BoxGeometry(1.0, 0.14, 0.11);
+    bot.translate(0, 0.48, 0);
+    parts.push(bot);
+    return this._mergeGeometries(parts);
+  }
+
+  _buildStreetLampPostGeometry() {
+    const parts = [];
+    const foot = new THREE.CylinderGeometry(0.24, 0.34, 0.32, 6);
+    foot.translate(0, 0.16, 0);
+    parts.push(foot);
+    const pole = new THREE.CylinderGeometry(0.085, 0.115, 2.55, 6);
+    pole.translate(0, 1.52, 0);
+    parts.push(pole);
+    const collar = new THREE.BoxGeometry(0.56, 0.12, 0.56);
+    collar.translate(0, 2.74, 0);
+    parts.push(collar);
+    const roof = new THREE.ConeGeometry(0.52, 0.38, 4);
+    roof.rotateY(Math.PI / 4);
+    roof.translate(0, 3.52, 0);
+    parts.push(roof);
+    const finial = new THREE.OctahedronGeometry(0.11, 0);
+    finial.translate(0, 3.74, 0);
+    parts.push(finial);
+    return this._mergeGeometries(parts);
+  }
+
+  _buildObeliskSpireGeometry() {
+    const parts = [];
+    const body = new THREE.CylinderGeometry(0.24, 0.5, 2.15, 4);
+    body.rotateY(Math.PI / 4);
+    body.translate(0, 1.48, 0);
+    parts.push(body);
+    const crown = new THREE.CylinderGeometry(0.32, 0.22, 0.18, 4);
+    crown.rotateY(Math.PI / 4);
+    crown.translate(0, 2.6, 0);
+    parts.push(crown);
     return this._mergeGeometries(parts);
   }
 
@@ -698,6 +884,120 @@ export class TileGridSystem {
       list.push({ type: 'circle', x: wx, z: wz, radius: 0.42 });
     }
     return list;
+  }
+
+  getInfraColliders() {
+    const list = [];
+    for (const [k, t] of this.tiles.entries()) {
+      const [tx, tz] = k.split(',').map(Number);
+      const [wx, wz] = tileToWorldCenter(tx, tz);
+      if (t.obj === 'warp_obelisk') {
+        list.push({ type: 'circle', x: wx, z: wz, radius: 0.68 });
+      } else if (t.obj === 'street_lamp') {
+        list.push({ type: 'circle', x: wx, z: wz, radius: 0.28 });
+      } else if (t.obj === 'fence') {
+        const hasE = this.getTile(tx + 1, tz)?.obj === 'fence';
+        const hasS = this.getTile(tx, tz + 1)?.obj === 'fence';
+        const hasW = this.getTile(tx - 1, tz)?.obj === 'fence';
+        const hasN = this.getTile(tx, tz - 1)?.obj === 'fence';
+        if (hasE) {
+          list.push({ type: 'box', x: wx + TILE_SIZE * 0.5, z: wz, halfW: TILE_SIZE * 0.5, halfD: 0.14, yaw: 0 });
+        }
+        if (hasS) {
+          list.push({ type: 'box', x: wx, z: wz + TILE_SIZE * 0.5, halfW: 0.14, halfD: TILE_SIZE * 0.5, yaw: 0 });
+        }
+        if (!hasE && !hasS && !hasW && !hasN) {
+          list.push({ type: 'box', x: wx, z: wz, halfW: 0.85, halfD: 0.14, yaw: 0 });
+        } else {
+          list.push({ type: 'circle', x: wx, z: wz, radius: 0.2 });
+        }
+      }
+    }
+    return list;
+  }
+
+  getWarpObelisks() {
+    const list = [];
+    for (const [k, t] of this.tiles.entries()) {
+      if (t.obj !== 'warp_obelisk') continue;
+      const [tx, tz] = k.split(',').map(Number);
+      const [wx, wz] = tileToWorldCenter(tx, tz);
+      const y = this.terrain.getGroundHeight(wx, wz);
+      const label =
+        t.meta && typeof t.meta.name === 'string' && t.meta.name.trim()
+          ? t.meta.name.trim()
+          : `워프 비석 (${Math.round(wx)}, ${Math.round(wz)})`;
+      list.push({
+        key: k,
+        tx,
+        tz,
+        wx,
+        wz,
+        y,
+        warpX: wx,
+        warpZ: wz + 2.35,
+        name: label,
+      });
+    }
+    list.sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+    return list;
+  }
+
+  _nextObeliskName() {
+    let maxNum = 0;
+    for (const t of this.tiles.values()) {
+      if (t.obj !== 'warp_obelisk') continue;
+      const m = /#(\d+)/.exec(t.meta?.name || '');
+      if (m) maxNum = Math.max(maxNum, Number(m[1]));
+    }
+    const existingCount = this.getWarpObelisks().length;
+    return `워프 비석 #${Math.max(maxNum, existingCount) + 1}`;
+  }
+
+  setNightGlow(nightFactor) {
+    const nf = Math.max(0, Math.min(1, Number(nightFactor) || 0));
+    this._nightFactor = nf;
+    const glow = Math.max(0, (nf - 0.14) / 0.86);
+    if (this.lampGlassMat) {
+      this.lampGlassMat.emissiveIntensity = 0.12 + glow * 1.65;
+    }
+    if (this.lampHaloMat) {
+      this.lampHaloMat.opacity = glow * 0.09;
+    }
+    if (this.lampHaloInst) {
+      this.lampHaloInst.visible = glow > 0.02 && this.lampHaloInst.count > 0;
+    }
+  }
+
+  updateLights(playerPos) {
+    if (!this._lampPointLights || this._lampPointLights.length === 0) return;
+    const glow = Math.max(0, (this._nightFactor - 0.14) / 0.86);
+    if (glow <= 0.02 || this._lampPositions.length === 0) {
+      for (const pl of this._lampPointLights) {
+        pl.visible = false;
+        pl.intensity = 0;
+      }
+      return;
+    }
+    const sorted = this._lampPositions
+      .map((p) => ({
+        p,
+        distSq: (p.wx - playerPos.x) * (p.wx - playerPos.x) + (p.wz - playerPos.z) * (p.wz - playerPos.z),
+      }))
+      .sort((a, b) => a.distSq - b.distSq);
+
+    for (let i = 0; i < this._lampPointLights.length; i++) {
+      const pl = this._lampPointLights[i];
+      const item = sorted[i];
+      if (!item || item.distSq > 75 * 75) {
+        pl.visible = false;
+        pl.intensity = 0;
+      } else {
+        pl.position.set(item.p.wx, item.p.y + 3.05, item.p.wz);
+        pl.intensity = glow * 4.2;
+        pl.visible = true;
+      }
+    }
   }
 
   _countNearbyAppleTrees(tx, tz) {
@@ -960,6 +1260,15 @@ export class TileGridSystem {
           ? { valid: true, mode: 'interact', reason: '통발 어획물 수거!' }
           : { valid: true, mode: 'interact', reason: '통발 회수 (인벤토리 반환)' };
       }
+      if (existing.obj === 'fence') {
+        return { valid: true, mode: 'interact', reason: '울타리 철거 (인벤토리 반환)' };
+      }
+      if (existing.obj === 'street_lamp') {
+        return { valid: true, mode: 'interact', reason: '가로등 철거 (인벤토리 반환)' };
+      }
+      if (existing.obj === 'warp_obelisk') {
+        return { valid: true, mode: 'interact', reason: '워프 비석 회수 (인벤토리 반환)' };
+      }
       return { valid: true, mode: 'interact', reason: '타일/작물 철거' };
     }
 
@@ -1089,6 +1398,48 @@ export class TileGridSystem {
           ? '잔교 위 통발 설치 (수면 후 어획물 수거)'
           : '잔교 옆 수변 통발 설치 (수면 후 어획물 수거)',
       };
+    }
+
+    if (slotId === 'fence') {
+      if ((inventory?.fence || 0) <= 0) {
+        return { valid: false, mode: 'invalid', reason: '울타리가 부족합니다 (니나 상점 구매)' };
+      }
+      if (blockedHub) return { valid: false, mode: 'invalid', reason: '건물 주변에는 설치할 수 없습니다' };
+      if (wInfo.submerged || slope > WORLD_CONFIG.MAX_TILE_SLOPE_DEG) {
+        return { valid: false, mode: 'invalid', reason: '평탄한 육지 위에만 설치 가능합니다' };
+      }
+      if (existing && existing.obj) {
+        return { valid: false, mode: 'invalid', reason: '이미 설치물이 있는 타일입니다' };
+      }
+      return { valid: true, mode: 'valid', reason: '목재 울타리 설치 (인접 자동 연결)' };
+    }
+
+    if (slotId === 'street_lamp') {
+      if ((inventory?.street_lamp || 0) <= 0) {
+        return { valid: false, mode: 'invalid', reason: '가로등이 부족합니다 (니나 상점 구매)' };
+      }
+      if (blockedHub) return { valid: false, mode: 'invalid', reason: '건물 주변에는 설치할 수 없습니다' };
+      if (wInfo.submerged || slope > WORLD_CONFIG.MAX_TILE_SLOPE_DEG) {
+        return { valid: false, mode: 'invalid', reason: '평탄한 육지 위에만 설치 가능합니다' };
+      }
+      if (existing && existing.obj) {
+        return { valid: false, mode: 'invalid', reason: '이미 설치물이 있는 타일입니다' };
+      }
+      return { valid: true, mode: 'valid', reason: '가로등 설치 (석양·밤 자동 점등)' };
+    }
+
+    if (slotId === 'warp_obelisk') {
+      if ((inventory?.warp_obelisk || 0) <= 0) {
+        return { valid: false, mode: 'invalid', reason: '워프 비석이 부족합니다 (니나 상점 구매)' };
+      }
+      if (blockedHub) return { valid: false, mode: 'invalid', reason: '건물 옆 여유 공간에 설치하세요' };
+      if (wInfo.submerged || slope > WORLD_CONFIG.MAX_TILE_SLOPE_DEG) {
+        return { valid: false, mode: 'invalid', reason: '평탄한 육지 위에만 설치 가능합니다' };
+      }
+      if (existing && existing.obj) {
+        return { valid: false, mode: 'invalid', reason: '이미 설치물이 있는 타일입니다' };
+      }
+      return { valid: true, mode: 'valid', reason: '워프 비석 배치 (지도 [M]에서 즉시 워프)' };
     }
 
     return { valid: false, mode: 'invalid', reason: '' };
@@ -1376,6 +1727,42 @@ export class TileGridSystem {
         });
         actedCount++;
         changedCenters.push([wx, wz]);
+      } else if (slotId === 'fence') {
+        if ((inventory.fence || 0) <= 0) break;
+        inventory.fence -= 1;
+        this.tiles.set(key, {
+          floor: existing?.floor || null,
+          obj: 'fence',
+          stage: 0,
+          watered: false,
+          meta: null,
+        });
+        actedCount++;
+        changedCenters.push([wx, wz]);
+      } else if (slotId === 'street_lamp') {
+        if ((inventory.street_lamp || 0) <= 0) break;
+        inventory.street_lamp -= 1;
+        this.tiles.set(key, {
+          floor: existing?.floor || null,
+          obj: 'street_lamp',
+          stage: 0,
+          watered: false,
+          meta: null,
+        });
+        actedCount++;
+        changedCenters.push([wx, wz]);
+      } else if (slotId === 'warp_obelisk') {
+        if ((inventory.warp_obelisk || 0) <= 0) break;
+        inventory.warp_obelisk -= 1;
+        this.tiles.set(key, {
+          floor: existing?.floor || null,
+          obj: 'warp_obelisk',
+          stage: 0,
+          watered: false,
+          meta: { name: this._nextObeliskName() },
+        });
+        actedCount++;
+        changedCenters.push([wx, wz]);
       } else if (slotId === 'scythe') {
         if (existing.obj === 'wheat' && existing.stage >= 2) {
           existing.obj = null;
@@ -1450,6 +1837,20 @@ export class TileGridSystem {
           existing.obj = null;
           inventory.shipping_bin = (inventory.shipping_bin || 0) + 1;
           refundedItem = '출하함';
+          actedCount++;
+          changedCenters.push([wx, wz]);
+        } else if (existing.obj === 'fence' || existing.obj === 'street_lamp' || existing.obj === 'warp_obelisk') {
+          const itemId = existing.obj;
+          const labelMap = { fence: '울타리', street_lamp: '가로등', warp_obelisk: '워프 비석' };
+          if (existing.floor) {
+            existing.obj = null;
+            existing.stage = 0;
+            existing.meta = null;
+          } else {
+            this.tiles.delete(key);
+          }
+          inventory[itemId] = (inventory[itemId] || 0) + 1;
+          refundedItem = labelMap[itemId];
           actedCount++;
           changedCenters.push([wx, wz]);
         } else if (existing.obj) {
@@ -1595,29 +1996,44 @@ export class TileGridSystem {
   }
 
   updateAnimations(elapsedTime) {
-    if (!this._readyTrapAnchors || this._readyTrapAnchors.length === 0) return;
     const d = this._dummy;
-    for (let i = 0; i < this._readyTrapAnchors.length; i++) {
-      const a = this._readyTrapAnchors[i];
-      const bob = Math.sin(elapsedTime * 3.8 + a.phase) * 0.1;
-      const sc = 0.92 + Math.sin(elapsedTime * 2.8 + a.phase) * 0.16;
-      d.position.set(a.wx, a.y + bob, a.wz);
-      d.rotation.set(0, elapsedTime * 0.7 + a.phase, 0);
-      d.scale.set(sc, 1, sc);
-      d.updateMatrix();
-      this.trapReadyInst.setMatrixAt(i, d.matrix);
+    if (this._readyTrapAnchors && this._readyTrapAnchors.length > 0) {
+      for (let i = 0; i < this._readyTrapAnchors.length; i++) {
+        const a = this._readyTrapAnchors[i];
+        const bob = Math.sin(elapsedTime * 3.8 + a.phase) * 0.1;
+        const sc = 0.92 + Math.sin(elapsedTime * 2.8 + a.phase) * 0.16;
+        d.position.set(a.wx, a.y + bob, a.wz);
+        d.rotation.set(0, elapsedTime * 0.7 + a.phase, 0);
+        d.scale.set(sc, 1, sc);
+        d.updateMatrix();
+        this.trapReadyInst.setMatrixAt(i, d.matrix);
 
-      // Floating golden buoy/sparkle diamond well above the trap so it stands out clearly
-      const mBob = Math.sin(elapsedTime * 4.4 + a.phase) * 0.18;
-      const mPulse = 0.95 + Math.sin(elapsedTime * 5.2 + a.phase) * 0.18;
-      d.position.set(a.wx, a.y + 1.05 + mBob, a.wz);
-      d.rotation.set(0, elapsedTime * 2.1 + a.phase, 0);
-      d.scale.set(mPulse, mPulse, mPulse);
-      d.updateMatrix();
-      this.trapMarkerInst.setMatrixAt(i, d.matrix);
+        // Floating golden buoy/sparkle diamond well above the trap so it stands out clearly
+        const mBob = Math.sin(elapsedTime * 4.4 + a.phase) * 0.18;
+        const mPulse = 0.95 + Math.sin(elapsedTime * 5.2 + a.phase) * 0.18;
+        d.position.set(a.wx, a.y + 1.05 + mBob, a.wz);
+        d.rotation.set(0, elapsedTime * 2.1 + a.phase, 0);
+        d.scale.set(mPulse, mPulse, mPulse);
+        d.updateMatrix();
+        this.trapMarkerInst.setMatrixAt(i, d.matrix);
+      }
+      this.trapReadyInst.instanceMatrix.needsUpdate = true;
+      this.trapMarkerInst.instanceMatrix.needsUpdate = true;
     }
-    this.trapReadyInst.instanceMatrix.needsUpdate = true;
-    this.trapMarkerInst.instanceMatrix.needsUpdate = true;
+
+    if (this._obeliskAnchors && this._obeliskAnchors.length > 0) {
+      for (let i = 0; i < this._obeliskAnchors.length; i++) {
+        const a = this._obeliskAnchors[i];
+        const bob = Math.sin(elapsedTime * 2.4 + a.phase) * 0.16;
+        const pulse = 0.94 + Math.sin(elapsedTime * 3.6 + a.phase) * 0.1;
+        d.position.set(a.wx, a.y + 3.22 + bob, a.wz);
+        d.rotation.set(0, elapsedTime * 1.1 + a.phase, 0);
+        d.scale.set(pulse, pulse, pulse);
+        d.updateMatrix();
+        this.obeliskCrystalInst.setMatrixAt(i, d.matrix);
+      }
+      this.obeliskCrystalInst.instanceMatrix.needsUpdate = true;
+    }
   }
 
   rebuildVisuals() {
@@ -1638,7 +2054,13 @@ export class TileGridSystem {
     let cBin = 0;
     let cTrap = 0;
     let cTrapReady = 0;
+    let cFencePost = 0;
+    let cFenceRail = 0;
+    let cLamp = 0;
+    let cObelisk = 0;
     this._readyTrapAnchors = [];
+    this._lampPositions = [];
+    this._obeliskAnchors = [];
 
     for (const [k, t] of this.tiles.entries()) {
       const [tx, tz] = k.split(',').map(Number);
@@ -1751,6 +2173,67 @@ export class TileGridSystem {
           cTrapReady++;
           this._readyTrapAnchors.push({ wx, y: ringY, wz, phase: tx * 0.9 + tz * 1.3 });
         }
+      } else if (t.obj === 'fence' && cFencePost < 512) {
+        const baseY = t.floor === 'stone_path' || t.floor === 'tilled_soil' ? groundY + 0.1 : groundY;
+        d.position.set(wx, baseY, wz);
+        d.rotation.set(0, 0, 0);
+        d.scale.set(1, 1, 1);
+        d.updateMatrix();
+        this.fencePostInst.setMatrixAt(cFencePost++, d.matrix);
+
+        const hasE = this.getTile(tx + 1, tz)?.obj === 'fence';
+        const hasS = this.getTile(tx, tz + 1)?.obj === 'fence';
+        const hasW = this.getTile(tx - 1, tz)?.obj === 'fence';
+        const hasN = this.getTile(tx, tz - 1)?.obj === 'fence';
+
+        if (hasE && cFenceRail < 1024) {
+          const nGround = this.terrain.getGroundHeight(wx + TILE_SIZE, wz);
+          d.position.set(wx + TILE_SIZE * 0.5, (baseY + nGround) * 0.5, wz);
+          d.rotation.set(0, 0, 0);
+          d.scale.set(TILE_SIZE, 1, 1);
+          d.updateMatrix();
+          this.fenceRailInst.setMatrixAt(cFenceRail++, d.matrix);
+        }
+        if (hasS && cFenceRail < 1024) {
+          const nGround = this.terrain.getGroundHeight(wx, wz + TILE_SIZE);
+          d.position.set(wx, (baseY + nGround) * 0.5, wz + TILE_SIZE * 0.5);
+          d.rotation.set(0, Math.PI / 2, 0);
+          d.scale.set(TILE_SIZE, 1, 1);
+          d.updateMatrix();
+          this.fenceRailInst.setMatrixAt(cFenceRail++, d.matrix);
+        }
+        if (!hasE && !hasS && !hasW && !hasN && cFenceRail < 1024) {
+          // Single isolated fence still gets a neat horizontal cross-rail
+          d.position.set(wx, baseY, wz);
+          d.rotation.set(0, 0, 0);
+          d.scale.set(1.7, 1, 1);
+          d.updateMatrix();
+          this.fenceRailInst.setMatrixAt(cFenceRail++, d.matrix);
+        }
+      } else if (t.obj === 'street_lamp' && cLamp < 128) {
+        const baseY = t.floor === 'stone_path' || t.floor === 'tilled_soil' ? groundY + 0.1 : groundY;
+        d.position.set(wx, baseY, wz);
+        d.rotation.set(0, 0, 0);
+        d.scale.set(1, 1, 1);
+        d.updateMatrix();
+        this.lampPostInst.setMatrixAt(cLamp, d.matrix);
+        this.lampGlassInst.setMatrixAt(cLamp, d.matrix);
+        this.lampHaloInst.setMatrixAt(cLamp, d.matrix);
+        cLamp++;
+        this._lampPositions.push({ wx, y: baseY, wz });
+      } else if (t.obj === 'warp_obelisk' && cObelisk < 64) {
+        const baseY = t.floor === 'stone_path' || t.floor === 'tilled_soil' ? groundY + 0.1 : groundY;
+        d.position.set(wx, baseY, wz);
+        d.rotation.set(0, 0, 0);
+        d.scale.set(1, 1, 1);
+        d.updateMatrix();
+        this.obeliskBaseInst.setMatrixAt(cObelisk, d.matrix);
+        this.obeliskSpireInst.setMatrixAt(cObelisk, d.matrix);
+        d.position.set(wx, baseY + 3.22, wz);
+        d.updateMatrix();
+        this.obeliskCrystalInst.setMatrixAt(cObelisk, d.matrix);
+        cObelisk++;
+        this._obeliskAnchors.push({ wx, y: baseY, wz, phase: tx * 0.7 + tz * 1.1 });
       }
     }
 
@@ -1775,6 +2258,15 @@ export class TileGridSystem {
     this.trapFloatInst.count = cTrap;
     this.trapReadyInst.count = cTrapReady;
     this.trapMarkerInst.count = cTrapReady;
+    this.fencePostInst.count = cFencePost;
+    this.fenceRailInst.count = cFenceRail;
+    this.lampPostInst.count = cLamp;
+    this.lampGlassInst.count = cLamp;
+    this.lampHaloInst.count = cLamp;
+    this.lampHaloInst.visible = this._nightFactor > 0.16 && cLamp > 0;
+    this.obeliskBaseInst.count = cObelisk;
+    this.obeliskSpireInst.count = cObelisk;
+    this.obeliskCrystalInst.count = cObelisk;
 
     this.soilInst.instanceMatrix.needsUpdate = true;
     this.pathInst.instanceMatrix.needsUpdate = true;
@@ -1797,5 +2289,13 @@ export class TileGridSystem {
     this.trapFloatInst.instanceMatrix.needsUpdate = true;
     this.trapReadyInst.instanceMatrix.needsUpdate = true;
     this.trapMarkerInst.instanceMatrix.needsUpdate = true;
+    this.fencePostInst.instanceMatrix.needsUpdate = true;
+    this.fenceRailInst.instanceMatrix.needsUpdate = true;
+    this.lampPostInst.instanceMatrix.needsUpdate = true;
+    this.lampGlassInst.instanceMatrix.needsUpdate = true;
+    this.lampHaloInst.instanceMatrix.needsUpdate = true;
+    this.obeliskBaseInst.instanceMatrix.needsUpdate = true;
+    this.obeliskSpireInst.instanceMatrix.needsUpdate = true;
+    this.obeliskCrystalInst.instanceMatrix.needsUpdate = true;
   }
 }

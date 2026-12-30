@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HOTBAR_SLOTS, ITEMS, PLAYER_CONFIG, WORLD_CONFIG } from './config/constants.js';
+import { FIXED_TOOL_SLOTS, HOTBAR_TABS, ITEMS, PLAYER_CONFIG, WORLD_CONFIG } from './config/constants.js';
 import { getPalette } from './config/palettes.js';
 import { TerrainEngine } from './engine/terrain.js';
 import { CollisionSystem } from './engine/collision.js';
@@ -227,7 +227,10 @@ class TownLifeApp {
       hemiLight: this.hemiLight,
       ambientLight: this.ambientLight,
       townPointLight: this.townPointLight,
-      onNightFactorChange: (nf) => this.propFactory.setNightGlow(nf),
+      onNightFactorChange: (nf) => {
+        this.propFactory.setNightGlow(nf);
+        this.tileGrid?.setNightGlow(nf);
+      },
       onMiddayTick: () => this._onMiddayTick(),
       onNewDay: (day, reason) => this._onNewDay(day, reason),
     });
@@ -236,14 +239,16 @@ class TownLifeApp {
       this.economy.refreshDailyFeatured(this.dayNight.day, this.seed);
     }
 
-    // 5. UI Systems (HUD, Hotbar, NPC Standing Shop Modal, 2D Map, Mobile Controls, F3 Debug)
+    // 5. UI Systems (HUD, 2-Tab Hotbar, NPC Standing Shop Modal, 2D Map, Mobile Controls, F3 Debug)
+    this.activeTabIdx = 0;
     this.activeSlotIdx = 0;
     this.isSleeping = false;
     this.input = { forward: false, backward: false, left: false, right: false, analogX: 0, analogY: 0 };
 
     this.hud = new HUD(
       (idx) => this._selectSlot(idx),
-      () => this._handleFishingInput()
+      () => this._handleFishingInput(),
+      () => this._toggleHotbarTab()
     );
     this.npcModal = new NpcShopModal(this.economy, this.parcelSystem, {
       onOpenChange: () => this._syncModalState(),
@@ -277,6 +282,20 @@ class TownLifeApp {
           this.regionManager.updateStreaming(sp.x, sp.z, true);
           this.player.teleportTo(sp.x, sp.z);
           this.hud.showToast('강변 개척 마을 거점으로 이동했습니다.', 'gain');
+        },
+        onWarpToObelisk: (ob) => {
+          if (!ob) return;
+          this.audio.playCoin();
+          const wx = Number.isFinite(ob.warpX) ? ob.warpX : ob.wx;
+          const wz = Number.isFinite(ob.warpZ) ? ob.warpZ : ob.wz + 2.35;
+          this._snapFloatingOrigin(wx, wz);
+          this.regionManager.updateStreaming(wx, wz, true);
+          this.player.teleportTo(wx, wz);
+          const wy = this.terrain.getHeight(wx, wz);
+          this.vfx.spawnBurst(wx, wy + 1.0, wz, 0x6cf0ff, 16, 4.6);
+          this.floatingText.spawn(wx, wy + 1.9, wz, `${ob.name} 도착`, 'ore');
+          this.hud.showToast(`[${ob.name}] 앞으로 워프했습니다!`, 'gain');
+          this._persistState();
         },
         onNewSeedWorld: () => this._regenerateWithNewSeed(),
       }
@@ -430,6 +449,7 @@ class TownLifeApp {
     const list = [
       ...this.tileGrid.getShippingBinColliders(),
       ...this.tileGrid.getTreeColliders(),
+      ...this.tileGrid.getInfraColliders(),
       ...this.oreManager.getActiveColliders(),
       ...this.npcManager.getColliders(),
       { type: 'box', x: this.macro.bedSpot.x, z: this.macro.bedSpot.z, halfW: 0.85, halfD: 1.25, yaw: 0 },
@@ -477,10 +497,35 @@ class TownLifeApp {
     });
   }
 
+  _getVisibleSlots() {
+    const tab = HOTBAR_TABS[this.activeTabIdx] || HOTBAR_TABS[0];
+    return [...FIXED_TOOL_SLOTS, ...tab.slots];
+  }
+
+  _toggleHotbarTab(playSound = true) {
+    const nextIdx = (this.activeTabIdx + 1) % HOTBAR_TABS.length;
+    this._setHotbarTab(nextIdx, playSound);
+  }
+
+  _setHotbarTab(tabIdx, playSound = true) {
+    this.activeTabIdx = ((tabIdx % HOTBAR_TABS.length) + HOTBAR_TABS.length) % HOTBAR_TABS.length;
+    const slots = this._getVisibleSlots();
+    if (this.activeSlotIdx >= slots.length) this.activeSlotIdx = slots.length - 1;
+    this.hud.setHotbarTab(this.activeTabIdx);
+    const slot = slots[this.activeSlotIdx];
+    this.player.setEquippedTool(slot.id);
+    if (playSound) {
+      this.audio.playUiClick();
+      const tab = HOTBAR_TABS[this.activeTabIdx];
+      this.hud.showToast(`핫바 전환: [${tab.label}]`);
+    }
+  }
+
   _selectSlot(idx, playSound = true) {
-    if (idx < 0 || idx >= HOTBAR_SLOTS.length) return;
+    const slots = this._getVisibleSlots();
+    if (idx < 0 || idx >= slots.length) return;
     this.activeSlotIdx = idx;
-    const slot = HOTBAR_SLOTS[idx];
+    const slot = slots[idx];
     this.player.setEquippedTool(slot.id);
     if (playSound) this.audio.playUiClick();
   }
@@ -498,7 +543,7 @@ class TownLifeApp {
       this.fishing.handleInput();
       return;
     }
-    const slot = HOTBAR_SLOTS[this.activeSlotIdx];
+    const slot = this._getVisibleSlots()[this.activeSlotIdx];
     this.player.triggerToolSwing(slot.id);
 
     // Pickaxe mines nearby open-air ore/rock veins
@@ -585,6 +630,8 @@ class TownLifeApp {
                   ? 0xf5d45e
                   : 0xb5aba0;
         this.vfx.spawnBurst(wx, y, wz, burstColor, totalHarvested + totalFish > 0 ? 10 : 7, 4.0);
+      } else if (slot.id === 'warp_obelisk') {
+        this.vfx.spawnBurst(wx, y + 1.0, wz, 0x6cf0ff, 14, 4.4);
       } else {
         this.vfx.spawnBurst(wx, y, wz, 0xd9ccb4, 7, 3.5);
       }
@@ -639,12 +686,26 @@ class TownLifeApp {
           'gain'
         );
       }
+    } else if (slot.id === 'warp_obelisk') {
+      this.audio.playCoin();
+      this.floatingText.spawn(cx, cy + 2.2, cz, '워프 비석 설치!', 'ore');
+      this.hud.showToast('워프 비석이 배치되었습니다. 지도 [M]에서 클릭해 즉시 이동할 수 있습니다!', 'gain');
+    } else if (slot.id === 'street_lamp') {
+      this.audio.playBuild();
+      this.floatingText.spawn(cx, cy + 1.6, cz, '가로등 설치', 'gain');
     } else {
       this.audio.playBuild();
       this.floatingText.spawn(cx, cy + 1.2, cz, `${slot.label} 설치`, 'gain');
     }
 
-    if (slot.id === 'shipping_bin' || slot.id === 'apple_sapling' || slot.id === 'scythe') {
+    if (
+      slot.id === 'shipping_bin' ||
+      slot.id === 'apple_sapling' ||
+      slot.id === 'fence' ||
+      slot.id === 'street_lamp' ||
+      slot.id === 'warp_obelisk' ||
+      slot.id === 'scythe'
+    ) {
       this._syncDynamicColliders();
     }
     this._persistState();
@@ -921,10 +982,16 @@ class TownLifeApp {
         this.audio.unlockAndStart();
         this._useActiveHotbarSlot();
       }
+      if (e.code === 'Tab') {
+        e.preventDefault();
+        this._toggleHotbarTab();
+        return;
+      }
       if (e.code.startsWith('Digit')) {
         const digit = Number(e.code.slice(5));
-        const n = digit === 0 ? 9 : digit - 1;
-        if (n >= 0 && n < HOTBAR_SLOTS.length) this._selectSlot(n);
+        const n = digit - 1;
+        const maxSlots = this._getVisibleSlots().length;
+        if (n >= 0 && n < maxSlots) this._selectSlot(n);
       }
     });
 
@@ -965,6 +1032,7 @@ class TownLifeApp {
     this.regionManager.updateStreaming(this.player.position.x, this.player.position.z);
     this.regionManager.updateAnimatedProps(this.elapsedTime, dt);
     this.tileGrid.updateAnimations(this.elapsedTime);
+    this.tileGrid.updateLights(this.player.position);
     this.oreManager.update(dt);
     this.npcManager.update(this.elapsedTime);
     this.vfx.update(dt);
@@ -991,7 +1059,7 @@ class TownLifeApp {
     );
 
     // 2.5u Tile Cursor update (hidden while actively fishing for a cleaner view)
-    const activeSlot = HOTBAR_SLOTS[this.activeSlotIdx];
+    const activeSlot = this._getVisibleSlots()[this.activeSlotIdx];
     const fishHudState = this.fishing.getHudState();
     const cursorEval = this.tileGrid.updateCursor(
       this.player.position,
@@ -1003,7 +1071,7 @@ class TownLifeApp {
     );
 
     // HUD & Interact prompts
-    this.hud.syncState(this.economy, this.parcelSystem, this.activeSlotIdx, this.player);
+    this.hud.syncState(this.economy, this.parcelSystem, this.activeSlotIdx, this.player, this.activeTabIdx);
     this.hud.updateDayNight(this.dayNight.getPhaseInfo());
     this.hud.updateCursorHint(this.fishing.isActive ? null : cursorEval, activeSlot);
     this.hud.updateFishing(fishHudState);

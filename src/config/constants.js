@@ -160,20 +160,70 @@ export const ITEMS = {
     sellPrice: 95,
     icon: '🐠',
   },
+  fence: {
+    id: 'fence',
+    name: '목재 울타리',
+    short: '울타리',
+    category: 'tile',
+    buyPrice: 20,
+    sellPrice: 10,
+    icon: '🪵',
+  },
+  street_lamp: {
+    id: 'street_lamp',
+    name: '마을 가로등',
+    short: '가로등',
+    category: 'tile',
+    buyPrice: 65,
+    sellPrice: 32,
+    icon: '🏮',
+  },
+  warp_obelisk: {
+    id: 'warp_obelisk',
+    name: '워프 비석',
+    short: '비석',
+    category: 'tile',
+    buyPrice: 240,
+    sellPrice: 120,
+    icon: '🗿',
+  },
 };
 
-export const HOTBAR_SLOTS = [
+export const FIXED_TOOL_SLOTS = [
   { key: '1', id: 'hoe', kind: 'tool', label: '괭이', sub: '개간', icon: '⛏️', glyph: '⟋' },
   { key: '2', id: 'scythe', kind: 'tool', label: '낫', sub: '수확/철거', icon: '🌾', glyph: '⤾' },
   { key: '3', id: 'pickaxe', kind: 'tool', label: '곡괭이', sub: '채광', icon: '⚒', glyph: '⚒' },
-  { key: '4', id: 'wheat_seed', kind: 'place', label: '밀 씨앗', sub: '파종', icon: '🌱', itemId: 'wheat_seed' },
-  { key: '5', id: 'pumpkin_seed', kind: 'place', label: '호박씨', sub: '인접결실', icon: '🎃', itemId: 'pumpkin_seed' },
-  { key: '6', id: 'apple_sapling', kind: 'place', label: '사과묘목', sub: '3×3권장', icon: '🌳', itemId: 'apple_sapling' },
-  { key: '7', id: 'stone_path', kind: 'place', label: '돌길', sub: '이속+35%', icon: '🧱', itemId: 'stone_path' },
-  { key: '8', id: 'wooden_pier', kind: 'place', label: '잔교', sub: '수변', icon: '🪵', itemId: 'wooden_pier' },
-  { key: '9', id: 'shipping_bin', kind: 'place', label: '출하함', sub: '납품함', icon: '📦', itemId: 'shipping_bin' },
-  { key: '0', id: 'fish_trap', kind: 'place', label: '통발', sub: '수변어획', icon: '🪤', itemId: 'fish_trap' },
 ];
+
+export const HOTBAR_TABS = [
+  {
+    id: 'farm',
+    shortLabel: '농사',
+    label: '농사·수변',
+    slots: [
+      { key: '4', id: 'wheat_seed', kind: 'place', label: '밀 씨앗', sub: '파종', icon: '🌱', itemId: 'wheat_seed' },
+      { key: '5', id: 'pumpkin_seed', kind: 'place', label: '호박씨', sub: '인접결실', icon: '🎃', itemId: 'pumpkin_seed' },
+      { key: '6', id: 'apple_sapling', kind: 'place', label: '사과묘목', sub: '3×3권장', icon: '🌳', itemId: 'apple_sapling' },
+      { key: '7', id: 'wooden_pier', kind: 'place', label: '잔교', sub: '수변', icon: '🪵', itemId: 'wooden_pier' },
+      { key: '8', id: 'fish_trap', kind: 'place', label: '통발', sub: '수변어획', icon: '🪤', itemId: 'fish_trap' },
+    ],
+  },
+  {
+    id: 'infra',
+    shortLabel: '건축',
+    label: '건축·인프라',
+    slots: [
+      { key: '4', id: 'stone_path', kind: 'place', label: '돌길', sub: '이속+35%', icon: '🧱', itemId: 'stone_path' },
+      { key: '5', id: 'shipping_bin', kind: 'place', label: '출하함', sub: '납품함', icon: '📦', itemId: 'shipping_bin' },
+      { key: '6', id: 'fence', kind: 'place', label: '울타리', sub: '자동연결', icon: '🪵', itemId: 'fence' },
+      { key: '7', id: 'street_lamp', kind: 'place', label: '가로등', sub: '야간점등', icon: '🏮', itemId: 'street_lamp' },
+      { key: '8', id: 'warp_obelisk', kind: 'place', label: '비석', sub: '즉시워프', icon: '🗿', itemId: 'warp_obelisk' },
+    ],
+  },
+];
+
+// Default visible 8 slots (tab 0) for convenience
+export const HOTBAR_SLOTS = [...FIXED_TOOL_SLOTS, ...HOTBAR_TABS[0].slots];
 
 export const SELLABLE_ITEM_IDS = [
   'wheat',

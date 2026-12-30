@@ -1,14 +1,17 @@
-import { HOTBAR_SLOTS, ITEMS } from '../config/constants.js';
+import { FIXED_TOOL_SLOTS, HOTBAR_TABS, ITEMS } from '../config/constants.js';
 import { getIconSvg } from './icons.js';
 
 /**
- * Clean Pastoral HUD & 7-Slot Tool/Tile Hotbar Controller.
+ * Clean Pastoral HUD & 2-Tab Hotbar Controller
+ * (Left Tab Toggle + 3 Fixed Tools [1-3] + 5 Tab Slots [4-8]).
  */
 export class HUD {
-  constructor(onSelectSlot, onFishingTap = null) {
+  constructor(onSelectSlot, onFishingTap = null, onToggleTab = null) {
     this.onSelectSlot = onSelectSlot;
     this.onFishingTap = onFishingTap;
+    this.onToggleTab = onToggleTab;
     this.hasEverLocked = false;
+    this.activeTabIdx = 0;
 
     this.goldEl = document.getElementById('hud-gold');
     this.parcelEl = document.getElementById('hud-parcels');
@@ -47,17 +50,65 @@ export class HUD {
     }
 
     this.slotEls = [];
-    this._buildHotbar();
+    this.tabBtnEl = null;
+    this._buildHotbar(0);
   }
 
-  _buildHotbar() {
+  _getSlotsForTab(tabIdx = 0) {
+    const tab = HOTBAR_TABS[tabIdx] || HOTBAR_TABS[0];
+    return [...FIXED_TOOL_SLOTS, ...tab.slots];
+  }
+
+  setHotbarTab(tabIdx) {
+    const nextIdx = ((tabIdx % HOTBAR_TABS.length) + HOTBAR_TABS.length) % HOTBAR_TABS.length;
+    if (nextIdx === this.activeTabIdx && this.slotEls.length > 0) return;
+    this.activeTabIdx = nextIdx;
+    this._buildHotbar(nextIdx);
+  }
+
+  _buildHotbar(tabIdx = 0) {
     if (!this.hotbarEl) return;
+    const tab = HOTBAR_TABS[tabIdx] || HOTBAR_TABS[0];
+    const slots = this._getSlotsForTab(tabIdx);
     this.hotbarEl.innerHTML = '';
-    this.slotEls = HOTBAR_SLOTS.map((slot, idx) => {
+
+    // Left tab switcher button
+    const tabBtn = document.createElement('button');
+    tabBtn.type = 'button';
+    tabBtn.className = `hotbar-tab-btn tab-${tab.id}`;
+    tabBtn.id = 'hotbar-tab-btn';
+    tabBtn.title = `핫바 탭 전환 (Tab) — 현재: ${tab.label}`;
+    tabBtn.setAttribute('aria-label', `핫바 탭 전환: 현재 ${tab.label}`);
+    tabBtn.innerHTML = `
+      <span class="ht-badge">TAB</span>
+      <span class="ht-icon">${getIconSvg(tabIdx === 0 ? 'tab_farm' : 'tab_infra')}</span>
+      <span class="ht-label">${tab.shortLabel} ⇄</span>
+    `;
+    tabBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.onToggleTab?.();
+    });
+    this.hotbarEl.appendChild(tabBtn);
+    this.tabBtnEl = tabBtn;
+
+    const addDivider = () => {
+      const div = document.createElement('div');
+      div.className = 'hotbar-divider';
+      this.hotbarEl.appendChild(div);
+    };
+
+    addDivider();
+
+    this.slotEls = slots.map((slot, idx) => {
+      if (idx === FIXED_TOOL_SLOTS.length) {
+        addDivider();
+      }
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'hotbar-slot';
+      btn.className = `hotbar-slot ${slot.kind === 'tool' ? 'slot-fixed' : 'slot-tabbed'}`;
       btn.dataset.slotIndex = String(idx);
+      btn.dataset.slotId = slot.id;
       btn.innerHTML = `
         <span class="hb-key">${slot.key}</span>
         <span class="hb-count" id="hb-count-${idx}"></span>
@@ -78,7 +129,10 @@ export class HUD {
     });
   }
 
-  syncState(economy, parcelSystem, activeSlotIdx, player) {
+  syncState(economy, parcelSystem, activeSlotIdx, player, activeTabIdx = null) {
+    if (activeTabIdx !== null && activeTabIdx !== this.activeTabIdx) {
+      this.setHotbarTab(activeTabIdx);
+    }
     if (this.goldEl) this.goldEl.textContent = `${economy.gold.toLocaleString()} G`;
     if (this.parcelEl) this.parcelEl.textContent = `영토 ${parcelSystem.getOwnedCount()}/25`;
     if (this.toolRangeEl) {

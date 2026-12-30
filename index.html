@@ -125,7 +125,8 @@
             <span><span class="keycap">WASD</span> 이동</span>
             <span><span class="keycap">LMB/E</span> 사용·배치</span>
             <span><span class="keycap">F</span> 대화·수면·출하</span>
-            <span><span class="keycap">1-0</span> 도구</span>
+            <span><span class="keycap">1-8</span> 도구</span>
+            <span><span class="keycap">Tab</span> 탭</span>
           </div>
           <div class="bgm-status" id="hud-bgm-status">♪ BGM 대기 (클릭 시작)</div>
         </div>
@@ -142,7 +143,7 @@
       <!-- Desktop Pointer Lock Guide Banner -->
       <div class="pointer-lock-banner" id="pointer-lock-banner">
         <div class="pl-title">화면 클릭으로 시작</div>
-        <div class="pl-sub">WASD 이동 · LMB/E 사용 · F 상호작용 · 1~0 도구</div>
+        <div class="pl-sub">WASD 이동 · LMB/E 사용 · F 상호작용 · 1~8 도구 · Tab 탭</div>
       </div>
 
       <!-- Bottom Center: Fishing Mini-Bar, Interact Prompt, Tile Status Hint & 10-Slot Hotbar -->
@@ -256,14 +257,19 @@
           </div>
           <div class="map-sidebar">
             <div class="map-coords" id="map-player-coords">위치: (0, 0)</div>
+            <div class="map-obelisk-section">
+              <div class="map-obelisk-head">
+                <span>워프 비석 이동</span>
+                <span class="map-obelisk-count" id="map-obelisk-count">0</span>
+              </div>
+              <div class="map-obelisk-list" id="map-obelisk-list"></div>
+            </div>
             <div class="map-legend">
               <div><span class="dot dot-owned"></span> 소유 구획 (200×200u, 타일 배치 가능)</div>
               <div><span class="dot dot-locked"></span> 미소유 구획 (세라에게 골드로 해금)</div>
-              <div><span class="dot dot-farm"></span> 경작지 · 황금 밀</div>
-              <div><span class="dot dot-pumpkin"></span> 호박 덩굴 · 열매</div>
-              <div><span class="dot dot-apple"></span> 과수 사과나무</div>
-              <div><span class="dot dot-pier"></span> 설치한 나무 잔교 · 돌길</div>
-              <div><span class="dot dot-trap"></span> 수변 통발 (노란 점 = 수거 가능)</div>
+              <div><span class="dot dot-farm"></span> 경작지 · 황금 밀 / <span class="dot dot-pumpkin"></span> 호박 / <span class="dot dot-apple"></span> 과수</div>
+              <div><span class="dot dot-pier"></span> 잔교·돌길 / <span class="dot dot-trap"></span> 통발 / <span class="dot dot-fence"></span> 울타리</div>
+              <div><span class="dot dot-lamp"></span> 가로등 / <span class="dot dot-obelisk"></span> 워프 비석 (클릭 이동)</div>
               <div><span class="dot dot-hub"></span> 강변 개척 마을 (침대 · NPC 3명)</div>
             </div>
             <div class="map-actions">

@@ -659,13 +659,76 @@ body.top-hud-collapsed .hud-collapsed-dock {
 
 .hotbar {
   display: flex;
-  gap: 6px;
-  padding: 6px;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 6px;
   background: var(--bg-glass);
   border: 1px solid var(--border-soft);
   border-radius: 14px;
   backdrop-filter: blur(10px);
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
+}
+
+.hotbar-divider {
+  width: 1px;
+  height: 40px;
+  background: rgba(255, 244, 214, 0.18);
+  margin: 0 1px;
+  flex-shrink: 0;
+}
+
+.hotbar-tab-btn {
+  position: relative;
+  width: 58px;
+  height: 60px;
+  border-radius: 10px;
+  background: rgba(74, 168, 114, 0.2);
+  border: 1.5px solid rgba(118, 224, 162, 0.52);
+  color: #d8ffe7;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+
+.hotbar-tab-btn.tab-infra {
+  background: rgba(78, 158, 214, 0.22);
+  border-color: rgba(116, 206, 255, 0.58);
+  color: #d9f3ff;
+}
+
+.hotbar-tab-btn:hover {
+  transform: translateY(-2px);
+}
+
+.ht-badge {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  opacity: 0.78;
+}
+
+.ht-icon {
+  width: 22px;
+  height: 22px;
+  margin-top: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ht-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
 }
 
 .hotbar-slot {
@@ -1300,7 +1363,92 @@ body.modal-open .mobile-controls-layer {
 .dot-apple { background: #40a856; }
 .dot-pier { background: #c9935b; }
 .dot-trap { background: #5cd6ff; }
+.dot-fence { background: #b88a58; }
+.dot-lamp { background: #ffd975; border-radius: 50%; }
+.dot-obelisk { background: #4be8ff; transform: rotate(45deg); border-radius: 1px; width: 8px; height: 8px; margin: 0 6px 0 4px; }
 .dot-hub { background: #ffcb66; border-radius: 50%; }
+
+.map-obelisk-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: rgba(75, 232, 255, 0.06);
+  border: 1px solid rgba(75, 232, 255, 0.24);
+}
+
+.map-obelisk-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: #9ceeff;
+}
+
+.map-obelisk-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(75, 232, 255, 0.18);
+  font-size: 11px;
+  color: #d1f9ff;
+}
+
+.map-obelisk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 118px;
+  overflow-y: auto;
+}
+
+.map-obelisk-empty {
+  font-size: 11px;
+  color: var(--text-dim);
+  line-height: 1.35;
+}
+
+.map-obelisk-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(75, 232, 255, 0.25);
+  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.map-obelisk-item:hover {
+  background: rgba(75, 232, 255, 0.18);
+  border-color: rgba(75, 232, 255, 0.65);
+}
+
+.ob-dot {
+  width: 8px;
+  height: 8px;
+  background: #4be8ff;
+  transform: rotate(45deg);
+  flex-shrink: 0;
+  box-shadow: 0 0 6px rgba(75, 232, 255, 0.7);
+}
+
+.ob-name {
+  flex: 1 1 auto;
+}
+
+.ob-coord {
+  font-size: 10.5px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
 
 .map-actions {
   display: flex;
@@ -1621,7 +1769,34 @@ body.modal-open .mobile-controls-layer {
   }
   .hotbar {
     gap: 3px;
-    padding: 4px;
+    padding: 4px 5px;
+  }
+  .hotbar-divider {
+    height: 34px;
+    margin: 0;
+  }
+  .hotbar-tab-btn {
+    width: 44px;
+    height: 48px;
+    gap: 1px;
+    justify-content: flex-end;
+    padding-bottom: 3px;
+  }
+  .ht-badge {
+    display: none;
+  }
+  .ht-icon {
+    width: 18px;
+    height: 18px;
+    margin-top: 0;
+  }
+  .ht-icon .ui-svg {
+    width: 18px;
+    height: 18px;
+  }
+  .ht-label {
+    font-size: 8.5px;
+    line-height: 1.05;
   }
   .hotbar-slot {
     width: 44px;
@@ -1629,6 +1804,16 @@ body.modal-open .mobile-controls-layer {
     gap: 1px;
     justify-content: flex-end;
     padding-bottom: 3px;
+  }
+  .map-obelisk-list {
+    max-height: 76px;
+  }
+  .map-obelisk-section {
+    padding: 5px 7px;
+  }
+  .map-legend {
+    gap: 3px;
+    font-size: 10.5px;
   }
   .hb-key {
     top: 2px;

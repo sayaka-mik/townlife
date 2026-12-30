@@ -251,6 +251,9 @@ export class NpcShopModal {
       { id: 'wooden_pier', desc: '강가/수면 위에 이어 붙이는 수변 잔교', batch: 5 },
       { id: 'fish_trap', desc: '잔교 위/옆에 설치 · 수면 후 강물고기·은빛 송어 어획', batch: 1 },
       { id: 'shipping_bin', desc: '밭/광맥 옆에 두는 현장 출하함 (수면 시 정산)', batch: 1 },
+      { id: 'fence', desc: '인접 울타리와 자동 연결되는 목재 울타리', batch: 4 },
+      { id: 'street_lamp', desc: '석양·밤 시간대에 자동으로 따뜻하게 점등', batch: 1 },
+      { id: 'warp_obelisk', desc: '지도 [M]에서 클릭해 즉시 워프할 수 있는 비석', batch: 1 },
     ];
     for (const c of catalog) {
       const def = ITEMS[c.id];
