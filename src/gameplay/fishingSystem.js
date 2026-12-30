@@ -32,6 +32,8 @@ export class FishingSystem {
 
     // Per-pier-tile daily catch count ("tx,tz" -> number)
     this.pierDailyCatches = new Map();
+    this.seasonCatchMult = 1;
+    this.seasonTroutAdd = 0;
 
     // Timing bar cursor oscillates smoothly in [0, 1]
     this.markerPos = 0.04;
@@ -55,9 +57,18 @@ export class FishingSystem {
     return `${tx},${tz}`;
   }
 
+  setSeasonEffects(effects = null) {
+    this.seasonCatchMult = Math.max(1, Number(effects?.pierCatchMult) || 1);
+    this.seasonTroutAdd = Math.max(0, Number(effects?.troutChanceAdd) || 0);
+  }
+
+  getMaxDailyCatches() {
+    return MAX_DAILY_CATCHES_PER_PIER * this.seasonCatchMult;
+  }
+
   getRemainingCatches(tx, tz) {
     const used = this.pierDailyCatches.get(this._spotKey(tx, tz)) || 0;
-    return Math.max(0, MAX_DAILY_CATCHES_PER_PIER - used);
+    return Math.max(0, this.getMaxDailyCatches() - used);
   }
 
   isSpotExhausted(tx, tz) {
@@ -77,7 +88,7 @@ export class FishingSystem {
       for (const [k, v] of Object.entries(map)) {
         const n = Math.floor(Number(v));
         if (Number.isFinite(n) && n > 0) {
-          this.pierDailyCatches.set(k, Math.min(MAX_DAILY_CATCHES_PER_PIER, n));
+          this.pierDailyCatches.set(k, Math.min(MAX_DAILY_CATCHES_PER_PIER * 2, n));
         }
       }
     }
@@ -229,14 +240,20 @@ export class FishingSystem {
     this.group.visible = false;
 
     if (hit) {
-      const normalTroutChance = Number.isFinite(spot.troutFishChance) ? spot.troutFishChance : 0.15;
-      const perfectTroutChance = Number.isFinite(spot.troutPerfectChance) ? spot.troutPerfectChance : 0.55;
+      const normalTroutChance = Math.min(
+        0.85,
+        (Number.isFinite(spot.troutFishChance) ? spot.troutFishChance : 0.15) + this.seasonTroutAdd
+      );
+      const perfectTroutChance = Math.min(
+        0.95,
+        (Number.isFinite(spot.troutPerfectChance) ? spot.troutPerfectChance : 0.55) + this.seasonTroutAdd
+      );
       const troutChance = isPerfect ? perfectTroutChance : normalTroutChance;
       const fishId = Math.random() < troutChance ? 'silver_trout' : 'river_fish';
       const biomeBonusActive = fishId === 'silver_trout' && normalTroutChance > 0.16;
       const key = this._spotKey(spot.tx, spot.tz);
       const nextCount = (this.pierDailyCatches.get(key) || 0) + 1;
-      this.pierDailyCatches.set(key, Math.min(MAX_DAILY_CATCHES_PER_PIER, nextCount));
+      this.pierDailyCatches.set(key, Math.min(this.getMaxDailyCatches(), nextCount));
       const remainingCatches = this.getRemainingCatches(spot.tx, spot.tz);
       this.callbacks.onCatch?.(fishId, spot, { isPerfect, remainingCatches, biomeBonusActive });
       return { handled: true, outcome: 'catch', fishId, isPerfect, remainingCatches, biomeBonusActive };
@@ -364,7 +381,7 @@ export class FishingSystem {
       perfectEnd: this.perfectEnd,
       remaining,
       remainingCatches,
-      maxCatches: MAX_DAILY_CATCHES_PER_PIER,
+      maxCatches: this.getMaxDailyCatches(),
     };
   }
 }

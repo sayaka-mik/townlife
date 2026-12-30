@@ -1,4 +1,5 @@
 import { ITEMS, SELLABLE_ITEM_IDS, TRADE_TIERS, VILLAGE_DECOR_UPGRADES } from '../config/constants.js';
+import { getCalendarInfo } from '../gameplay/calendar.js';
 import { getIconSvg } from './icons.js';
 
 /**
@@ -118,6 +119,16 @@ export class NpcShopModal {
   _renderMerchant() {
     const feat = ITEMS[this.economy.featuredItemId];
     const ship = this.economy.getShippingSummary();
+    const cal = getCalendarInfo(this.economy.currentDay || 1);
+    const evBannerHtml = cal.activeEvent
+      ? `<div class="shop-event-banner" style="border-color:${cal.activeEvent.accent}"><strong>${cal.activeEvent.icon} ${cal.activeEvent.name} 진행 중</strong><span>${cal.activeEvent.summary}</span></div>`
+      : '';
+
+    if (evBannerHtml) {
+      const evEl = document.createElement('div');
+      evEl.innerHTML = evBannerHtml;
+      this.contentEl.appendChild(evEl.firstElementChild);
+    }
 
     const banner = document.createElement('div');
     banner.className = 'shop-highlight-bar';
@@ -160,10 +171,10 @@ export class NpcShopModal {
         const canDeliver = !q.completed && have >= q.qty;
         const reward = this.economy.getQuestRewardGold(q);
         const card = document.createElement('div');
-        card.className = `quest-card ${q.completed ? 'completed' : canDeliver ? 'ready' : ''}`;
+        card.className = `quest-card ${q.completed ? 'completed' : canDeliver ? 'ready' : ''} ${q.isSpecialFestival ? 'is-festival' : ''}`;
         card.innerHTML = `
           <div class="qc-top">
-            <span class="qc-cat cat-${q.category}">${q.categoryLabel}</span>
+            <span class="qc-cat cat-${q.isSpecialFestival ? 'festival' : q.category}">${q.categoryLabel}</span>
             <span class="qc-reward">+${reward}G · 등급+${q.bonusScore}</span>
           </div>
           <div class="qc-main">
@@ -210,15 +221,21 @@ export class NpcShopModal {
       const def = ITEMS[id];
       const have = this.economy.inventory[id] || 0;
       const unit = this.economy.getSellUnitPrice(id);
+      const multInfo = this.economy.getSellMultiplierInfo(id);
       const isFeat = id === this.economy.featuredItemId;
 
       const row = document.createElement('div');
-      row.className = `shop-row ${isFeat ? 'featured-row' : ''}`;
+      row.className = `shop-row ${isFeat || multInfo.isEventBoost ? 'featured-row' : ''}`;
+      const badgeHtml = multInfo.isEventBoost
+        ? `<span class="feat-tag ev-tag">${multInfo.source}</span>`
+        : isFeat
+          ? '<span class="feat-tag">1.5×</span>'
+          : '';
       row.innerHTML = `
         <div class="sr-info">
           <span class="sr-icon">${getIconSvg(id)}</span>
           <div>
-            <div class="sr-name">${def.name} ${isFeat ? '<span class="feat-tag">1.5×</span>' : ''}</div>
+            <div class="sr-name">${def.name} ${badgeHtml}</div>
             <div class="sr-sub">보유 ${have}개 · 개당 ${unit}G</div>
           </div>
         </div>
@@ -249,12 +266,15 @@ export class NpcShopModal {
       { id: 'pumpkin_seed', desc: '1일 성숙 → 다음 날부터 인접 빈 경작지에 열매 결실', bulk: 5 },
       { id: 'apple_sapling', desc: '다년생 과수 · 3×3 간격 시 매일 3개 (좁으면 1개)', bulk: 3 },
     ];
-    const tier = this.economy.getTradeTier();
+    const discInfo = this.economy.getBuyDiscountInfo ? this.economy.getBuyDiscountInfo() : { totalDisc: 0, isFairActive: false };
     for (const sc of seedCatalog) {
       const def = ITEMS[sc.id];
       const have = this.economy.inventory[sc.id] || 0;
       const unitPrice = this.economy.getBuyUnitPrice(sc.id);
-      const discTag = tier.buyDiscount > 0 && unitPrice < def.buyPrice ? ` <span class="disc-tag">-${Math.round(tier.buyDiscount * 100)}%</span>` : '';
+      const discTag =
+        unitPrice < def.buyPrice
+          ? ` <span class="disc-tag">-${Math.round(discInfo.totalDisc * 100)}%${discInfo.isFairActive ? ' 박람회' : ''}</span>`
+          : '';
       const row = document.createElement('div');
       row.className = 'shop-row';
       row.innerHTML = `
@@ -325,14 +345,13 @@ export class NpcShopModal {
     this.contentEl.appendChild(upSec);
 
     // 2. Infrastructure Tiles Shop
-    const tier = this.economy.getTradeTier();
-    const vBonus = this.economy.getVillageBonuses ? this.economy.getVillageBonuses() : { buyDiscount: 0 };
-    const totalDiscPct = Math.round(Math.min(0.3, (tier.buyDiscount || 0) + (vBonus.buyDiscount || 0)) * 100);
+    const discInfo = this.economy.getBuyDiscountInfo ? this.economy.getBuyDiscountInfo() : { totalDisc: 0, isFairActive: false };
+    const totalDiscPct = Math.round(discInfo.totalDisc * 100);
     const tileSec = document.createElement('div');
     tileSec.className = 'shop-section';
     const perkNote =
       totalDiscPct > 0
-        ? ` <span class="disc-tag">합산 -${totalDiscPct}% 할인 적용</span>`
+        ? ` <span class="disc-tag">합산 -${totalDiscPct}%${discInfo.isFairActive ? ' (박람회 포함)' : ''}</span>`
         : '';
     tileSec.innerHTML = `<div class="shop-sec-title">인프라 타일 제작 · 구매${perkNote}</div>`;
     const list = document.createElement('div');
@@ -405,22 +424,25 @@ export class NpcShopModal {
     `;
     const decorList = document.createElement('div');
     decorList.className = 'shop-list';
+    const fairActive = Boolean(this.economy.getCalendarEffects?.().decorDiscount > 0);
     for (const u of VILLAGE_DECOR_UPGRADES) {
       const owned = this.economy.hasVillageUpgrade ? this.economy.hasVillageUpgrade(u.id) : false;
+      const finalCost = this.economy.getDecorDiscountedCost ? this.economy.getDecorDiscountedCost(u.cost) : u.cost;
+      const costBadge = finalCost < u.cost ? `<span class="disc-tag">-20% 박람회</span>` : '';
       const row = document.createElement('div');
       row.className = `shop-row ${owned ? 'featured-row decor-owned-row' : ''}`;
       row.innerHTML = `
         <div class="sr-info">
           <span class="sr-icon">${getIconSvg(u.iconId)}</span>
           <div>
-            <div class="sr-name">${u.name} <span class="decor-effect-pill">${u.effectTag}</span></div>
+            <div class="sr-name">${u.name} <span class="decor-effect-pill">${u.effectTag}</span> ${costBadge}</div>
             <div class="sr-sub">${u.desc}</div>
           </div>
         </div>
         ${
           owned
             ? `<span class="done-badge">완공 ✓</span>`
-            : `<button class="accent-btn compact-btn" type="button">건설 (${u.cost.toLocaleString()}G)</button>`
+            : `<button class="accent-btn compact-btn" type="button">건설 (${finalCost.toLocaleString()}G${fairActive ? '·특가' : ''})</button>`
         }
       `;
       if (!owned) {
@@ -487,24 +509,28 @@ export class NpcShopModal {
     list.className = 'shop-list';
 
     for (const p of adjacent.slice(0, 6)) {
+      const finalPrice = this.economy.getParcelDiscountedPrice
+        ? this.economy.getParcelDiscountedPrice(p.price)
+        : p.price;
+      const discTag = finalPrice < p.price ? ' <span class="disc-tag">-20% 박람회</span>' : '';
       const row = document.createElement('div');
       row.className = 'shop-row';
       row.innerHTML = `
         <div class="sr-info">
           <span class="sr-icon">${getIconSvg('parcel')}</span>
           <div>
-            <div class="sr-name">${p.name} <span class="biome-pill" style="border-color:${p.bonusColor};color:${p.bonusColor}">${p.bonusLabel}</span></div>
+            <div class="sr-name">${p.name} <span class="biome-pill" style="border-color:${p.bonusColor};color:${p.bonusColor}">${p.bonusLabel}</span>${discTag}</div>
             <div class="sr-sub">${p.biome} · ${p.bonusDesc}</div>
           </div>
         </div>
-        <button class="accent-btn compact-btn" type="button">해금 (${p.price}G)</button>
+        <button class="accent-btn compact-btn" type="button">해금 (${finalPrice}G)</button>
       `;
       row.querySelector('button').addEventListener('click', () => {
-        if (this.economy.gold < p.price) {
-          this.callbacks.onTransaction?.(`골드가 부족합니다 (필요: ${p.price} G)`, 'warn');
+        if (this.economy.gold < finalPrice) {
+          this.callbacks.onTransaction?.(`골드가 부족합니다 (필요: ${finalPrice} G)`, 'warn');
           return;
         }
-        this.economy.gold -= p.price;
+        this.economy.gold -= finalPrice;
         this.parcelSystem.unlockParcel(p.px, p.pz);
         this.callbacks.onParcelUnlocked?.(p);
         this.render();

@@ -230,7 +230,7 @@ body,
 .top-center {
   position: fixed;
   top: max(10px, env(safe-area-inset-top));
-  left: 44%;
+  left: 41%;
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
@@ -241,15 +241,70 @@ body,
 .day-time-chip {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
+  gap: 5px;
+  padding: 4px 10px;
   border-radius: 999px;
   background: var(--bg-glass);
   border: 1px solid var(--border-soft);
   backdrop-filter: blur(8px);
-  font-size: 12px;
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 11.5px;
   font-weight: 700;
   white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: transform 0.12s ease, border-color 0.18s ease, background 0.18s ease;
+}
+
+.day-time-chip:hover {
+  transform: translateY(-1px);
+  border-color: rgba(255, 224, 130, 0.72);
+  background: rgba(26, 36, 56, 0.9);
+}
+
+.day-time-chip.season-spring {
+  border-color: rgba(143, 232, 166, 0.42);
+}
+
+.day-time-chip.season-summer {
+  border-color: rgba(255, 216, 102, 0.45);
+}
+
+.day-time-chip.season-autumn {
+  border-color: rgba(255, 173, 94, 0.5);
+}
+
+.day-time-chip.season-winter {
+  border-color: rgba(158, 228, 255, 0.52);
+}
+
+.day-time-chip.has-active-event {
+  box-shadow: 0 0 14px rgba(255, 216, 102, 0.25);
+}
+
+.day-time-chip.has-frost-warn {
+  border-color: rgba(130, 216, 255, 0.78);
+}
+
+.day-clock-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.event-pill {
+  color: #bcecff;
+  font-weight: 800;
+}
+
+.event-pill.is-active {
+  color: #ffe066;
+}
+
+.event-pill.is-frost-warn,
+.event-pill.is-frost-urgent {
+  color: #8ee6ff;
 }
 
 .day-time-chip.phase-night {
@@ -2627,10 +2682,19 @@ body.modal-open .mobile-controls-layer {
   .quest-grid {
     grid-template-columns: 1fr;
   }
+  .top-center {
+    left: 44%;
+  }
   .day-time-chip {
     padding: 4px 10px;
     font-size: 11px;
     gap: 5px;
+    max-width: 250px;
+  }
+  .day-time-chip .day-clock-wrap,
+  .day-time-chip .featured-pill,
+  .day-time-chip .feat-sep {
+    display: none;
   }
   .toast-stack {
     top: 46px;
@@ -2921,5 +2985,304 @@ body.modal-open .mobile-controls-layer {
   }
   .gd-grid-3 {
     grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* C4: 4-Season Annual Calendar Modal & Seasonal Banners */
+.calendar-card {
+  width: min(900px, 95vw);
+  height: min(560px, calc(100dvh - 22px));
+  background: var(--bg-glass-strong);
+  border: 1.5px solid rgba(158, 228, 255, 0.42);
+  border-radius: 18px;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.58);
+}
+
+.cal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 4px;
+}
+
+.cal-status-banner,
+.mr-season-banner,
+.shop-event-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 12px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 12px;
+}
+
+.cal-status-banner.is-active,
+.mr-season-banner.is-active,
+.shop-event-banner {
+  background: rgba(255, 214, 102, 0.1);
+}
+
+.cal-status-banner.is-frost,
+.mr-season-banner.is-frost {
+  background: rgba(114, 213, 245, 0.12);
+  border-color: rgba(140, 219, 255, 0.65);
+}
+
+.mr-season-banner span,
+.shop-event-banner span {
+  color: var(--text-dim);
+  font-size: 11.5px;
+}
+
+.cal-sb-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.cal-sb-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.cal-sb-badge.frost {
+  background: rgba(140, 219, 255, 0.18);
+  color: #a8e7ff;
+  border-color: rgba(140, 219, 255, 0.65);
+}
+
+.cal-sb-desc {
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.cal-seasons-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.cal-season-col {
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cal-season-col.is-current-season {
+  background: rgba(255, 255, 255, 0.075);
+  border-color: rgba(255, 224, 130, 0.55);
+}
+
+.cal-season-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.cal-season-sub {
+  font-size: 10px;
+  opacity: 0.65;
+  color: var(--text-dim);
+}
+
+.cal-weeks-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.cal-week-cell {
+  border-radius: 8px;
+  padding: 6px 4px;
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10.5px;
+}
+
+.cal-week-cell.has-event {
+  border-color: var(--ev-accent, rgba(255, 214, 102, 0.6));
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.cal-week-cell.is-frost-prep {
+  border-color: rgba(140, 219, 255, 0.45);
+  background: rgba(114, 213, 245, 0.09);
+}
+
+.cal-week-cell.is-current {
+  border-color: #ffe066;
+  box-shadow: 0 0 0 1.5px rgba(255, 224, 102, 0.72);
+  background: rgba(255, 224, 102, 0.16);
+}
+
+.cw-top {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.cw-num {
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.cw-now {
+  font-size: 9px;
+  font-weight: 800;
+  color: #ffe066;
+}
+
+.cw-ev {
+  font-size: 9.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cw-prep {
+  font-size: 9.5px;
+  color: #9ee4ff;
+  font-weight: 700;
+}
+
+.cw-norm {
+  font-size: 9.5px;
+  color: var(--text-dim);
+  opacity: 0.6;
+}
+
+.cal-sec-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+
+.cal-events-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.cal-ev-card {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 11px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cal-ev-card.is-now {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.cal-ev-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.cal-ev-title {
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.cal-ev-when {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-dim);
+}
+
+.cal-ev-desc {
+  font-size: 11.5px;
+  color: var(--text-main);
+  line-height: 1.35;
+}
+
+.cal-ev-tip {
+  font-size: 10.5px;
+  color: #d9e6f2;
+  opacity: 0.85;
+}
+
+.feat-tag.ev-tag {
+  background: rgba(110, 224, 255, 0.2);
+  border-color: rgba(110, 224, 255, 0.58);
+  color: #b8f2ff;
+}
+
+.mr-chip.chip-frost {
+  background: rgba(114, 213, 245, 0.16);
+  border-color: rgba(140, 219, 255, 0.55);
+  color: #c2f0ff;
+}
+
+.quest-card.is-festival {
+  border-color: rgba(255, 186, 82, 0.65);
+  background: rgba(255, 186, 82, 0.08);
+}
+
+.qc-cat.cat-festival {
+  background: rgba(255, 186, 82, 0.22);
+  color: #ffe299;
+}
+
+@media (max-width: 960px), (max-height: 500px) {
+  .calendar-card {
+    padding: 9px 12px;
+    gap: 7px;
+    height: calc(100dvh - 16px);
+  }
+  .cal-seasons-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+  }
+  .cal-events-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .cal-season-col {
+    padding: 6px;
+  }
+  .cal-week-cell {
+    padding: 4px 3px;
+    font-size: 10px;
+  }
+  .cal-ev-card {
+    padding: 6px 8px;
+    font-size: 10.5px;
+  }
+  .cal-ev-desc,
+  .cal-ev-tip {
+    font-size: 10px;
   }
 }

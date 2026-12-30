@@ -446,12 +446,16 @@ export class WorldMapModal {
             ? '잡목 정리 · 평탄화 (광맥 지대 보호)'
             : '잡목 정리 · 완만 평탄화';
     } else if (isAdj) {
-      this.parcelStatusEl.textContent = `인접 · ${meta.price}G`;
+      const finalPrice = this.callbacks.getParcelPrice
+        ? this.callbacks.getParcelPrice(meta.price)
+        : meta.price;
+      const discSuffix = finalPrice < meta.price ? ' (-20%)' : '';
+      this.parcelStatusEl.textContent = `인접 · ${finalPrice}G${discSuffix}`;
       this.parcelStatusEl.className = 'mpp-status adj';
       this.parcelBiomeEl.innerHTML = `<span style="color:${meta.bonusColor};font-weight:700">${meta.biome}</span> · ${meta.bonusDesc}`;
       this.parcelToggleBtn.disabled = false;
       this.parcelToggleBtn.className = 'accent-btn compact-btn';
-      this.parcelToggleBtn.textContent = `소유권 해금 (${meta.price}G)`;
+      this.parcelToggleBtn.textContent = `소유권 해금 (${finalPrice}G${discSuffix})`;
     } else {
       this.parcelStatusEl.textContent = '미소유';
       this.parcelStatusEl.className = 'mpp-status locked';

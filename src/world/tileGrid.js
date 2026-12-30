@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { WORLD_CONFIG } from '../config/constants.js';
 import { getPalette } from '../config/palettes.js';
 import { getProceduralTextures } from '../engine/proceduralTextures.js';
+import { getEventEffects } from '../gameplay/calendar.js';
 
 const TILE_SIZE = WORLD_CONFIG.TILE_SIZE; // 2.5u
 const PIER_DECK_Y = -0.32; // Smoothly above river waterLevel (-0.9u)
@@ -1320,7 +1321,16 @@ export class TileGridSystem {
     const [wx, wz] = tileToWorldCenter(tx, tz);
     const bonus = this.parcelSystem?.getBiomeBonusAt?.(wx, wz);
     const vBonus = this.villageBonusProvider ? this.villageBonusProvider() : null;
-    const troutThreshold = Math.round(((bonus?.troutTrapChance ?? 0.15) + (vBonus?.troutBonusChance || 0)) * 100);
+    const evEffects = getEventEffects(day);
+    const troutThreshold = Math.min(
+      85,
+      Math.round(
+        ((bonus?.troutTrapChance ?? 0.15) +
+          (vBonus?.troutBonusChance || 0) +
+          (evEffects?.troutChanceAdd || 0)) *
+          100
+      )
+    );
     const h = Math.abs(tx * 17 + tz * 31 + day * 13) % 100;
     if (h < troutThreshold) return { silver_trout: 1 };
     if (h < Math.max(45, troutThreshold + 25)) return { river_fish: 2 };
@@ -2343,8 +2353,13 @@ export class TileGridSystem {
 
   /**
    * Called at midday (~13:12): freshly planted wheat, pumpkin vines & apple saplings visibly sprout.
+   * Skipped during Winter W3~W4 Deep Freeze.
    */
-  advanceMidday() {
+  advanceMidday(day = 1) {
+    const evEffects = getEventEffects(day);
+    if (evEffects.freezeCrops) {
+      return { wheatSprouts: 0, pumpkinSprouts: 0, appleSprouts: 0, total: 0, frozenByWinter: true };
+    }
     let wheatSprouts = 0;
     let pumpkinSprouts = 0;
     let appleSprouts = 0;
@@ -2362,7 +2377,7 @@ export class TileGridSystem {
     }
     const total = wheatSprouts + pumpkinSprouts + appleSprouts;
     if (total > 0) this.rebuildVisuals();
-    return { wheatSprouts, pumpkinSprouts, appleSprouts, total };
+    return { wheatSprouts, pumpkinSprouts, appleSprouts, total, frozenByWinter: false };
   }
 
   /**
@@ -2370,8 +2385,11 @@ export class TileGridSystem {
    *  - Wheat ripens in 1 day.
    *  - Pumpkin vines mature on Day 1 (0/1 -> 2), then ALREADY-mature vines spawn 1 'pumpkin_fruit' from the next day onward!
    *  - Apple trees mature (0/1 -> 2) and mature perennial trees bear red apples every day (2 -> 3)!
+   *  - During Winter W3~W4 Deep Freeze (`freezeCrops`), outdoor crop growth/fruiting pauses while fish traps keep filling.
    */
   advanceDay(day = 1) {
+    const evEffects = getEventEffects(day);
+    const frozenByWinter = Boolean(evEffects.freezeCrops);
     let ripenedWheat = 0;
     let maturedPumpkins = 0;
     let spawnedPumpkins = 0;
@@ -2382,10 +2400,10 @@ export class TileGridSystem {
     // 1. Advance wheat & apple tree stages, mature pumpkin vines, fill empty fish traps
     const maturePumpkins = [];
     for (const [k, t] of this.tiles.entries()) {
-      if (t.floor === 'tilled_soil' && t.obj === 'wheat' && t.stage < 2) {
+      if (!frozenByWinter && t.floor === 'tilled_soil' && t.obj === 'wheat' && t.stage < 2) {
         t.stage = 2;
         ripenedWheat++;
-      } else if (t.floor === 'tilled_soil' && t.obj === 'pumpkin') {
+      } else if (!frozenByWinter && t.floor === 'tilled_soil' && t.obj === 'pumpkin') {
         if (t.stage >= 2) {
           // Only vines that were ALREADY mature before this morning spawn a pumpkin fruit
           maturePumpkins.push([k, t]);
@@ -2393,7 +2411,7 @@ export class TileGridSystem {
           t.stage = 2;
           maturedPumpkins++;
         }
-      } else if (t.obj === 'apple_tree') {
+      } else if (!frozenByWinter && t.obj === 'apple_tree') {
         if (t.stage < 2) {
           t.stage = 2;
           maturedApples++;
@@ -2410,27 +2428,29 @@ export class TileGridSystem {
     }
 
     // 2. Mature pumpkin vines spawn 1 fruit on an empty adjacent tilled tile (if not already linked to one)
-    for (const [k, vine] of maturePumpkins) {
-      const prevFruitKey = vine.meta?.fruitKey;
-      const prevFruit = prevFruitKey ? this.tiles.get(prevFruitKey) : null;
-      if (prevFruit && prevFruit.obj === 'pumpkin_fruit') {
-        continue; // Already has an unharvested pumpkin fruit
+    if (!frozenByWinter) {
+      for (const [k, vine] of maturePumpkins) {
+        const prevFruitKey = vine.meta?.fruitKey;
+        const prevFruit = prevFruitKey ? this.tiles.get(prevFruitKey) : null;
+        if (prevFruit && prevFruit.obj === 'pumpkin_fruit') {
+          continue; // Already has an unharvested pumpkin fruit
+        }
+        const [tx, tz] = k.split(',').map(Number);
+        const adj = this._getEmptyCardinalTilledNeighbors(tx, tz);
+        if (adj.length === 0) continue;
+        const pickIdx = Math.abs(tx * 3 + tz * 5 + day) % adj.length;
+        const [ntx, ntz] = adj[pickIdx];
+        const targetKey = tileKey(ntx, ntz);
+        this.tiles.set(targetKey, {
+          floor: 'tilled_soil',
+          obj: 'pumpkin_fruit',
+          stage: 2,
+          watered: false,
+          meta: { parentKey: k },
+        });
+        vine.meta = { ...(vine.meta || {}), fruitKey: targetKey };
+        spawnedPumpkins++;
       }
-      const [tx, tz] = k.split(',').map(Number);
-      const adj = this._getEmptyCardinalTilledNeighbors(tx, tz);
-      if (adj.length === 0) continue;
-      const pickIdx = Math.abs(tx * 3 + tz * 5 + day) % adj.length;
-      const [ntx, ntz] = adj[pickIdx];
-      const targetKey = tileKey(ntx, ntz);
-      this.tiles.set(targetKey, {
-        floor: 'tilled_soil',
-        obj: 'pumpkin_fruit',
-        stage: 2,
-        watered: false,
-        meta: { parentKey: k },
-      });
-      vine.meta = { ...(vine.meta || {}), fruitKey: targetKey };
-      spawnedPumpkins++;
     }
 
     const total =
@@ -2443,6 +2463,7 @@ export class TileGridSystem {
       fruitingApples,
       maturedApples,
       filledTraps,
+      frozenByWinter,
       total,
     };
   }

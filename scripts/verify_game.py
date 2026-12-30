@@ -256,13 +256,21 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                         )
                         page.screenshot(path=str(guide_shot))
                         guide_modal_screenshot = str(guide_shot.relative_to(PROJECT_ROOT))
-                        # Switch to tutorial tab and verify checklist renders 7 steps
+                        # Switch to tutorial & seasons tabs and verify checklist + season events render
                         tut_tab = page.locator("[data-guide-tab='tutorial']")
                         if tut_tab.count() > 0:
                             tut_tab.click(timeout=1500)
                             page.wait_for_timeout(150)
                             guide_tutorial_tab_ok = page.evaluate(
                                 "() => document.querySelectorAll('#guide-body .gd-step-row').length === 7"
+                            )
+                        seasons_tab = page.locator("[data-guide-tab='seasons']")
+                        guide_seasons_tab_ok = False
+                        if seasons_tab.count() > 0:
+                            seasons_tab.click(timeout=1500)
+                            page.wait_for_timeout(150)
+                            guide_seasons_tab_ok = page.evaluate(
+                                "() => (document.getElementById('guide-body')?.textContent || '').includes('개척 박람회') && (document.getElementById('guide-body')?.textContent || '').includes('혹한기')"
                             )
                         if mode_name == "desktop":
                             page.keyboard.press("Escape")
@@ -271,6 +279,53 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                         page.wait_for_timeout(160)
                 except Exception:
                     guide_modal_opened = False
+                    guide_seasons_tab_ok = False
+
+                # Check Calendar HUD chip overlap & Annual Calendar modal open/close on BOTH desktop and mobile
+                calendar_modal_opened = None
+                calendar_modal_screenshot = None
+                day_chip_overlap = None
+                try:
+                    day_chip_overlap = page.evaluate(
+                        """() => {
+                            const dc = document.getElementById('hud-day-chip');
+                            const res = document.querySelector('.resource-pill');
+                            const tb = document.getElementById('quick-toolbar');
+                            const overlaps = (a, b) => {
+                                if (!a || !b) return false;
+                                if (a.width <= 0 || a.height <= 0 || b.width <= 0 || b.height <= 0) return false;
+                                return !(a.right <= b.left + 1 || a.left >= b.right - 1 || a.bottom <= b.top + 1 || a.top >= b.bottom - 1);
+                            };
+                            const dRect = dc ? dc.getBoundingClientRect() : null;
+                            return {
+                                text: dc ? dc.textContent.replace(/\\s+/g, ' ').trim() : null,
+                                overlapsResource: overlaps(dRect, res?.getBoundingClientRect()),
+                                overlapsToolbar: overlaps(dRect, tb?.getBoundingClientRect()),
+                            };
+                        }"""
+                    )
+                    cal_chip = page.locator("#hud-day-chip")
+                    if cal_chip.count() > 0:
+                        cal_chip.click(timeout=2000)
+                        page.wait_for_selector("#calendar-modal:not(.hidden)", timeout=3000)
+                        page.wait_for_timeout(250)
+                        calendar_modal_opened = page.evaluate(
+                            "() => document.querySelectorAll('#cal-modal-body .cal-week-cell').length === 16"
+                        )
+                        cal_shot = (
+                            SCREENSHOT_DIR / f"{label}_calendar_modal.png"
+                            if mode_name == "desktop"
+                            else SCREENSHOT_DIR / f"{label}_{mode_name}_calendar_modal.png"
+                        )
+                        page.screenshot(path=str(cal_shot))
+                        calendar_modal_screenshot = str(cal_shot.relative_to(PROJECT_ROOT))
+                        if mode_name == "desktop":
+                            page.keyboard.press("Escape")
+                        else:
+                            page.locator("#cal-close-btn").click(timeout=2000)
+                        page.wait_for_timeout(160)
+                except Exception:
+                    calendar_modal_opened = False
 
                 # Check hotbar tab toggle & capture infra tab screenshot on BOTH desktop and mobile
                 hotbar_tab_switched = None
@@ -361,7 +416,52 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                     null
                                 );
                                 app.tileGrid.tiles.delete('0,0');
+
+                                // 5. C4 4-Season Week Calendar & 4 Festivals checks
+                                // Spring W4 (day 4): pioneer_fair 20% discount
+                                app.economy.setCalendarDay(4);
+                                const fairSeedPrice = app.economy.getBuyUnitPrice('wheat_seed', 4);
+                                const normalSeedPrice = app.economy.getBuyUnitPrice('wheat_seed', 1);
+                                const fairParcelPrice = app.economy.getParcelDiscountedPrice(380, 4);
+                                const fairDecorPrice = app.economy.getDecorDiscountedCost(450, 4);
+
+                                // Summer W4 (day 8): river_fish_fest 2.0x fish + 2x pier catches
+                                app.economy.setCalendarDay(8);
+                                const fishFestPrice = app.economy.getSellUnitPrice('river_fish', 8);
+                                app.fishing.setSeasonEffects(app.economy.getCalendarEffects(8));
+                                const fishFestMaxCatch = app.fishing.getMaxDailyCatches();
+
+                                // Autumn W3 (day 11): frost warning check
+                                const autumnW3Phase = app.dayNight.getPhaseInfo();
+                                app.dayNight.day = 11;
+                                const frostWarnText = app.dayNight.getPhaseInfo().calendar?.frostWarning?.text || null;
+
+                                // Autumn W4 (day 12): grand_harvest 2.0x crop + special quest + festival-night shipping payout
+                                app.dayNight.day = 12;
+                                app.economy.setCalendarDay(12);
+                                const harvestWheatPrice = app.economy.getSellUnitPrice('wheat', 12);
+                                const harvestQuests = app.economy.refreshDailyQuests(12, app.seed);
+                                const hasSpecialHarvestQuest = harvestQuests.some((q) => q.isSpecialFestival);
+                                app.economy.shippingQueue = { wheat: 4 };
+                                const festivalSettled = app.economy.settleShippingBinOnSleep(12);
+
+                                // Winter W3 (day 15): deep_freeze crops frozen + ore 1.8x + snow weather
+                                app.dayNight.day = 15;
+                                app.dayNight.applyVisuals();
+                                app.economy.setCalendarDay(15);
+                                const freezeOrePrice = app.economy.getSellUnitPrice('iron_ore', 15);
+                                const freezeGrowth = app.tileGrid.advanceDay(15);
+                                const winterWeatherMode = app.seasonWeather?.mode || null;
+
+                                // Restore day 15 (Winter W3) for winter snow screenshot? Restore clean day 1 first,
+                                // then test reload persistence with legacy day: 7 (Summer W3)!
+                                app.dayNight.day = 15;
+                                app.dayNight.applyVisuals();
+                                const savedLegacyDay = 7;
                                 app._persistState();
+                                const rawSave = JSON.parse(localStorage.getItem('townlife_save_v1') || '{}');
+                                rawSave.dayNight = { day: savedLegacyDay, timeOfDay: 0.35 };
+                                localStorage.setItem('townlife_save_v1', JSON.stringify(rawSave));
 
                                 // Move camera/player slightly back to inspect hub decor
                                 app.player.teleportTo(-12, -19);
@@ -392,6 +492,21 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                     tutorialStep1Reward: goldAfterTut - goldBeforeTut,
                                     tutorialNextStep: tutStateAfter?.step?.id || null,
                                     contextTipRipeWheat: tipRipeWheat?.text || null,
+                                    c4Calendar: {
+                                        normalSeedPrice,
+                                        fairSeedPrice,
+                                        fairParcelPrice,
+                                        fairDecorPrice,
+                                        fishFestPrice,
+                                        fishFestMaxCatch,
+                                        frostWarnPresent: Boolean(frostWarnText),
+                                        harvestWheatPrice,
+                                        hasSpecialHarvestQuest,
+                                        festivalSettledWheatTotal: festivalSettled?.items?.[0]?.total || 0,
+                                        freezeOrePrice,
+                                        freezeCropsPaused: Boolean(freezeGrowth?.frozenByWinter),
+                                        winterWeatherMode,
+                                    },
                                 };
                             }"""
                         )
@@ -415,6 +530,7 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                     visibleDecorCount: [...app.villageDecor.slots.values()].filter((s) => s.group.visible).length,
                                     ownedParcels: app.parcelSystem.serialize(),
                                     tutorialCompletedIds: [...(app.tutorial?.completedIds || [])],
+                                    migratedCalendarLabel: app.dayNight.getPhaseInfo().calendar?.shortLabel || null,
                                 };
                             }"""
                         )
@@ -429,6 +545,7 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 and len(persisted.get("ownedDecor", [])) == 5
                                 and persisted.get("visibleDecorCount") == 5
                                 and "till_soil" in (persisted.get("tutorialCompletedIds") or [])
+                                and persisted.get("migratedCalendarLabel") == "Y1 여름 W3"
                             ),
                         }
                     except Exception as exc:
@@ -462,6 +579,10 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                     "guide_modal_opened": guide_modal_opened,
                     "guide_modal_screenshot": guide_modal_screenshot,
                     "guide_tutorial_tab_ok": guide_tutorial_tab_ok,
+                    "guide_seasons_tab_ok": guide_seasons_tab_ok,
+                    "calendar_modal_opened": calendar_modal_opened,
+                    "calendar_modal_screenshot": calendar_modal_screenshot,
+                    "day_chip_overlap": day_chip_overlap,
                     "tutorial_info": tutorial_info,
                     "obelisk_count_text": obelisk_count_text,
                     "obelisk_list_text": obelisk_list_text,

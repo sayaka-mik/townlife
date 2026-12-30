@@ -64,8 +64,22 @@ export class HUD {
     this.dayChipEl = document.getElementById('hud-day-chip');
     this.dayIconEl = document.getElementById('hud-day-icon');
     this.dayTextEl = document.getElementById('hud-day-text');
+    this.dayClockEl = document.getElementById('hud-day-clock');
+    this.eventPillEl = document.getElementById('hud-event-pill');
     this.featuredEl = document.getElementById('hud-featured-pill');
     this.shipPillEl = document.getElementById('hud-ship-pill');
+
+    if (this.dayChipEl) {
+      this.dayChipEl.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.tutorialCallbacks.onOpenCalendar?.();
+      });
+      this.dayChipEl.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+    }
 
     this.interactPromptEl = document.getElementById('interact-prompt');
     this.interactPromptTextEl = document.getElementById('interact-prompt-text');
@@ -191,7 +205,7 @@ export class HUD {
 
     if (this.featuredEl) {
       const feat = ITEMS[economy.featuredItemId];
-      this.featuredEl.textContent = `오늘 시세 1.5×: ${feat?.short || '밀'}`;
+      this.featuredEl.textContent = `1.5× ${feat?.short || '밀'}`;
     }
     if (this.shipPillEl) {
       const ship = economy.getShippingSummary();
@@ -265,6 +279,41 @@ export class HUD {
 
   updateDayNight(phaseInfo) {
     if (!phaseInfo) return;
+    const cal = phaseInfo.calendar;
+    if (cal) {
+      if (this.dayIconEl) this.dayIconEl.textContent = cal.seasonIcon;
+      if (this.dayTextEl) this.dayTextEl.textContent = cal.shortLabel;
+      if (this.dayClockEl) this.dayClockEl.textContent = `${phaseInfo.label} ${phaseInfo.clockStr}`;
+      if (this.eventPillEl) {
+        if (cal.activeEvent) {
+          this.eventPillEl.textContent = `${cal.activeEvent.shortName}!`;
+          this.eventPillEl.className = 'event-pill is-active';
+        } else if (cal.frostWarning && !cal.frostWarning.active) {
+          this.eventPillEl.textContent = `혹한 D-${cal.frostWarning.weeksUntil}`;
+          this.eventPillEl.className = `event-pill is-frost-${cal.frostWarning.level}`;
+        } else if (cal.nextEventInfo) {
+          this.eventPillEl.textContent = `${cal.nextEventInfo.event.shortName} D-${cal.nextEventInfo.weeksUntil}`;
+          this.eventPillEl.className = 'event-pill';
+        } else {
+          this.eventPillEl.textContent = '';
+          this.eventPillEl.className = 'event-pill hidden';
+        }
+      }
+      if (this.dayChipEl) {
+        const cls = [
+          'day-time-chip',
+          `phase-${phaseInfo.phase}`,
+          `season-${cal.seasonId}`,
+          cal.activeEvent ? 'has-active-event' : '',
+          cal.frostWarning && !cal.frostWarning.active ? 'has-frost-warn' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        this.dayChipEl.className = cls;
+      }
+      return;
+    }
+
     if (this.dayIconEl) this.dayIconEl.textContent = phaseInfo.icon;
     if (this.dayTextEl) {
       this.dayTextEl.textContent = `Day ${phaseInfo.day} · ${phaseInfo.label} ${phaseInfo.clockStr}`;

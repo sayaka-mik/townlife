@@ -45,16 +45,22 @@
         </div>
       </div>
 
-      <!-- Top Center: Day/Clock, Daily High-Price Featured Item & Shipping Bin Status -->
+      <!-- Top Center: Calendar Week, Clock, Event Forecast & Shipping Status -->
       <div class="top-center">
-        <div class="day-time-chip phase-day" id="hud-day-chip">
-          <span class="day-icon" id="hud-day-icon">☀</span>
-          <span class="day-label" id="hud-day-text">Day 1 · 낮 07:55</span>
+        <button class="day-time-chip phase-day" id="hud-day-chip" type="button" title="연간 계절 · 행사 일정표 열기">
+          <span class="day-icon" id="hud-day-icon">✿</span>
+          <span class="day-label" id="hud-day-text">Y1 봄 W1</span>
+          <span class="day-clock-wrap" id="hud-day-clock-wrap">
+            <span class="day-sep">·</span>
+            <span class="day-clock" id="hud-day-clock">낮 07:55</span>
+          </span>
           <span class="day-sep">·</span>
-          <span class="featured-pill" id="hud-featured-pill">오늘 시세 1.5×: 밀</span>
-          <span class="day-sep">·</span>
-          <span class="ship-pill" id="hud-ship-pill">출하함 비어있음</span>
-        </div>
+          <span class="event-pill" id="hud-event-pill">박람회 D-3</span>
+          <span class="day-sep feat-sep">·</span>
+          <span class="featured-pill" id="hud-featured-pill">1.5× 밀</span>
+          <span class="day-sep hidden">·</span>
+          <span class="ship-pill hidden" id="hud-ship-pill"></span>
+        </button>
       </div>
 
       <!-- Top Right: Unified Quick Action Toolbar -->
@@ -327,6 +333,20 @@
         <div class="mr-footer">
           <button class="accent-btn mr-confirm-btn" id="mr-confirm-btn" type="button">확인 [Enter / ESC]</button>
         </div>
+      </div>
+    </div>
+
+    <!-- 4-Season Annual Calendar & Festival Schedule Modal -->
+    <div class="modal-backdrop hidden" id="calendar-modal">
+      <div class="calendar-card" role="dialog" aria-modal="true" aria-labelledby="cal-modal-title">
+        <div class="guide-header">
+          <div>
+            <div class="guide-eyebrow" id="cal-modal-eyebrow">4계절 × 4주 · 연간 16주 일정표</div>
+            <h2 class="guide-title" id="cal-modal-title">✿ 1년차 봄 1주</h2>
+          </div>
+          <button class="close-btn" id="cal-close-btn" type="button">닫기 [ESC]</button>
+        </div>
+        <div class="cal-body" id="cal-modal-body"></div>
       </div>
     </div>
 

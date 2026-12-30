@@ -7,6 +7,7 @@ import {
   TRADE_TIERS,
   VILLAGE_DECOR_UPGRADES,
 } from '../config/constants.js';
+import { getCalendarInfo, getEventEffects, getEventSellMultiplier } from './calendar.js';
 
 /**
  * Economy, Inventory, Shipping Bin Settlement, Daily High-Price Featured Item & Trade Tier State.
@@ -43,6 +44,7 @@ export class EconomySystem {
     this.featuredItemId = 'wheat';
     this.dailyQuests = [];
     this.questDay = 1;
+    this.currentDay = 1;
     this.villageUpgrades = [];
     this.stats = {
       totalEarned: 0,
@@ -90,11 +92,13 @@ export class EconomySystem {
           baseGold: Math.max(0, Math.floor(Number(q.baseGold) || ITEMS[q.itemId].sellPrice * q.qty)),
           rewardGold: Math.max(10, Math.floor(Number(q.rewardGold) || Math.round(ITEMS[q.itemId].sellPrice * q.qty * 1.55))),
           bonusScore: Math.max(40, Math.floor(Number(q.bonusScore) || 75)),
+          isSpecialFestival: Boolean(q.isSpecialFestival),
           completed: Boolean(q.completed),
         }));
     }
     if (Number.isFinite(saved.questDay)) {
       this.questDay = Math.max(1, Math.floor(saved.questDay));
+      this.currentDay = this.questDay;
     }
     if (Array.isArray(saved.villageUpgrades)) {
       const validIds = new Set(VILLAGE_DECOR_UPGRADES.map((u) => u.id));
@@ -165,16 +169,39 @@ export class EconomySystem {
     return this.villageUpgrades.includes(id);
   }
 
-  buyVillageUpgrade(id) {
+  setCalendarDay(day = 1) {
+    this.currentDay = Math.max(1, Math.floor(Number(day) || 1));
+  }
+
+  getCalendarEffects(day = this.currentDay) {
+    return getEventEffects(day);
+  }
+
+  getParcelDiscountedPrice(basePrice, day = this.currentDay) {
+    const base = Math.max(0, Math.floor(Number(basePrice) || 0));
+    const disc = this.getCalendarEffects(day).parcelDiscount || 0;
+    if (disc <= 0) return base;
+    return Math.max(1, Math.round((base * (1 - disc)) / 10) * 10);
+  }
+
+  getDecorDiscountedCost(baseCost, day = this.currentDay) {
+    const base = Math.max(0, Math.floor(Number(baseCost) || 0));
+    const disc = this.getCalendarEffects(day).decorDiscount || 0;
+    if (disc <= 0) return base;
+    return Math.max(1, Math.round((base * (1 - disc)) / 5) * 5);
+  }
+
+  buyVillageUpgrade(id, day = this.currentDay) {
     const def = VILLAGE_DECOR_UPGRADES.find((u) => u.id === id);
     if (!def) return { ok: false, reason: '존재하지 않는 꾸미기 항목입니다.' };
     if (this.hasVillageUpgrade(id)) return { ok: false, reason: '이미 설치한 거점 업그레이드입니다.' };
-    if (this.gold < def.cost) {
-      return { ok: false, reason: `골드가 부족합니다 (필요: ${def.cost.toLocaleString()} G)` };
+    const price = this.getDecorDiscountedCost(def.cost, day);
+    if (this.gold < price) {
+      return { ok: false, reason: `골드가 부족합니다 (필요: ${price.toLocaleString()} G)` };
     }
-    this.gold -= def.cost;
+    this.gold -= price;
     this.villageUpgrades.push(id);
-    return { ok: true, upgrade: def };
+    return { ok: true, upgrade: def, paid: price };
   }
 
   getVillageBonuses() {
@@ -205,12 +232,26 @@ export class EconomySystem {
     };
   }
 
-  getBuyUnitPrice(itemId) {
+  getBuyUnitPrice(itemId, day = this.currentDay) {
     const base = ITEMS[itemId]?.buyPrice || 0;
     if (base <= 0) return 0;
-    const discount = Math.min(0.3, (this.getTradeTier().buyDiscount || 0) + this.getVillageBonuses().buyDiscount);
+    const evDisc = this.getCalendarEffects(day).buyDiscount || 0;
+    // Cap combined discount at 35% so early/mid-game economy stays balanced
+    const discount = Math.min(
+      0.35,
+      (this.getTradeTier().buyDiscount || 0) + this.getVillageBonuses().buyDiscount + evDisc
+    );
     if (discount <= 0) return base;
     return Math.max(1, Math.floor(base * (1 - discount)));
+  }
+
+  getBuyDiscountInfo(day = this.currentDay) {
+    const evEffects = this.getCalendarEffects(day);
+    const tierDisc = this.getTradeTier().buyDiscount || 0;
+    const villageDisc = this.getVillageBonuses().buyDiscount || 0;
+    const eventDisc = evEffects.buyDiscount || 0;
+    const totalDisc = Math.min(0.35, tierDisc + villageDisc + eventDisc);
+    return { tierDisc, villageDisc, eventDisc, totalDisc, isFairActive: eventDisc > 0 };
   }
 
   _seededRand(seed) {
@@ -223,13 +264,20 @@ export class EconomySystem {
 
   refreshDailyQuests(day = 1, seed = 202604) {
     const safeDay = Math.max(1, Math.floor(day));
+    this.currentDay = safeDay;
+    const cal = getCalendarInfo(safeDay);
+    const isGrandHarvest = Boolean(cal.effects.specialHarvestQuest);
     const rng = this._seededRand((safeDay * 7919) ^ (seed * 104729));
     const catPairs = [
       ['crop', 'fish'],
       ['crop', 'ore'],
       ['fish', 'ore'],
     ];
-    const pair = safeDay === 1 ? catPairs[0] : catPairs[Math.abs(safeDay + (seed % 3)) % catPairs.length];
+    const pair = isGrandHarvest
+      ? ['crop', 'crop']
+      : safeDay === 1
+        ? catPairs[0]
+        : catPairs[Math.abs(safeDay + (seed % 3)) % catPairs.length];
     const rank = this.getTradeTier().rank;
 
     this.dailyQuests = pair.map((category, idx) => {
@@ -238,27 +286,36 @@ export class EconomySystem {
       if (safeDay === 1) {
         pick = category === 'crop' ? QUEST_POOL.crop[0] : QUEST_POOL.fish[0];
       }
-      // Keep rare high-value items modest on Lv.1
+      if (isGrandHarvest && idx === 0) {
+        // Special Harvest Festival Request (high quantity, huge payout!)
+        pick = rng() < 0.5 ? QUEST_POOL.crop[0] : QUEST_POOL.crop[1];
+      }
       const maxCap = rank >= 2 ? pick.maxQty : Math.max(pick.minQty, pick.maxQty - 1);
       const qtySpan = Math.max(1, maxCap - pick.minQty + 1);
       let qty = pick.minQty + Math.floor(rng() * qtySpan);
       if (safeDay === 1 && pick.itemId === 'wheat') qty = 4;
       if (safeDay === 1 && pick.itemId === 'river_fish') qty = 1;
+      const isSpecialFestival = isGrandHarvest && idx === 0;
+      if (isSpecialFestival) {
+        qty = Math.max(qty + 2, pick.itemId === 'wheat' ? 8 : 3);
+      }
 
       const baseGold = (ITEMS[pick.itemId]?.sellPrice || 20) * qty;
-      const rewardGold = Math.max(45, Math.round((baseGold * 1.55) / 5) * 5);
-      const bonusScore = 65 + Math.min(60, Math.round(baseGold * 0.2));
+      const rewardMult = isSpecialFestival ? 2.15 : 1.55;
+      const rewardGold = Math.max(45, Math.round((baseGold * rewardMult) / 5) * 5);
+      const bonusScore = (isSpecialFestival ? 120 : 65) + Math.min(80, Math.round(baseGold * 0.2));
 
       return {
         id: `q_${safeDay}_${idx}`,
         day: safeDay,
         category,
-        categoryLabel: pick.label,
+        categoryLabel: isSpecialFestival ? '수확제 특의' : pick.label,
         itemId: pick.itemId,
         qty,
         baseGold,
         rewardGold,
         bonusScore,
+        isSpecialFestival,
         completed: false,
       };
     });
@@ -349,9 +406,32 @@ export class EconomySystem {
     return this.featuredItemId;
   }
 
-  getSellUnitPrice(itemId) {
+  getSellMultiplierInfo(itemId, day = this.currentDay) {
+    const def = ITEMS[itemId];
+    if (!def) return { mult: 1.0, source: null, isFeatured: false, isEventBoost: false };
+    const isFeatured = itemId === this.featuredItemId;
+    const featMult = isFeatured ? 1.5 : 1.0;
+    const evMult = getEventSellMultiplier(def.category, day);
+    // Use the highest multiplier (event 2.0x/1.8x overrides 1.5x featured) to avoid runaway inflation
+    if (evMult >= featMult && evMult > 1.01) {
+      const ev = getCalendarInfo(day).activeEvent;
+      return {
+        mult: evMult,
+        source: ev ? `${ev.shortName} ${evMult}×` : `행사 ${evMult}×`,
+        isFeatured,
+        isEventBoost: true,
+      };
+    }
+    if (isFeatured) {
+      return { mult: 1.5, source: '시세 1.5×', isFeatured: true, isEventBoost: false };
+    }
+    return { mult: 1.0, source: null, isFeatured: false, isEventBoost: false };
+  }
+
+  getSellUnitPrice(itemId, day = this.currentDay) {
     const base = ITEMS[itemId]?.sellPrice || 0;
-    return itemId === this.featuredItemId ? Math.round(base * 1.5) : base;
+    const info = this.getSellMultiplierInfo(itemId, day);
+    return Math.round(base * info.mult);
   }
 
   addItem(itemId, count = 1) {
@@ -375,11 +455,11 @@ export class EconomySystem {
     return { ok: true, total, unit, item: def };
   }
 
-  sellItem(itemId, count = 1) {
+  sellItem(itemId, count = 1, day = this.currentDay) {
     const have = this.inventory[itemId] || 0;
     const qty = Math.min(have, count);
     if (qty <= 0) return { ok: false, reason: '보유 수량이 없습니다.' };
-    const unit = this.getSellUnitPrice(itemId);
+    const unit = this.getSellUnitPrice(itemId, day);
     const earned = unit * qty;
     this.inventory[itemId] -= qty;
     this.gold += earned;
@@ -432,7 +512,7 @@ export class EconomySystem {
     return { totalCount, estGold: baseEstGold + villageBonusGold, villageBonusGold, villageShipPct };
   }
 
-  settleShippingBinOnSleep() {
+  settleShippingBinOnSleep(settlementDay = this.currentDay) {
     let totalGold = 0;
     let totalBaseGold = 0;
     let totalBonusGold = 0;
@@ -443,7 +523,8 @@ export class EconomySystem {
       if (qty <= 0) continue;
       const def = ITEMS[id];
       const baseUnit = def?.sellPrice || 0;
-      const unitPrice = this.getSellUnitPrice(id);
+      const multInfo = this.getSellMultiplierInfo(id, settlementDay);
+      const unitPrice = this.getSellUnitPrice(id, settlementDay);
       const isFeatured = id === this.featuredItemId;
       const baseTotal = baseUnit * qty;
       const earned = unitPrice * qty;
@@ -463,6 +544,8 @@ export class EconomySystem {
         bonusTotal,
         total: earned,
         isFeatured,
+        isEventBoost: multInfo.isEventBoost,
+        multSource: multInfo.source,
       });
       breakdown.push(`${def?.short || id} ×${qty} (${earned}G)`);
     }
@@ -470,6 +553,7 @@ export class EconomySystem {
     const villageBonusGold = totalGold > 0 && villageShipPct > 0 ? Math.round(totalGold * villageShipPct) : 0;
     totalGold += villageBonusGold;
     const settledFeaturedId = this.featuredItemId;
+    const settledEvent = getCalendarInfo(settlementDay).activeEvent;
     this.shippingQueue = {};
     if (totalGold > 0) {
       this.gold += totalGold;
@@ -484,6 +568,7 @@ export class EconomySystem {
       villageShipPct,
       totalItems,
       featuredItemId: settledFeaturedId,
+      settledEvent,
       items,
       breakdown,
     };

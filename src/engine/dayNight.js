@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getCalendarInfo } from '../gameplay/calendar.js';
 
 const DAY_DURATION_SECONDS = 660; // 11 real minutes = 24h in-game day
 const MORNING_TIME = 0.33; // ~07:55 crisp morning after sleeping
@@ -176,6 +177,7 @@ export class DayNightCycle {
     this.ambientLight = deps.ambientLight;
     this.townPointLight = deps.townPointLight || null;
     this.onNightFactorChange = deps.onNightFactorChange || null;
+    this.onSeasonChange = deps.onSeasonChange || null;
     this.onNewDay = deps.onNewDay || null;
     this.onMiddayTick = deps.onMiddayTick || null;
 
@@ -184,10 +186,12 @@ export class DayNightCycle {
     this.timeScale = 1.0;
     this.nightFactor = 0;
     this.middayTriggeredForDay = 0;
+    this._lastSeasonId = null;
 
     this.sunOffset = new THREE.Vector3(60, 95, 48);
     this._dirTmp = new THREE.Vector3();
     this._colorTmp = new THREE.Color();
+    this._seasonTmp = new THREE.Color();
   }
 
   loadState(saved) {
@@ -206,9 +210,15 @@ export class DayNightCycle {
   }
 
   serialize() {
+    const cal = getCalendarInfo(this.day);
     return {
       day: this.day,
       timeOfDay: Number(this.timeOfDay.toFixed(4)),
+      calendar: {
+        year: cal.year,
+        seasonId: cal.seasonId,
+        weekOfSeason: cal.weekOfSeason,
+      },
     };
   }
 
@@ -277,8 +287,10 @@ export class DayNightCycle {
       icon = '☾';
     }
 
+    const cal = getCalendarInfo(this.day);
     return {
       day: this.day,
+      calendar: cal,
       timeOfDay: t,
       clockStr,
       phase,
@@ -320,17 +332,33 @@ export class DayNightCycle {
 
     this._dirTmp.set(sunHoriz, Math.max(-0.18, sunElev), 0.36).normalize();
 
+    const cal = getCalendarInfo(this.day);
+    const sDef = cal.season;
+    const seasonMix = sDef.id === 'autumn' ? 0.34 : sDef.id === 'winter' ? 0.42 : sDef.id === 'summer' ? 0.16 : 0.14;
+    if (this._lastSeasonId !== sDef.id) {
+      this._lastSeasonId = sDef.id;
+      if (this.onSeasonChange) this.onSeasonChange(sDef, cal);
+    }
+
     if (this.skyDome?.material?.uniforms) {
       const uni = this.skyDome.material.uniforms;
       uni.uZenith.value.copy(a.zenith).lerp(b.zenith, u);
       uni.uMid.value.copy(a.mid).lerp(b.mid, u);
       uni.uHorizon.value.copy(a.horizon).lerp(b.horizon, u);
+      if (this.nightFactor < 0.55) {
+        this._seasonTmp.setHex(sDef.skyHorizonTint);
+        uni.uHorizon.value.lerp(this._seasonTmp, seasonMix * (1 - this.nightFactor));
+      }
       uni.uSunGlow.value.copy(a.sunGlow).lerp(b.sunGlow, u);
       uni.uSunDir.value.copy(this._dirTmp);
       if (uni.uNightFactor) uni.uNightFactor.value = this.nightFactor;
     }
 
     this._colorTmp.copy(a.fog).lerp(b.fog, u);
+    if (this.nightFactor < 0.6) {
+      this._seasonTmp.setHex(sDef.fogTint);
+      this._colorTmp.lerp(this._seasonTmp, seasonMix * (1 - this.nightFactor));
+    }
     if (this.scene?.fog) this.scene.fog.color.copy(this._colorTmp);
     if (this.scene?.background && this.scene.background.isColor) {
       this.scene.background.copy(this._colorTmp);
@@ -338,11 +366,21 @@ export class DayNightCycle {
 
     if (this.sunLight) {
       this.sunLight.color.copy(a.sunColor).lerp(b.sunColor, u);
+      if (this.nightFactor < 0.5) {
+        this._seasonTmp.setHex(sDef.sunTint);
+        this.sunLight.color.lerp(this._seasonTmp, seasonMix * (1 - this.nightFactor));
+      }
       this.sunLight.intensity = a.sunIntensity + (b.sunIntensity - a.sunIntensity) * u;
     }
     if (this.hemiLight) {
       this.hemiLight.color.copy(a.hemiSky).lerp(b.hemiSky, u);
       this.hemiLight.groundColor.copy(a.hemiGround).lerp(b.hemiGround, u);
+      if (this.nightFactor < 0.5) {
+        this._seasonTmp.setHex(sDef.hemiSkyTint);
+        this.hemiLight.color.lerp(this._seasonTmp, seasonMix * 0.8 * (1 - this.nightFactor));
+        this._seasonTmp.setHex(sDef.hemiGroundTint);
+        this.hemiLight.groundColor.lerp(this._seasonTmp, seasonMix * 0.85 * (1 - this.nightFactor));
+      }
       this.hemiLight.intensity = a.hemiIntensity + (b.hemiIntensity - a.hemiIntensity) * u;
     }
     if (this.ambientLight) {

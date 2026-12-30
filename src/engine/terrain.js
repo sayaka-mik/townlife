@@ -159,6 +159,18 @@ export class TerrainEngine {
     this.pierHeightProvider = fn;
   }
 
+  /**
+   * Instant O(1) seasonal color tint across all streamed terrain & water chunks.
+   */
+  setSeasonTint(terrainHex = 0xffffff, waterHex = 0x4892ab) {
+    if (this._sharedTerrainMat) {
+      this._sharedTerrainMat.color.setHex(terrainHex);
+    }
+    if (this._sharedWaterMat) {
+      this._sharedWaterMat.color.setHex(waterHex);
+    }
+  }
+
   setWorldMacro(macro) {
     this.macro = macro;
     this.seed = macro.seed || 202604;

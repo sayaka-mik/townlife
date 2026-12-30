@@ -6,6 +6,7 @@ import { CollisionSystem } from './engine/collision.js';
 import { AdventureCamera } from './engine/camera.js';
 import { AudioManager } from './engine/audio.js';
 import { DayNightCycle } from './engine/dayNight.js';
+import { SeasonWeatherSystem } from './engine/seasonWeather.js';
 import { RegionManager } from './engine/regionManager.js';
 import { SaveSystem } from './engine/saveSystem.js';
 import { VFXManager } from './engine/vfx.js';
@@ -23,12 +24,14 @@ import { NpcManager } from './gameplay/npcManager.js';
 import { EconomySystem } from './gameplay/economy.js';
 import { FishingSystem, MAX_DAILY_CATCHES_PER_PIER } from './gameplay/fishingSystem.js';
 import { TutorialSystem } from './gameplay/tutorialSystem.js';
+import { SEASONS, SEASON_EVENT_LIST, getCalendarInfo } from './gameplay/calendar.js';
 import { HUD } from './ui/hud.js';
 import { FloatingTextManager } from './ui/floatingNumbers.js';
 import { NpcShopModal } from './ui/npcShopModal.js';
 import { WorldMapModal } from './ui/worldMapModal.js';
 import { MorningReportModal } from './ui/morningReportModal.js';
 import { GuideModal } from './ui/guideModal.js';
+import { CalendarModal } from './ui/calendarModal.js';
 import { MobileControls } from './ui/mobileControls.js';
 import { DebugOverlay } from './ui/debugOverlay.js';
 
@@ -76,6 +79,7 @@ class TownLifeApp {
 
     this.skylineRing = buildSkylineMountainRing(this.macro);
     this.scene.add(this.skylineRing);
+    this.seasonWeather = new SeasonWeatherSystem(this.scene);
 
     // 2. Core World, Terrain, Parcels, 2-Layer TileGrid & Streaming
     this.terrain = new TerrainEngine();
@@ -118,6 +122,7 @@ class TownLifeApp {
     // Open-air Ore Nodes & 3 Hub NPCs
     this.oreManager = new OreNodeManager(this.worldRoot, this.terrain, this.parcelSystem, this.macro);
     this.oreManager.setVillageBonusProvider(() => this.economy.getVillageBonuses());
+    this.oreManager.setSeasonBonusProvider(() => getCalendarInfo(this.dayNight?.day || 1).effects);
     this.oreManager.loadMinedIds(saved?.minedOres);
 
     this.npcManager = new NpcManager(this.worldRoot, this.terrain, this.camera);
@@ -187,11 +192,12 @@ class TownLifeApp {
         } else if (biomeBonusActive) {
           this.floatingText.spawn(spot.waterX, spot.waterY + 1.6, spot.waterZ, '송어+!', 'gold');
         }
+        const maxC = this.fishing.getMaxDailyCatches();
         const leftNote =
           remainingCatches === 0
-            ? ' (이 잔교 오늘 어장 소진)'
+            ? ' (이 잔교 어장 소진)'
             : remainingCatches !== null
-              ? ` (남음 ${remainingCatches}/${MAX_DAILY_CATCHES_PER_PIER})`
+              ? ` (남음 ${remainingCatches}/${maxC})`
               : '';
         const bonusNote = biomeBonusActive ? ' [숲지대 송어+]' : '';
         this.hud.showToast(
@@ -258,10 +264,17 @@ class TownLifeApp {
         this.tileGrid?.setNightGlow(nf);
         this.villageDecor?.setNightGlow(nf);
       },
+      onSeasonChange: (seasonDef, calInfo) => {
+        this._applySeasonEnvironment(seasonDef, calInfo);
+      },
       onMiddayTick: () => this._onMiddayTick(),
       onNewDay: (day, reason) => this._onNewDay(day, reason),
     });
     this.dayNight.loadState(saved?.dayNight);
+    this.economy.setCalendarDay(this.dayNight.day);
+    this.fishing.setSeasonEffects(getCalendarInfo(this.dayNight.day).effects);
+    const initCal = getCalendarInfo(this.dayNight.day);
+    this._applySeasonEnvironment(initCal.season, initCal);
     if (!saved?.economy?.featuredItemId) {
       this.economy.refreshDailyFeatured(this.dayNight.day, this.seed);
     }
@@ -293,6 +306,10 @@ class TownLifeApp {
         onOpenGuide: () => {
           this.audio.playUiClick();
           this._toggleGuideModal('tutorial');
+        },
+        onOpenCalendar: () => {
+          this.audio.playUiClick();
+          this._toggleCalendarModal();
         },
       }
     );
@@ -343,16 +360,18 @@ class TownLifeApp {
       this.collision,
       {
         onOpenChange: () => this._syncModalState(),
+        getParcelPrice: (basePrice) => this.economy.getParcelDiscountedPrice(basePrice),
         onToggleParcelClear: (px, pz, cleared, parcel) => {
           this._applyParcelClearToggle(px, pz, cleared, parcel);
         },
         onUnlockParcel: (parcel) => {
-          if (this.economy.gold < parcel.price) {
+          const finalPrice = this.economy.getParcelDiscountedPrice(parcel.price);
+          if (this.economy.gold < finalPrice) {
             this.audio.playError();
-            this.hud.showToast(`골드가 부족합니다 (필요: ${parcel.price} G)`, 'warn');
+            this.hud.showToast(`골드가 부족합니다 (필요: ${finalPrice} G)`, 'warn');
             return;
           }
-          this.economy.gold -= parcel.price;
+          this.economy.gold -= finalPrice;
           this.parcelSystem.unlockParcel(parcel.px, parcel.pz);
           this.audio.playCoin();
           this.hud.showToast(`영토 해금 완료! [${parcel.name}] · ${parcel.bonusLabel}`, 'gold');
@@ -394,6 +413,10 @@ class TownLifeApp {
       onOpenChange: () => this._syncModalState(),
     });
 
+    this.calendarModal = new CalendarModal(() => this.dayNight.day, {
+      onOpenChange: () => this._syncModalState(),
+    });
+
     this.guideModal = new GuideModal(this.tutorial, {
       onOpenChange: () => this._syncModalState(),
       onToggleTutorialSkipped: () => {
@@ -407,6 +430,7 @@ class TownLifeApp {
         this._persistState();
       },
     });
+    this._registerSeasonGuideTab();
 
     this.mobileControls = new MobileControls(this.input, {
       onUserGesture: () => this.audio.unlockAndStart(),
@@ -590,12 +614,61 @@ class TownLifeApp {
     }
   }
 
+  _applySeasonEnvironment(seasonDef, calInfo = null) {
+    if (!seasonDef) return;
+    this.terrain?.setSeasonTint(seasonDef.terrainTint, seasonDef.waterTint);
+    this.seasonWeather?.setMode(seasonDef.weather || 'none');
+    if (calInfo && this.fishing) {
+      this.fishing.setSeasonEffects(calInfo.effects);
+    }
+  }
+
+  _registerSeasonGuideTab() {
+    this.guideModal?.registerTab({
+      id: 'seasons',
+      label: '계절 · 행사',
+      icon: 'quest',
+      render: () => {
+        const cur = getCalendarInfo(this.dayNight?.day || 1);
+        const evRows = SEASON_EVENT_LIST.map((ev) => {
+          const s = SEASONS[ev.seasonIndex];
+          const wLbl = ev.weeks.length > 1 ? `W${ev.weeks[0]}~W${ev.weeks[ev.weeks.length - 1]}` : `W${ev.weeks[0]}`;
+          return `
+            <div class="gd-row">
+              <strong style="color:${ev.accent}">${ev.icon} ${s.name} ${wLbl} · ${ev.name}</strong>
+              <span>${ev.summary}</span>
+            </div>
+          `;
+        }).join('');
+        return `
+          <div class="gd-section">
+            <div class="gd-sec-title">4계절 × 4주 캘린더 (현재: ${cur.fullLabel})</div>
+            <div class="gd-note">침대에서 수면 1회 = 1주가 경과합니다. 1년은 봄·여름·가을·겨울 각 4주(총 16주)로 순환하며, 계절마다 하늘·지형 톤과 날씨가 변합니다.</div>
+          </div>
+          <div class="gd-section">
+            <div class="gd-sec-title">4대 정기 행사 & 혹한기 안내</div>
+            <div class="gd-list">${evRows}</div>
+          </div>
+          <div class="gd-section">
+            <div class="gd-sec-title">시세 & 예고 팁</div>
+            <div class="gd-list">
+              <div class="gd-row"><strong>상단 캘린더 칩 클릭</strong><span>언제든 16주 연간 일정표와 다음 행사 D-N주를 확인할 수 있습니다.</span></div>
+              <div class="gd-row"><strong>출하함 행사 정산 보장</strong><span>행사 주간 밤에 출하함에 투입한 품목은 다음 날 아침에도 행사 배율이 적용됩니다.</span></div>
+              <div class="gd-row"><strong>혹한기 사전 예고</strong><span>가을 W3~겨울 W2부터 미리 예고됩니다. 겨울 W3~W4에는 노지 작물 대신 광산(채광+1, 시세 1.8×)과 낚시를 즐기세요!</span></div>
+            </div>
+          </div>
+        `;
+      },
+    });
+  }
+
   _isAnyModalOpen() {
     return (
       this.npcModal.isOpen ||
       this.worldMapModal.isOpen ||
       Boolean(this.morningReportModal?.isOpen) ||
-      Boolean(this.guideModal?.isOpen)
+      Boolean(this.guideModal?.isOpen) ||
+      Boolean(this.calendarModal?.isOpen)
     );
   }
 
@@ -615,6 +688,7 @@ class TownLifeApp {
     if (this.npcModal.isOpen) this.npcModal.close();
     if (this.morningReportModal?.isOpen) this.morningReportModal.close();
     if (this.guideModal?.isOpen) this.guideModal.close();
+    if (this.calendarModal?.isOpen) this.calendarModal.close();
     this.worldMapModal.toggle({
       playerPos: this.player.position,
       playerYaw: this.player.yaw,
@@ -625,11 +699,20 @@ class TownLifeApp {
     if (this.npcModal.isOpen) this.npcModal.close();
     if (this.worldMapModal.isOpen) this.worldMapModal.close();
     if (this.morningReportModal?.isOpen) this.morningReportModal.close();
+    if (this.calendarModal?.isOpen) this.calendarModal.close();
     if (this.guideModal?.isOpen && !tabId) {
       this.guideModal.close();
       return;
     }
     this.guideModal?.open(tabId);
+  }
+
+  _toggleCalendarModal() {
+    if (this.npcModal.isOpen) this.npcModal.close();
+    if (this.worldMapModal.isOpen) this.worldMapModal.close();
+    if (this.morningReportModal?.isOpen) this.morningReportModal.close();
+    if (this.guideModal?.isOpen) this.guideModal.close();
+    this.calendarModal?.toggle();
   }
 
   _recordTutorialFlag(flagName) {
@@ -699,7 +782,7 @@ class TownLifeApp {
     if (inter?.kind === 'fishing' && (!cursorEval || !cursorEval.valid)) {
       const rem = this.fishing.getRemainingCatches(inter.target.tx, inter.target.tz);
       if (rem > 0) return { text: '[F] 낚시 시작', mode: 'interact' };
-      return { text: '오늘 어장 소진 · 수면 후 회복', mode: 'warn' };
+      return { text: '이번 주 어장 소진 · 수면 후 회복', mode: 'warn' };
     }
 
     // 3. If standing near an unmined ore vein with wrong tool (only when no valid placement/harvest hint)
@@ -1247,8 +1330,8 @@ class TownLifeApp {
         target: pierSpot,
         prompt:
           rem > 0
-            ? `잔교 끝 — 직접 낚시 (오늘 ${rem}/${MAX_DAILY_CATCHES_PER_PIER})`
-            : '잔교 끝 — 오늘 어장 소진 (수면 후 회복)',
+            ? `잔교 끝 — 직접 낚시 (남음 ${rem}/${this.fishing.getMaxDailyCatches()})`
+            : '잔교 끝 — 이번 주 어장 소진 (수면 후 회복)',
       };
     }
 
@@ -1328,10 +1411,13 @@ class TownLifeApp {
     this.cameraController.unlockPointer();
 
     const nextDay = this.dayNight.day + 1;
+    const nextCal = getCalendarInfo(nextDay);
     this.hud.setSleepOverlay(
       true,
-      `Day ${nextDay} 아침을 맞이하는 중...`,
-      '작물 성장 · 통발 어획 · 광맥 재생성 · 출하함 정산 처리 중'
+      `${nextCal.season.icon} ${nextCal.fullLabel} 아침을 맞이하는 중...`,
+      nextCal.activeEvent
+        ? `[${nextCal.activeEvent.name}] 주간 시작 · 작물·통발·광맥·출하 정산 처리 중`
+        : '작물 성장 · 통발 어획 · 광맥 재생성 · 출하함 정산 처리 중'
     );
 
     setTimeout(() => {
@@ -1342,7 +1428,7 @@ class TownLifeApp {
   }
 
   _onMiddayTick() {
-    const res = this.tileGrid.advanceMidday();
+    const res = this.tileGrid.advanceMidday(this.dayNight.day);
     const total = typeof res === 'number' ? res : res?.total || 0;
     if (total > 0) {
       const notes = [];
@@ -1359,10 +1445,16 @@ class TownLifeApp {
     if (reason === 'sleep') {
       this._recordTutorialFlag('slept');
     }
+    const prevDay = Math.max(1, day - 1);
+    const newCal = getCalendarInfo(day);
     const cropGrowth = this.tileGrid.advanceDay(day);
     const regenOres = this.oreManager.regenerateAll();
     const recoveredFishingSpots = this.fishing.resetDailySpots();
-    const settled = this.economy.settleShippingBinOnSleep();
+    // Settle shipping bin using the PREVIOUS week's event/featured multipliers so festival-night deposits pay full value!
+    const settled = this.economy.settleShippingBinOnSleep(prevDay);
+    this.economy.setCalendarDay(day);
+    this.fishing.setSeasonEffects(newCal.effects);
+    this._applySeasonEnvironment(newCal.season, newCal);
     const featId = this.economy.refreshDailyFeatured(day, this.seed);
     const featName = ITEMS[featId]?.name || '황금 밀';
     const refreshedQuests = this.economy.refreshDailyQuests(day, this.seed);
@@ -1504,7 +1596,8 @@ class TownLifeApp {
         return;
       }
       if (e.code === 'Escape') {
-        if (this.guideModal?.isOpen) this.guideModal.close();
+        if (this.calendarModal?.isOpen) this.calendarModal.close();
+        else if (this.guideModal?.isOpen) this.guideModal.close();
         else if (this.morningReportModal?.isOpen) this.morningReportModal.close();
         else if (this.npcModal.isOpen) this.npcModal.close();
         else if (this.worldMapModal.isOpen) this.worldMapModal.close();
@@ -1631,6 +1724,7 @@ class TownLifeApp {
       -10 + this.camera.position.y * 0.22,
       this.camera.position.z
     );
+    this.seasonWeather?.update(dt, this.elapsedTime, this.camera.position);
 
     // 2.5u Tile Cursor update (smart assist + direct aim/tap override; ore ring for pickaxe)
     const activeSlot = this._getVisibleSlots()[this.activeSlotIdx];

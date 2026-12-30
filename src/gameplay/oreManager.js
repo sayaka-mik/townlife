@@ -66,6 +66,7 @@ export class OreNodeManager {
     this.terrain = terrain;
     this.parcelSystem = parcelSystem;
     this.villageBonusProvider = null;
+    this.seasonBonusProvider = null;
     this.nodes = [];
     this.outcrops = [];
     this.ledges = [];
@@ -352,6 +353,10 @@ export class OreNodeManager {
     this.villageBonusProvider = fn;
   }
 
+  setSeasonBonusProvider(fn) {
+    this.seasonBonusProvider = fn;
+  }
+
   getActiveColliders() {
     const out = [];
     for (const oc of this.outcrops) {
@@ -443,21 +448,26 @@ export class OreNodeManager {
       this.syncVisuals();
       const biomeBonus = this.parcelSystem?.getBiomeBonusAt?.(node.x, node.z);
       const villageBonus = this.villageBonusProvider ? this.villageBonusProvider() : null;
+      const seasonBonus = this.seasonBonusProvider ? this.seasonBonusProvider() : null;
+      const seasonExtra = Math.max(0, Math.floor(Number(seasonBonus?.extraOreDrop) || 0));
       const mineChance = (biomeBonus?.mineBonusChance || 0) + (villageBonus?.mineBonusChance || 0);
       const bonusDropped = mineChance > 0 && Math.random() < mineChance;
-      const count = cfg.dropCount + (bonusDropped ? 1 : 0);
+      const count = cfg.dropCount + seasonExtra + (bonusDropped ? 1 : 0);
       return {
         hit: true,
         broken: true,
         node,
         itemId: cfg.itemId,
         count,
-        bonusDropped,
-        biomeName: bonusDropped
-          ? (biomeBonus?.mineBonusChance || 0) > 0
-            ? biomeBonus.name
-            : '대장간 화로'
-          : null,
+        bonusDropped: bonusDropped || seasonExtra > 0,
+        seasonBonusActive: seasonExtra > 0,
+        biomeName: seasonExtra > 0
+          ? '혹한기 채광'
+          : bonusDropped
+            ? (biomeBonus?.mineBonusChance || 0) > 0
+              ? biomeBonus.name
+              : '대장간 화로'
+            : null,
         label: cfg.label,
       };
     }

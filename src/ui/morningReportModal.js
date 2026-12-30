@@ -1,4 +1,5 @@
 import { ITEMS } from '../config/constants.js';
+import { getCalendarInfo } from '../gameplay/calendar.js';
 import { getIconSvg } from './icons.js';
 
 /**
@@ -53,8 +54,10 @@ export class MorningReportModal {
       newGold = 0,
     } = report;
 
+    const cal = getCalendarInfo(day);
+
     if (this.dayTitleEl) {
-      this.dayTitleEl.textContent = `Day ${day} 아침 정산 영수증`;
+      this.dayTitleEl.textContent = `${cal.season.icon} ${cal.fullLabel} 아침 정산`;
     }
 
     const nextFeat = ITEMS[nextFeaturedItemId];
@@ -63,6 +66,31 @@ export class MorningReportModal {
     }
 
     if (!this.bodyEl) return;
+
+    let seasonBannerHtml = '';
+    if (cal.activeEvent) {
+      seasonBannerHtml = `
+        <div class="mr-season-banner is-active" style="border-color:${cal.activeEvent.accent}">
+          <strong>${cal.activeEvent.icon} [${cal.activeEvent.name}] 진행 중!</strong>
+          <span>${cal.activeEvent.summary}</span>
+        </div>
+      `;
+    } else if (cal.frostWarning) {
+      seasonBannerHtml = `
+        <div class="mr-season-banner is-frost">
+          <strong>❄ 혹한기 사전 예고 (D-${cal.frostWarning.weeksUntil}주)</strong>
+          <span>${cal.frostWarning.text}</span>
+        </div>
+      `;
+    } else if (cal.nextEventInfo && cal.nextEventInfo.weeksUntil <= 2) {
+      seasonBannerHtml = `
+        <div class="mr-season-banner is-upcoming" style="border-color:${cal.nextEventInfo.event.accent}">
+          <strong>${cal.nextEventInfo.event.icon} 예고: ${cal.nextEventInfo.event.name} (${cal.nextEventInfo.dLabel})</strong>
+          <span>${cal.nextEventInfo.event.summary}</span>
+        </div>
+      `;
+    }
+
     const items = settled.items || [];
 
     let shippingHtml = '';
@@ -70,11 +98,17 @@ export class MorningReportModal {
       const rowsHtml = items
         .map(
           (item) => `
-          <div class="mr-row ${item.isFeatured ? 'is-featured' : ''}">
+          <div class="mr-row ${item.isFeatured || item.isEventBoost ? 'is-featured' : ''}">
             <div class="mr-item-name">
               <span class="mr-icon">${getIconSvg(item.id)}</span>
               <span>${item.name}</span>
-              ${item.isFeatured ? '<span class="feat-tag">1.5×</span>' : ''}
+              ${
+                item.isEventBoost
+                  ? `<span class="feat-tag ev-tag">${item.multSource || '행사'}</span>`
+                  : item.isFeatured
+                    ? '<span class="feat-tag">1.5×</span>'
+                    : ''
+              }
             </div>
             <div class="mr-qty">×${item.qty}</div>
             <div class="mr-base">${item.baseTotal.toLocaleString()} G</div>
@@ -89,13 +123,15 @@ export class MorningReportModal {
 
       shippingHtml = `
         <div class="mr-section">
-          <div class="mr-sec-title">출하함 정산 내역 (${settled.totalItems || 0}개)</div>
+          <div class="mr-sec-title">출하함 정산 내역 (${settled.totalItems || 0}개)${
+            settled.settledEvent ? ` · ${settled.settledEvent.shortName} 적용` : ''
+          }</div>
           <div class="mr-table">
             <div class="mr-row mr-head">
               <div>품목</div>
               <div>수량</div>
               <div>기본 수익</div>
-              <div>전날 보너스</div>
+              <div>시세 보너스</div>
               <div>정산액</div>
             </div>
             ${rowsHtml}
@@ -105,7 +141,7 @@ export class MorningReportModal {
               <span>기본 합계 <strong>${(settled.totalBaseGold || 0).toLocaleString()} G</strong></span>
               ${
                 (settled.totalBonusGold || 0) > 0
-                  ? `<span class="mr-bonus-pill">1.5× 시세 보너스 +${settled.totalBonusGold.toLocaleString()} G</span>`
+                  ? `<span class="mr-bonus-pill">시세·행사 보너스 +${settled.totalBonusGold.toLocaleString()} G</span>`
                   : ''
               }
               ${
@@ -122,12 +158,15 @@ export class MorningReportModal {
       shippingHtml = `
         <div class="mr-empty-ship">
           <div class="mr-empty-title">전날 출하함에 담긴 품목이 없습니다</div>
-          <div class="mr-empty-sub">밭·광맥 근처 출하함에 수확물을 넣으면 아침에 1.5× 시세 보너스와 함께 자동 정산됩니다.</div>
+          <div class="mr-empty-sub">밭·광맥 근처 출하함에 수확물을 넣으면 아침에 시세/행사 보너스와 함께 자동 정산됩니다.</div>
         </div>
       `;
     }
 
     const growthChips = [];
+    if (cropGrowth.frozenByWinter) {
+      growthChips.push(`<span class="mr-chip chip-frost">❄ 혹한기: 노지 작물 신규 성장 정지 (광산 +1 · 광물 1.8×)</span>`);
+    }
     if ((cropGrowth.ripenedWheat || 0) > 0) {
       growthChips.push(`<span class="mr-chip chip-crop">황금 밀 수확 가능 ${cropGrowth.ripenedWheat}칸</span>`);
     }
@@ -160,6 +199,7 @@ export class MorningReportModal {
     }
 
     this.bodyEl.innerHTML = `
+      ${seasonBannerHtml}
       ${shippingHtml}
       <div class="mr-section">
         <div class="mr-sec-title">간밤에 일어난 변화</div>
