@@ -439,8 +439,11 @@ class TownLifeApp {
 
     // Feedback SFX + VFX + Floating Text + PCG masking refresh
     const harvestedMap = res.harvested || { wheat: res.harvestedWheat || 0, pumpkin: 0, apple: 0 };
+    const harvestedFish = res.harvestedFish || { river_fish: 0, silver_trout: 0 };
     const totalHarvested =
       (harvestedMap.wheat || 0) + (harvestedMap.pumpkin || 0) + (harvestedMap.apple || 0);
+    const totalFish =
+      (harvestedFish.river_fish || 0) + (harvestedFish.silver_trout || 0);
 
     for (const [wx, wz] of res.changedCenters) {
       const y = this.terrain.getHeight(wx, wz);
@@ -448,16 +451,20 @@ class TownLifeApp {
         this.vfx.spawnBurst(wx, y, wz, 0x7a5436, 7, 3.6);
       } else if (slot.id === 'wheat_seed' || slot.id === 'pumpkin_seed' || slot.id === 'apple_sapling') {
         this.vfx.spawnBurst(wx, y, wz, slot.id === 'pumpkin_seed' ? 0xffb35c : 0x7fd668, 7, 3.2);
+      } else if (slot.id === 'fish_trap') {
+        this.vfx.spawnBurst(wx, Math.max(y, -0.7), wz, 0x6bd4f0, 9, 3.4);
       } else if (slot.id === 'scythe') {
         const burstColor =
-          harvestedMap.pumpkin > 0
-            ? 0xff9234
-            : harvestedMap.apple > 0
-              ? 0xff5252
-              : harvestedMap.wheat > 0
-                ? 0xf5d45e
-                : 0xb5aba0;
-        this.vfx.spawnBurst(wx, y, wz, burstColor, totalHarvested > 0 ? 10 : 7, 4.0);
+          totalFish > 0
+            ? 0x7ef2ff
+            : harvestedMap.pumpkin > 0
+              ? 0xff9234
+              : harvestedMap.apple > 0
+                ? 0xff5252
+                : harvestedMap.wheat > 0
+                  ? 0xf5d45e
+                  : 0xb5aba0;
+        this.vfx.spawnBurst(wx, y, wz, burstColor, totalHarvested + totalFish > 0 ? 10 : 7, 4.0);
       } else {
         this.vfx.spawnBurst(wx, y, wz, 0xd9ccb4, 7, 3.5);
       }
@@ -480,8 +487,11 @@ class TownLifeApp {
     } else if (slot.id === 'apple_sapling') {
       this.audio.playPlant();
       this.floatingText.spawn(cx, cy + 1.4, cz, '사과 묘목 식재', 'gain');
+    } else if (slot.id === 'fish_trap') {
+      this.audio.playBuild();
+      this.floatingText.spawn(cx, Math.max(cy, -0.4) + 1.2, cz, '통발 설치!', 'ore');
     } else if (slot.id === 'scythe') {
-      if (totalHarvested > 0) {
+      if (totalHarvested > 0 || totalFish > 0) {
         const labels = [];
         for (const cropId of ['wheat', 'pumpkin', 'apple']) {
           const qty = harvestedMap[cropId] || 0;
@@ -489,9 +499,16 @@ class TownLifeApp {
           this.economy.addItem(cropId, qty);
           labels.push(`+${qty} ${ITEMS[cropId]?.name || cropId}`);
         }
-        this.economy.stats.totalHarvests += res.actedCount;
+        for (const fishId of ['river_fish', 'silver_trout']) {
+          const qty = harvestedFish[fishId] || 0;
+          if (qty <= 0) continue;
+          this.economy.addItem(fishId, qty);
+          labels.push(`+${qty} ${ITEMS[fishId]?.name || fishId}`);
+        }
+        if (totalHarvested > 0) this.economy.stats.totalHarvests += totalHarvested > 0 && totalFish === 0 ? res.actedCount : 1;
+        if (totalFish > 0) this.economy.stats.totalFished = (this.economy.stats.totalFished || 0) + totalFish;
         this.audio.playHarvest();
-        this.floatingText.spawn(cx, cy + 1.6, cz, labels.join(' · '), 'gold');
+        this.floatingText.spawn(cx, Math.max(cy, -0.4) + 1.6, cz, labels.join(' · '), totalFish > 0 && totalHarvested === 0 ? 'ore' : 'gold');
       } else {
         this.audio.playDemolish();
         this.floatingText.spawn(
@@ -542,6 +559,15 @@ class TownLifeApp {
       };
     }
 
+    const trap = this.tileGrid.findNearestReadyFishTrap(pos, 3.8);
+    if (trap) {
+      return {
+        kind: 'fish_trap',
+        target: trap,
+        prompt: '수변 통발 — 어획물 수거',
+      };
+    }
+
     return null;
   }
 
@@ -573,6 +599,25 @@ class TownLifeApp {
         this.audio.playError();
         this.hud.showToast('출하함에 넣을 작물이나 광물이 없습니다.', 'warn');
       }
+    } else if (inter.kind === 'fish_trap') {
+      const collected = this.tileGrid.collectFishTrap(inter.target.tx, inter.target.tz);
+      if (collected.ok) {
+        const labels = [];
+        let caughtTotal = 0;
+        for (const [fishId, qty] of Object.entries(collected.catchItems)) {
+          if (qty <= 0) continue;
+          this.economy.addItem(fishId, qty);
+          caughtTotal += qty;
+          labels.push(`+${qty} ${ITEMS[fishId]?.name || fishId}`);
+        }
+        this.economy.stats.totalFished = (this.economy.stats.totalFished || 0) + caughtTotal;
+        const wy = Math.max(this.terrain.getHeight(collected.wx, collected.wz), -0.45);
+        this.audio.playHarvest();
+        this.vfx.spawnBurst(collected.wx, wy + 0.5, collected.wz, 0x7ef2ff, 12, 3.8);
+        this.floatingText.spawn(collected.wx, wy + 1.6, collected.wz, labels.join(' · '), 'ore');
+        this.hud.showToast(`통발 어획물 수거: ${labels.join(' · ')}`, 'gain');
+        this._persistState();
+      }
     }
   }
 
@@ -586,7 +631,7 @@ class TownLifeApp {
     this.hud.setSleepOverlay(
       true,
       `Day ${nextDay} 아침을 맞이하는 중...`,
-      '작물 성장 · 광맥 재생성 · 출하함 정산 처리 중'
+      '작물 성장 · 통발 어획 · 광맥 재생성 · 출하함 정산 처리 중'
     );
 
     setTimeout(() => {
@@ -623,6 +668,7 @@ class TownLifeApp {
     if ((cropGrowth?.ripenedWheat || 0) > 0) parts.push(`황금 밀 ${cropGrowth.ripenedWheat}칸 수확`);
     if ((cropGrowth?.spawnedPumpkins || 0) > 0) parts.push(`호박 열매 ${cropGrowth.spawnedPumpkins}개 결실`);
     if ((cropGrowth?.fruitingApples || 0) > 0) parts.push(`사과나무 ${cropGrowth.fruitingApples}그루 열매`);
+    if ((cropGrowth?.filledTraps || 0) > 0) parts.push(`통발 ${cropGrowth.filledTraps}개 어획 완료`);
     if (settled.totalGold > 0) {
       parts.push(`출하 정산 +${settled.totalGold} G`);
       this.audio.playCoin();
@@ -712,7 +758,8 @@ class TownLifeApp {
         this._useActiveHotbarSlot();
       }
       if (e.code.startsWith('Digit')) {
-        const n = Number(e.code.slice(5)) - 1;
+        const digit = Number(e.code.slice(5));
+        const n = digit === 0 ? 9 : digit - 1;
         if (n >= 0 && n < HOTBAR_SLOTS.length) this._selectSlot(n);
       }
     });
@@ -748,6 +795,7 @@ class TownLifeApp {
     this._updateFloatingOrigin();
     this.regionManager.updateStreaming(this.player.position.x, this.player.position.z);
     this.regionManager.updateAnimatedProps(this.elapsedTime, dt);
+    this.tileGrid.updateAnimations(this.elapsedTime);
     this.oreManager.update(dt);
     this.npcManager.update(this.elapsedTime);
     this.vfx.update(dt);

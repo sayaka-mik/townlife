@@ -153,14 +153,19 @@ export class WorldMapModal {
             ? '#ff9234'
             : t.obj === 'apple_tree'
               ? '#40a856'
-              : t.floor === 'wooden_pier'
-                ? '#c9935b'
-                : t.floor === 'stone_path'
-                  ? '#d4d8dc'
-                  : '#7d5638';
+              : t.obj === 'fish_trap'
+                ? '#5cd6ff'
+                : t.floor === 'wooden_pier'
+                  ? '#c9935b'
+                  : t.floor === 'stone_path'
+                    ? '#d4d8dc'
+                    : '#7d5638';
       ctx.fillRect(cx - 1.5, cy - 1.5, 3, 3);
       if (t.obj === 'apple_tree' && t.stage >= 3) {
         ctx.fillStyle = '#ff4f4f';
+        ctx.fillRect(cx - 0.5, cy - 0.5, 1.5, 1.5);
+      } else if (t.obj === 'fish_trap' && t.stage >= 1) {
+        ctx.fillStyle = '#ffe066';
         ctx.fillRect(cx - 0.5, cy - 0.5, 1.5, 1.5);
       }
     }

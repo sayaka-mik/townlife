@@ -133,6 +133,33 @@ export const ITEMS = {
     sellPrice: 60,
     icon: '📦',
   },
+  fish_trap: {
+    id: 'fish_trap',
+    name: '수변 통발',
+    short: '통발',
+    category: 'tile',
+    buyPrice: 85,
+    sellPrice: 42,
+    icon: '🪤',
+  },
+  river_fish: {
+    id: 'river_fish',
+    name: '강물고기',
+    short: '물고기',
+    category: 'fish',
+    buyPrice: 0,
+    sellPrice: 55,
+    icon: '🐟',
+  },
+  silver_trout: {
+    id: 'silver_trout',
+    name: '은빛 송어',
+    short: '송어',
+    category: 'fish',
+    buyPrice: 0,
+    sellPrice: 95,
+    icon: '🐠',
+  },
 };
 
 export const HOTBAR_SLOTS = [
@@ -145,9 +172,19 @@ export const HOTBAR_SLOTS = [
   { key: '7', id: 'stone_path', kind: 'place', label: '돌길', sub: '이속+35%', icon: '🧱', itemId: 'stone_path' },
   { key: '8', id: 'wooden_pier', kind: 'place', label: '잔교', sub: '수변', icon: '🪵', itemId: 'wooden_pier' },
   { key: '9', id: 'shipping_bin', kind: 'place', label: '출하함', sub: '납품함', icon: '📦', itemId: 'shipping_bin' },
+  { key: '0', id: 'fish_trap', kind: 'place', label: '통발', sub: '수변어획', icon: '🪤', itemId: 'fish_trap' },
 ];
 
-export const SELLABLE_ITEM_IDS = ['wheat', 'pumpkin', 'apple', 'stone', 'iron_ore', 'crystal'];
+export const SELLABLE_ITEM_IDS = [
+  'wheat',
+  'pumpkin',
+  'apple',
+  'river_fish',
+  'silver_trout',
+  'stone',
+  'iron_ore',
+  'crystal',
+];
 
 export const TOOL_UPGRADES = [
   { level: 1, name: '기본 도구 (1×1)', range: '1×1', cost: 0 },

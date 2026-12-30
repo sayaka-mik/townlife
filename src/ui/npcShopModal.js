@@ -249,6 +249,7 @@ export class NpcShopModal {
     const catalog = [
       { id: 'stone_path', desc: '밟으면 이동속도 +35% · 정돈된 마을 도로', batch: 5 },
       { id: 'wooden_pier', desc: '강가/수면 위에 이어 붙이는 수변 잔교', batch: 5 },
+      { id: 'fish_trap', desc: '잔교 위/옆에 설치 · 수면 후 강물고기·은빛 송어 어획', batch: 1 },
       { id: 'shipping_bin', desc: '밭/광맥 옆에 두는 현장 출하함 (수면 시 정산)', batch: 1 },
     ];
     for (const c of catalog) {

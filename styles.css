@@ -592,16 +592,29 @@ body.top-hud-collapsed .hud-collapsed-dock {
 
 .hb-count {
   position: absolute;
-  top: 3px;
-  right: 5px;
-  font-size: 10.5px;
+  top: 2px;
+  right: 2px;
+  min-width: 15px;
+  padding: 1px 3px;
+  border-radius: 5px;
+  background: rgba(12, 18, 28, 0.85);
+  border: 1px solid rgba(255, 230, 158, 0.32);
+  font-size: 9.5px;
+  line-height: 1.1;
   font-weight: 800;
   color: #ffe69e;
+  text-align: center;
+  z-index: 2;
+}
+
+.hb-count:empty {
+  display: none;
 }
 
 .hb-icon {
   width: 24px;
   height: 24px;
+  margin-top: 5px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1166,6 +1179,7 @@ body.modal-open .mobile-controls-layer {
 .dot-pumpkin { background: #ff9234; }
 .dot-apple { background: #40a856; }
 .dot-pier { background: #c9935b; }
+.dot-trap { background: #5cd6ff; }
 .dot-hub { background: #ffcb66; border-radius: 50%; }
 
 .map-actions {
@@ -1221,14 +1235,39 @@ body.modal-open .mobile-controls-layer {
     padding: 4px;
   }
   .hotbar-slot {
-    width: 46px;
-    height: 46px;
+    width: 44px;
+    height: 48px;
+    gap: 1px;
+    justify-content: flex-end;
+    padding-bottom: 3px;
+  }
+  .hb-key {
+    top: 2px;
+    left: 3px;
+    font-size: 8px;
+    line-height: 1;
+  }
+  .hb-count {
+    top: 1px;
+    right: 1px;
+    min-width: 13px;
+    padding: 1px 2.5px;
+    font-size: 8px;
+    line-height: 1;
+    border-radius: 4px;
   }
   .hb-icon {
-    font-size: 16px;
+    width: 18px;
+    height: 18px;
+    margin-top: 8px;
+  }
+  .hb-icon .ui-svg {
+    width: 18px;
+    height: 18px;
   }
   .hb-label {
-    font-size: 9px;
+    font-size: 8.5px;
+    line-height: 1.05;
   }
   .bottom-center {
     bottom: max(6px, env(safe-area-inset-bottom));

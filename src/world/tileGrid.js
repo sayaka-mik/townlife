@@ -28,6 +28,7 @@ export function tileToWorldCenter(tx, tz) {
  *                | 'pumpkin_fruit' (2=ripe plump pumpkin)
  *                | 'apple_tree' (0=sapling, 1=young, 2=mature, 3=fruiting perennial)
  *                | 'shipping_bin'
+ *                | 'fish_trap' (0=set/empty, 1=catch ready in meta.catchItems)
  *
  * Every tile type renders via ONE shared InstancedMesh -> ultra-low WebGL draw calls!
  */
@@ -276,6 +277,49 @@ export class TileGridSystem {
     this.binLidInst.frustumCulled = false;
     this.binLidInst.count = 0;
 
+    // 8. Fish Trap (woven bamboo basket + red/white bobber + ready-to-collect shimmer ring)
+    const trapBodyGeom = new THREE.CylinderGeometry(0.46, 0.34, 1.24, 7);
+    trapBodyGeom.rotateZ(Math.PI / 2);
+    trapBodyGeom.translate(0, 0.34, 0);
+    const trapBodyMat = new THREE.MeshStandardMaterial({
+      color: 0xc29256,
+      map: tex.wood.map,
+      bumpMap: tex.wood.bumpMap,
+      bumpScale: 0.1,
+      flatShading: true,
+      roughness: 0.86,
+    });
+    this.trapBodyInst = new THREE.InstancedMesh(trapBodyGeom, trapBodyMat, 128);
+    this.trapBodyInst.castShadow = true;
+    this.trapBodyInst.receiveShadow = true;
+    this.trapBodyInst.frustumCulled = false;
+    this.trapBodyInst.count = 0;
+
+    const trapFloatGeom = new THREE.SphereGeometry(0.18, 7, 6);
+    trapFloatGeom.translate(0, 0.92, 0);
+    const trapFloatMat = new THREE.MeshStandardMaterial({
+      color: 0xe84c3d,
+      flatShading: true,
+      roughness: 0.45,
+    });
+    this.trapFloatInst = new THREE.InstancedMesh(trapFloatGeom, trapFloatMat, 128);
+    this.trapFloatInst.frustumCulled = false;
+    this.trapFloatInst.count = 0;
+
+    const trapReadyGeom = new THREE.TorusGeometry(0.62, 0.08, 5, 14);
+    trapReadyGeom.rotateX(Math.PI / 2);
+    const trapReadyMat = new THREE.MeshStandardMaterial({
+      color: 0x7ef2ff,
+      emissive: 0x24b8d8,
+      emissiveIntensity: 0.75,
+      flatShading: true,
+      roughness: 0.3,
+    });
+    this.trapReadyInst = new THREE.InstancedMesh(trapReadyGeom, trapReadyMat, 128);
+    this.trapReadyInst.frustumCulled = false;
+    this.trapReadyInst.count = 0;
+    this._readyTrapAnchors = [];
+
     this.group.add(
       this.soilInst,
       this.pathInst,
@@ -293,7 +337,10 @@ export class TileGridSystem {
       this.appleCanopyInst,
       this.appleFruitInst,
       this.binInst,
-      this.binLidInst
+      this.binLidInst,
+      this.trapBodyInst,
+      this.trapFloatInst,
+      this.trapReadyInst
     );
   }
 
@@ -549,7 +596,15 @@ export class TileGridSystem {
             obj: v.obj || null,
             stage: Number(v.stage || 0),
             watered: Boolean(v.watered),
-            meta: v.meta && typeof v.meta === 'object' ? { ...v.meta } : null,
+            meta:
+              v.meta && typeof v.meta === 'object'
+                ? {
+                    ...v.meta,
+                    ...(v.meta.catchItems && typeof v.meta.catchItems === 'object'
+                      ? { catchItems: { ...v.meta.catchItems } }
+                      : {}),
+                  }
+                : null,
           });
         }
       }
@@ -672,6 +727,47 @@ export class TileGridSystem {
     return best;
   }
 
+  findNearestReadyFishTrap(pos, maxDist = 3.8) {
+    let best = null;
+    let bestDist = maxDist;
+    for (const [k, t] of this.tiles.entries()) {
+      if (t.obj !== 'fish_trap' || t.stage < 1) continue;
+      const [tx, tz] = k.split(',').map(Number);
+      const [wx, wz] = tileToWorldCenter(tx, tz);
+      const d = Math.hypot(pos.x - wx, pos.z - wz);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = { tx, tz, x: wx, z: wz, dist: d };
+      }
+    }
+    return best;
+  }
+
+  collectFishTrap(tx, tz) {
+    const t = this.getTile(tx, tz);
+    if (!t || t.obj !== 'fish_trap' || t.stage < 1) {
+      return { ok: false, catchItems: {} };
+    }
+    const rawCatch = t.meta?.catchItems;
+    const catchItems =
+      rawCatch && typeof rawCatch === 'object' && Object.keys(rawCatch).length > 0
+        ? { ...rawCatch }
+        : { river_fish: 1 };
+    t.stage = 0;
+    t.meta = null;
+    this.rebuildVisuals();
+    const [wx, wz] = tileToWorldCenter(tx, tz);
+    return { ok: true, catchItems, wx, wz };
+  }
+
+  _rollFishTrapCatch(tx, tz, day = 1) {
+    const h = Math.abs(tx * 17 + tz * 31 + day * 13) % 100;
+    if (h < 32) return { river_fish: 1, silver_trout: 1 };
+    if (h < 55) return { silver_trout: 1 };
+    if (h < 80) return { river_fish: 2 };
+    return { river_fish: 1 };
+  }
+
   _isBlockingHubStructure(wx, wz) {
     const hub = this.macro?.pois?.[0];
     if (!hub) return false;
@@ -762,10 +858,15 @@ export class TileGridSystem {
         };
       }
       if (existing.obj === 'pumpkin') {
-        return { valid: true, mode: 'interact', reason: '호박 덩굴 제거 (열매는 옆 빈 밭에 생성)' };
+        return { valid: true, mode: 'interact', reason: '호박 덩굴 제거 (씨앗 회수)' };
       }
       if (existing.obj === 'apple_tree') {
         return { valid: true, mode: 'interact', reason: '사과나무 정리 (묘목 회수)' };
+      }
+      if (existing.obj === 'fish_trap') {
+        return existing.stage >= 1
+          ? { valid: true, mode: 'interact', reason: '통발 어획물 수거!' }
+          : { valid: true, mode: 'interact', reason: '통발 회수 (인벤토리 반환)' };
       }
       return { valid: true, mode: 'interact', reason: '타일/작물 철거' };
     }
@@ -875,6 +976,27 @@ export class TileGridSystem {
         return { valid: false, mode: 'invalid', reason: '이미 설치물이 있는 타일입니다' };
       }
       return { valid: true, mode: 'valid', reason: '현장 출하함 배치' };
+    }
+
+    if (slotId === 'fish_trap') {
+      if ((inventory?.fish_trap || 0) <= 0) {
+        return { valid: false, mode: 'invalid', reason: '통발이 부족합니다 (니나 상점 구매)' };
+      }
+      if (existing && existing.obj) {
+        return { valid: false, mode: 'invalid', reason: '이미 설치물이 있는 타일입니다' };
+      }
+      const onPier = Boolean(existing && existing.floor === 'wooden_pier');
+      const nearPier = this._hasAdjacentPier(tx, tz);
+      if (!onPier && !nearPier) {
+        return { valid: false, mode: 'invalid', reason: '나무 잔교 위나 바로 옆 칸에만 설치 가능합니다' };
+      }
+      return {
+        valid: true,
+        mode: 'valid',
+        reason: onPier
+          ? '잔교 위 통발 설치 (수면 후 어획물 수거)'
+          : '잔교 옆 수변 통발 설치 (수면 후 어획물 수거)',
+      };
     }
 
     return { valid: false, mode: 'invalid', reason: '' };
@@ -1021,7 +1143,9 @@ export class TileGridSystem {
       const groundY = this.terrain.getGroundHeight(wx, wz);
       const existing = this.getTile(tx, tz);
       const y =
-        slotId === 'wooden_pier' || existing?.floor === 'wooden_pier'
+        slotId === 'wooden_pier' ||
+        slotId === 'fish_trap' ||
+        existing?.floor === 'wooden_pier'
           ? Math.max(groundY, PIER_DECK_Y + 0.1)
           : Math.max(groundY, -0.82);
 
@@ -1049,7 +1173,8 @@ export class TileGridSystem {
     return (
       (tile.obj === 'wheat' && tile.stage >= 2) ||
       tile.obj === 'pumpkin_fruit' ||
-      (tile.obj === 'apple_tree' && tile.stage >= 3)
+      (tile.obj === 'apple_tree' && tile.stage >= 3) ||
+      (tile.obj === 'fish_trap' && tile.stage >= 1)
     );
   }
 
@@ -1060,6 +1185,7 @@ export class TileGridSystem {
     let actedCount = 0;
     let harvestedWheat = 0;
     const harvested = { wheat: 0, pumpkin: 0, apple: 0 };
+    const harvestedFish = { river_fish: 0, silver_trout: 0 };
     let refundedItem = null;
     let lastReason = '';
     const changedCenters = [];
@@ -1141,6 +1267,18 @@ export class TileGridSystem {
         });
         actedCount++;
         changedCenters.push([wx, wz]);
+      } else if (slotId === 'fish_trap') {
+        if ((inventory.fish_trap || 0) <= 0) break;
+        inventory.fish_trap -= 1;
+        this.tiles.set(key, {
+          floor: existing?.floor || null,
+          obj: 'fish_trap',
+          stage: 0,
+          watered: false,
+          meta: null,
+        });
+        actedCount++;
+        changedCenters.push([wx, wz]);
       } else if (slotId === 'scythe') {
         if (existing.obj === 'wheat' && existing.stage >= 2) {
           existing.obj = null;
@@ -1155,6 +1293,16 @@ export class TileGridSystem {
           existing.stage = 0;
           existing.meta = null;
           harvested.pumpkin += 1;
+          actedCount++;
+          changedCenters.push([wx, wz]);
+        } else if (existing.obj === 'pumpkin') {
+          // Safe removal: refund pumpkin_seed just like apple_tree refunds apple_sapling.
+          // Any remaining adjacent pumpkin_fruit stays safely harvestable even with a dangling parentKey.
+          existing.obj = null;
+          existing.stage = 0;
+          existing.meta = null;
+          inventory.pumpkin_seed = (inventory.pumpkin_seed || 0) + 1;
+          refundedItem = '호박 씨앗';
           actedCount++;
           changedCenters.push([wx, wz]);
         } else if (existing.obj === 'apple_tree' && existing.stage >= 3) {
@@ -1174,6 +1322,31 @@ export class TileGridSystem {
           }
           inventory.apple_sapling = (inventory.apple_sapling || 0) + 1;
           refundedItem = '사과 묘목';
+          actedCount++;
+          changedCenters.push([wx, wz]);
+        } else if (existing.obj === 'fish_trap' && existing.stage >= 1) {
+          const rawCatch = existing.meta?.catchItems;
+          const catchItems =
+            rawCatch && typeof rawCatch === 'object' && Object.keys(rawCatch).length > 0
+              ? rawCatch
+              : { river_fish: 1 };
+          for (const [fishId, qty] of Object.entries(catchItems)) {
+            if (qty > 0) harvestedFish[fishId] = (harvestedFish[fishId] || 0) + qty;
+          }
+          existing.stage = 0;
+          existing.meta = null;
+          actedCount++;
+          changedCenters.push([wx, wz]);
+        } else if (existing.obj === 'fish_trap') {
+          if (existing.floor) {
+            existing.obj = null;
+            existing.stage = 0;
+            existing.meta = null;
+          } else {
+            this.tiles.delete(key);
+          }
+          inventory.fish_trap = (inventory.fish_trap || 0) + 1;
+          refundedItem = '통발';
           actedCount++;
           changedCenters.push([wx, wz]);
         } else if (existing.obj === 'shipping_bin') {
@@ -1207,7 +1380,15 @@ export class TileGridSystem {
       this.rebuildVisuals();
     }
 
-    return { actedCount, harvestedWheat, harvested, refundedItem, lastReason, changedCenters };
+    return {
+      actedCount,
+      harvestedWheat,
+      harvested,
+      harvestedFish,
+      refundedItem,
+      lastReason,
+      changedCenters,
+    };
   }
 
   /**
@@ -1245,8 +1426,9 @@ export class TileGridSystem {
     let spawnedPumpkins = 0;
     let fruitingApples = 0;
     let maturedApples = 0;
+    let filledTraps = 0;
 
-    // 1. Advance wheat & apple tree stages, mature pumpkin vines
+    // 1. Advance wheat & apple tree stages, mature pumpkin vines, fill empty fish traps
     const maturePumpkins = [];
     for (const [k, t] of this.tiles.entries()) {
       if (t.floor === 'tilled_soil' && t.obj === 'wheat' && t.stage < 2) {
@@ -1263,6 +1445,11 @@ export class TileGridSystem {
           t.stage = 3;
           fruitingApples++;
         }
+      } else if (t.obj === 'fish_trap' && t.stage < 1) {
+        const [tx, tz] = k.split(',').map(Number);
+        t.stage = 1;
+        t.meta = { catchItems: this._rollFishTrapCatch(tx, tz, day) };
+        filledTraps++;
       }
     }
 
@@ -1290,9 +1477,25 @@ export class TileGridSystem {
       spawnedPumpkins++;
     }
 
-    const total = ripenedWheat + spawnedPumpkins + fruitingApples + maturedApples;
+    const total = ripenedWheat + spawnedPumpkins + fruitingApples + maturedApples + filledTraps;
     if (total > 0) this.rebuildVisuals();
-    return { ripenedWheat, spawnedPumpkins, fruitingApples, maturedApples, total };
+    return { ripenedWheat, spawnedPumpkins, fruitingApples, maturedApples, filledTraps, total };
+  }
+
+  updateAnimations(elapsedTime) {
+    if (!this._readyTrapAnchors || this._readyTrapAnchors.length === 0) return;
+    const d = this._dummy;
+    for (let i = 0; i < this._readyTrapAnchors.length; i++) {
+      const a = this._readyTrapAnchors[i];
+      const bob = Math.sin(elapsedTime * 3.8 + a.phase) * 0.1;
+      const sc = 0.92 + Math.sin(elapsedTime * 2.8 + a.phase) * 0.16;
+      d.position.set(a.wx, a.y + bob, a.wz);
+      d.rotation.set(0, elapsedTime * 0.7 + a.phase, 0);
+      d.scale.set(sc, 1, sc);
+      d.updateMatrix();
+      this.trapReadyInst.setMatrixAt(i, d.matrix);
+    }
+    this.trapReadyInst.instanceMatrix.needsUpdate = true;
   }
 
   rebuildVisuals() {
@@ -1311,6 +1514,9 @@ export class TileGridSystem {
     let cApple = 0;
     let cAppleFruit = 0;
     let cBin = 0;
+    let cTrap = 0;
+    let cTrapReady = 0;
+    this._readyTrapAnchors = [];
 
     for (const [k, t] of this.tiles.entries()) {
       const [tx, tz] = k.split(',').map(Number);
@@ -1400,6 +1606,25 @@ export class TileGridSystem {
         this.binInst.setMatrixAt(cBin, d.matrix);
         this.binLidInst.setMatrixAt(cBin, d.matrix);
         cBin++;
+      } else if (t.obj === 'fish_trap' && cTrap < 128) {
+        const trapY = t.floor === 'wooden_pier' ? PIER_DECK_Y + 0.1 : Math.max(groundY, -0.92);
+        const yaw = Math.abs(tx * 11 + tz * 7) % 2 === 0 ? 0.25 : -0.25;
+        d.position.set(wx, trapY, wz);
+        d.rotation.set(0, yaw, 0);
+        d.scale.set(1, 1, 1);
+        d.updateMatrix();
+        this.trapBodyInst.setMatrixAt(cTrap, d.matrix);
+        this.trapFloatInst.setMatrixAt(cTrap, d.matrix);
+        cTrap++;
+        if (t.stage >= 1 && cTrapReady < 128) {
+          const ringY = trapY + 0.92;
+          d.position.set(wx, ringY, wz);
+          d.rotation.set(0, 0, 0);
+          d.scale.set(1, 1, 1);
+          d.updateMatrix();
+          this.trapReadyInst.setMatrixAt(cTrapReady++, d.matrix);
+          this._readyTrapAnchors.push({ wx, y: ringY, wz, phase: tx * 0.9 + tz * 1.3 });
+        }
       }
     }
 
@@ -1420,6 +1645,9 @@ export class TileGridSystem {
     this.appleFruitInst.count = cAppleFruit;
     this.binInst.count = cBin;
     this.binLidInst.count = cBin;
+    this.trapBodyInst.count = cTrap;
+    this.trapFloatInst.count = cTrap;
+    this.trapReadyInst.count = cTrapReady;
 
     this.soilInst.instanceMatrix.needsUpdate = true;
     this.pathInst.instanceMatrix.needsUpdate = true;
@@ -1438,5 +1666,8 @@ export class TileGridSystem {
     this.appleFruitInst.instanceMatrix.needsUpdate = true;
     this.binInst.instanceMatrix.needsUpdate = true;
     this.binLidInst.instanceMatrix.needsUpdate = true;
+    this.trapBodyInst.instanceMatrix.needsUpdate = true;
+    this.trapFloatInst.instanceMatrix.needsUpdate = true;
+    this.trapReadyInst.instanceMatrix.needsUpdate = true;
   }
 }

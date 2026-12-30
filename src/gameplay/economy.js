@@ -18,12 +18,15 @@ export class EconomySystem {
       pumpkin: 0,
       apple_sapling: 2,
       apple: 0,
+      river_fish: 0,
+      silver_trout: 0,
       stone: 6,
       iron_ore: 0,
       crystal: 0,
       stone_path: 16,
       wooden_pier: 12,
       shipping_bin: 1,
+      fish_trap: 2,
     };
     this.shippingQueue = {}; // itemId -> count waiting for morning settlement
     this.featuredItemId = 'wheat';
@@ -31,6 +34,7 @@ export class EconomySystem {
       totalEarned: 0,
       totalHarvests: 0,
       totalMined: 0,
+      totalFished: 0,
       totalShipped: 0,
     };
   }
@@ -72,7 +76,11 @@ export class EconomySystem {
   }
 
   getTradeTier() {
-    const score = this.stats.totalEarned + this.stats.totalHarvests * 12 + this.stats.totalMined * 15;
+    const score =
+      this.stats.totalEarned +
+      this.stats.totalHarvests * 12 +
+      this.stats.totalMined * 15 +
+      (this.stats.totalFished || 0) * 16;
     if (score >= 2400) return { rank: 3, label: 'VIP 개척자' };
     if (score >= 800) return { rank: 2, label: '단골 개척자' };
     return { rank: 1, label: '신입 개척자' };
