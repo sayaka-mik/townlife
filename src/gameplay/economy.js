@@ -3,14 +3,22 @@ import {
   ITEM_WOOD_RECIPES,
   ITEMS,
   OUTPOST_HUB_DEF,
+  OUTPOST_HUB_ESCALATION,
   PARCEL_BUILDINGS,
+  PARCEL_BUILDING_ESCALATION,
+  PARCEL_MONUMENT_GLOBAL_CAP,
   QUEST_POOL,
   SELLABLE_ITEM_IDS,
   TOOL_UPGRADES,
   TRADE_TIERS,
   VILLAGE_DECOR_UPGRADES,
+  calcEscalatedBuildCost,
+  calcEscalatedParcelPrice,
 } from '../config/constants.js';
 import { getCalendarInfo, getEventEffects, getEventSellMultiplier } from './calendar.js';
+
+const PARCEL_BARN_SHIPPING_BONUS =
+  PARCEL_BUILDINGS.find((b) => b.id === 'parcel_barn')?.shippingBonus ?? 0.1;
 
 /**
  * Economy, Inventory, Shipping Bin Settlement, Daily High-Price Featured Item & Trade Tier State.
@@ -198,12 +206,15 @@ export class EconomySystem {
   }
 
   getGlobalMonumentBonus() {
-    if (!this.parcelBuildingBonusProvider) return { count: 0, pct: 0, cap: 0.2 };
+    if (!this.parcelBuildingBonusProvider) {
+      return { count: 0, pct: 0, cap: PARCEL_MONUMENT_GLOBAL_CAP };
+    }
     const info = this.parcelBuildingBonusProvider();
+    const cap = info?.cap ?? PARCEL_MONUMENT_GLOBAL_CAP;
     return {
       count: info?.count || 0,
-      pct: Math.min(0.2, Math.max(0, info?.pct || 0)),
-      cap: info?.cap ?? 0.2,
+      pct: Math.min(cap, Math.max(0, info?.pct || 0)),
+      cap,
     };
   }
 
@@ -247,12 +258,28 @@ export class EconomySystem {
     return parts.join(' · ');
   }
 
-  getOutpostCost() {
-    return { ...OUTPOST_HUB_DEF.cost };
+  getOutpostCost(existingOutpostCount = 0) {
+    return calcEscalatedBuildCost(
+      OUTPOST_HUB_DEF.cost,
+      existingOutpostCount,
+      OUTPOST_HUB_ESCALATION.goldRate,
+      OUTPOST_HUB_ESCALATION.matRate
+    ).cost;
   }
 
   getParcelBuildingDef(buildingId) {
     return PARCEL_BUILDINGS.find((b) => b.id === buildingId) || null;
+  }
+
+  getParcelBuildingCost(buildingId, existingKindCount = 0) {
+    const def = this.getParcelBuildingDef(buildingId);
+    if (!def) return null;
+    return calcEscalatedBuildCost(
+      def.cost,
+      existingKindCount,
+      PARCEL_BUILDING_ESCALATION.goldRate,
+      PARCEL_BUILDING_ESCALATION.matRate
+    ).cost;
   }
 
   setCalendarDay(day = 1) {
@@ -263,11 +290,11 @@ export class EconomySystem {
     return getEventEffects(day);
   }
 
-  getParcelDiscountedPrice(basePrice, day = this.currentDay) {
-    const base = Math.max(0, Math.floor(Number(basePrice) || 0));
+  getParcelDiscountedPrice(basePrice, day = this.currentDay, ownedCount = 1) {
+    const escalated = calcEscalatedParcelPrice(basePrice, ownedCount);
     const disc = this.getCalendarEffects(day).parcelDiscount || 0;
-    if (disc <= 0) return base;
-    return Math.max(1, Math.round((base * (1 - disc)) / 10) * 10);
+    if (disc <= 0) return escalated;
+    return Math.max(1, Math.round((escalated * (1 - disc)) / 10) * 10);
   }
 
   getDecorDiscountedCost(baseCost, day = this.currentDay) {
@@ -626,7 +653,7 @@ export class EconomySystem {
       const unit = this.getSellUnitPrice(id);
       baseEstGold += qty * unit;
       const barnQty = Math.min(qty, this.shippingBarnBonusByItem[id] || 0);
-      if (barnQty > 0) barnBonusGold += barnQty * unit * 0.1;
+      if (barnQty > 0) barnBonusGold += barnQty * unit * PARCEL_BARN_SHIPPING_BONUS;
     }
     barnBonusGold = Math.round(barnBonusGold);
     const villageShipPct = this.getVillageBonuses().shippingBonusPct;
@@ -665,7 +692,7 @@ export class EconomySystem {
       const earned = unitPrice * qty;
       const bonusTotal = earned - baseTotal;
       const barnQty = Math.min(qty, this.shippingBarnBonusByItem[id] || 0);
-      if (barnQty > 0) barnBonusGoldRaw += barnQty * unitPrice * 0.1;
+      if (barnQty > 0) barnBonusGoldRaw += barnQty * unitPrice * PARCEL_BARN_SHIPPING_BONUS;
       totalGold += earned;
       totalBaseGold += baseTotal;
       totalBonusGold += bonusTotal;

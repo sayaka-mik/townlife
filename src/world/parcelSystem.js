@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import { FOREST_REBUILD_CONFIG, PARCEL_BIOME_BONUSES, WORLD_CONFIG } from '../config/constants.js';
+import {
+  FOREST_REBUILD_CONFIG,
+  PARCEL_BIOME_BONUSES,
+  PARCEL_ESCALATION_RATE,
+  WORLD_CONFIG,
+  calcEscalatedParcelPrice,
+} from '../config/constants.js';
 
 export function parcelKey(px, pz) {
   return `${px},${pz}`;
@@ -313,6 +319,15 @@ export class ParcelSystem {
     return this.owned.size;
   }
 
+  getParcelEscalationMultiplier(ownedCount = this.owned.size) {
+    const extra = Math.max(0, Math.floor(Number(ownedCount) || 1) - 1);
+    return Number((1 + extra * PARCEL_ESCALATION_RATE).toFixed(2));
+  }
+
+  getEscalatedParcelPrice(basePrice, ownedCount = this.owned.size) {
+    return calcEscalatedParcelPrice(basePrice, ownedCount);
+  }
+
   getAdjacentPurchasableParcels() {
     const candidates = new Map();
     const dirs = [
@@ -321,6 +336,8 @@ export class ParcelSystem {
       [0, 1],
       [0, -1],
     ];
+    const ownedCount = this.owned.size;
+    const escalationMult = this.getParcelEscalationMultiplier(ownedCount);
     for (const k of this.owned) {
       const [px, pz] = k.split(',').map(Number);
       for (const [dx, dz] of dirs) {
@@ -329,11 +346,15 @@ export class ParcelSystem {
         if (nx < -2 || nx > 2 || nz < -2 || nz > 2) continue;
         const nk = parcelKey(nx, nz);
         if (this.owned.has(nk) || candidates.has(nk)) continue;
+        const meta = getParcelMeta(nx, nz);
         candidates.set(nk, {
           key: nk,
           px: nx,
           pz: nz,
-          ...getParcelMeta(nx, nz),
+          ...meta,
+          basePrice: meta.price,
+          price: calcEscalatedParcelPrice(meta.price, ownedCount),
+          escalationMult,
         });
       }
     }

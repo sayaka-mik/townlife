@@ -751,16 +751,33 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 tierEco.stats.totalEarned = 24000; const r4 = tierEco.getTradeTier().rank;
                                 const fourTiersOk = r1 === 1 && r2 === 2 && r3 === 3 && r4 === 4;
 
-                                // Parcel pricing curve sanity (ring1 550~750, diag 1100, ring2 1800~3200, corner 4200)
+                                // Parcel pricing curve sanity (base ring1 550~750, diag 1100, ring2 1800~3200, corner 4200)
+                                // + E2 (v0.20) owned-count escalation verification
+                                const ownedNow = app.parcelSystem.getOwnedCount();
                                 const adjParcels = app.parcelSystem.getAdjacentPurchasableParcels();
                                 const adjParcelsOk = adjParcels.length > 0 && adjParcels.every((p) => {
+                                    const bp = p.basePrice ?? p.price;
+                                    const expectedEsc = Math.round((bp * (1 + (ownedNow - 1) * 0.14)) / 10) * 10;
+                                    const escMatch = p.price === expectedEsc;
                                     const ring = Math.max(Math.abs(p.px), Math.abs(p.pz));
                                     const dist = Math.abs(p.px) + Math.abs(p.pz);
-                                    if (ring === 1 && dist === 1) return p.price >= 550 && p.price <= 750;
-                                    if (ring === 1 && dist === 2) return p.price === 1100;
-                                    if (Math.abs(p.px) === 2 && Math.abs(p.pz) === 2) return p.price === 4200;
-                                    return p.price >= 1800 && p.price <= 3200;
+                                    let baseOk = false;
+                                    if (ring === 1 && dist === 1) baseOk = bp >= 550 && bp <= 750;
+                                    else if (ring === 1 && dist === 2) baseOk = bp === 1100;
+                                    else if (Math.abs(p.px) === 2 && Math.abs(p.pz) === 2) baseOk = bp === 4200;
+                                    else baseOk = bp >= 1800 && bp <= 3200;
+                                    return baseOk && escMatch;
                                 });
+                                const pEsc = (base, cnt) => app.parcelSystem.getEscalatedParcelPrice(base, cnt);
+                                const parcelEscalationOk = (
+                                    pEsc(1000, 1) === 1000 &&
+                                    pEsc(1000, 2) === 1140 &&
+                                    pEsc(1000, 4) === 1420 &&
+                                    pEsc(1000, 10) === 2260 &&
+                                    pEsc(1000, 20) === 3660 &&
+                                    app.economy.getParcelDiscountedPrice(1000, 1, 2) === 1140 &&
+                                    app.economy.getParcelDiscountedPrice(1000, 4, 2) === 910
+                                );
 
                                 // Legacy save compat: miyo block without `joined` defaults joined === true
                                 const legacyMiyoWasJoined = app.miyo.joined;
@@ -1041,6 +1058,77 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 rawSave.dayNight = { day: savedLegacyDay, timeOfDay: 0.35 };
                                 localStorage.setItem('townlife_save_v1', JSON.stringify(rawSave));
 
+                                // ── E2 (v0.20): Escalating Cost Tiers (Parcel, Outpost, Buildings, Miyo B~Z) + v0.18 Cleanup ──
+                                const opCost1 = app.parcelBuildings.getOutpostCost(0);
+                                const opCost2 = app.parcelBuildings.getOutpostCost(1);
+                                const opCost3 = app.parcelBuildings.getOutpostCost(2);
+                                const opCost4 = app.parcelBuildings.getOutpostCost(3);
+                                const outpostEscalationOk = (
+                                    opCost1.order === 1 && opCost1.cost.gold === 1200 && opCost1.cost.wood === 24 && opCost1.cost.stone === 16 && opCost1.cost.iron_ore === 6 &&
+                                    opCost2.order === 2 && opCost2.cost.gold === 1740 && opCost2.cost.wood === 30 && opCost2.cost.stone === 20 && opCost2.cost.iron_ore === 8 &&
+                                    opCost3.order === 3 && opCost3.cost.gold === 2280 && opCost3.cost.wood === 36 && opCost3.cost.stone === 24 && opCost3.cost.iron_ore === 9 &&
+                                    opCost4.order === 4 && opCost4.cost.gold === 2820 && opCost4.cost.wood === 42 && opCost4.cost.stone === 28 && opCost4.cost.iron_ore === 11
+                                );
+                                const barn1 = app.parcelBuildings.getParcelBuildingCost('parcel_barn', 0);
+                                const barn2 = app.parcelBuildings.getParcelBuildingCost('parcel_barn', 1);
+                                const barn3 = app.parcelBuildings.getParcelBuildingCost('parcel_barn', 2);
+                                const mill2 = app.parcelBuildings.getParcelBuildingCost('parcel_mill', 1);
+                                const mon2 = app.parcelBuildings.getParcelBuildingCost('parcel_monument', 1);
+                                const parcelBuildingEscalationOk = (
+                                    barn1.cost.gold === 650 && barn1.cost.wood === 14 && barn1.cost.stone === 10 &&
+                                    barn2.cost.gold === 880 && barn2.cost.wood === 17 && barn2.cost.stone === 12 &&
+                                    barn3.cost.gold === 1110 && barn3.cost.wood === 20 && barn3.cost.stone === 14 &&
+                                    mill2.cost.gold === 1050 && mon2.cost.gold === 1490
+                                );
+                                // Actual charge check: outpost & barn built above were 1st, next quotes must be 2nd!
+                                const liveOpOrder = app.parcelBuildings.getOutpostCost().order;
+                                const liveBarnOrder = app.parcelBuildings.getParcelBuildingCost('parcel_barn').order;
+                                const liveOrdersOk = liveOpOrder === 2 && liveBarnOrder === 2;
+
+                                // Miyo A/B/C/D upgrade costs (A unchanged: 850/2400; B~Z: round50(base*(1+idx*0.30)))
+                                const mA = app.miyoManager.getById('A');
+                                const mB = app.miyoManager.getById('B');
+                                const mC = app.miyoManager.getById('C');
+                                const origALv = mA.level; const origBLv = mB.level; const origCLv = mC.level;
+                                mA.level = 1; const aLv2 = mA.getNextUpgrade()?.cost; mA.level = 2; const aLv3 = mA.getNextUpgrade()?.cost;
+                                mB.level = 1; const bLv2 = mB.getNextUpgrade()?.cost; mB.level = 2; const bLv3 = mB.getNextUpgrade()?.cost;
+                                mC.level = 1; const cLv2 = mC.getNextUpgrade()?.cost; mC.level = 2; const cLv3 = mC.getNextUpgrade()?.cost;
+                                // Verify real deduction on Miyo B Lv.2 charges 1100G (not 850G)
+                                mB.level = 1;
+                                const goldBeforeMB = app.economy.gold;
+                                const mbUpRes = mB.upgradeLevel();
+                                const mbCharged = goldBeforeMB - app.economy.gold;
+                                mA.level = origALv; mB.level = origBLv; mC.level = origCLv;
+                                const miyoUpgradeEscalationOk = (
+                                    aLv2 === 850 && aLv3 === 2400 &&
+                                    bLv2 === 1100 && bLv3 === 3100 &&
+                                    cLv2 === 1350 && cLv3 === 3850 &&
+                                    Boolean(mbUpRes?.ok) && mbCharged === 1100
+                                );
+
+                                // Test shipping bin F prompt shows '창고 +10%' inside (-1,-1) parcel with parcel_barn
+                                const tmpBinKey = '-80,-80'; // world (-198.75, -198.75) inside (-1,-1)
+                                const hadTmpBin = app.tileGrid.tiles.has(tmpBinKey);
+                                const prevTmpBin = app.tileGrid.tiles.get(tmpBinKey);
+                                app.tileGrid.tiles.set(tmpBinKey, { floor: null, obj: 'shipping_bin', stage: 0, watered: false, meta: null });
+                                app.player.teleportTo(-198.75, -198.75);
+                                const barnBinInter = app._getNearestInteractable();
+                                const barnShippingPromptOk = Boolean(
+                                    barnBinInter?.kind === 'shipping_bin' &&
+                                    (barnBinInter.prompt || '').includes('창고 +10%')
+                                );
+                                if (hadTmpBin) app.tileGrid.tiles.set(tmpBinKey, prevTmpBin);
+                                else app.tileGrid.tiles.delete(tmpBinKey);
+
+                                // Verify village decor 5 base prices frozen (750~3200G)
+                                const decorPricesFrozenOk = (
+                                    app.economy.getDecorDiscountedCost(750, 1) === 750 &&
+                                    app.economy.getDecorDiscountedCost(1050, 1) === 1050 &&
+                                    app.economy.getDecorDiscountedCost(1450, 1) === 1450 &&
+                                    app.economy.getDecorDiscountedCost(2100, 1) === 2100 &&
+                                    app.economy.getDecorDiscountedCost(3200, 1) === 3200
+                                );
+
                                 // Move camera/player slightly back to inspect hub decor
                                 app.player.teleportTo(-12, -19);
                                 app.npcModal.open({
@@ -1157,6 +1245,20 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                         settledBarnBonusGold: settledD5.barnBonusGold,
                                         settledMonumentBonusGold: settledD5.monumentBonusGold,
                                     },
+                                    e2Escalation: {
+                                        parcelEscalationOk,
+                                        outpostEscalationOk,
+                                        parcelBuildingEscalationOk,
+                                        liveOrdersOk,
+                                        miyoUpgradeEscalationOk,
+                                        barnShippingPromptOk,
+                                        decorPricesFrozenOk,
+                                        aCosts: [aLv2, aLv3],
+                                        bCosts: [bLv2, bLv3],
+                                        cCosts: [cLv2, cLv3],
+                                        mbCharged,
+                                        barnBinPrompt: barnBinInter?.prompt || null,
+                                    },
                                     d1Fixes: {
                                         binPlacedNoStonePath,
                                         binRemovedClean,
@@ -1176,10 +1278,65 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                             }"""
                         )
                         page.wait_for_timeout(350)
+                        sera_escalation_ui_ok = page.evaluate(
+                            """() => {
+                                const txt = document.getElementById('npc-shop-content')?.textContent || '';
+                                return (
+                                    txt.includes('영토 3/25 체증 적용') &&
+                                    txt.includes('2호 개척 지부') &&
+                                    txt.includes('2번째 수확 창고')
+                                );
+                            }"""
+                        )
                         sera_shot = SCREENSHOT_DIR / f"{label}_sera_shop.png"
                         page.screenshot(path=str(sera_shot))
                         page.keyboard.press("Escape")
                         page.wait_for_timeout(200)
+
+                        # Check Miyo A staff-assignment warning & Miyo B escalated upgrade cost DOM
+                        page.evaluate(
+                            """() => {
+                                const app = window.__GAME__;
+                                if (!app) return;
+                                const mA = app.miyoManager.getById('A');
+                                const mB = app.miyoManager.getById('B');
+                                if (mA) { mA._prevMode = mA.mode; mA.mode = 'assist'; app.npcModal.open(mA.def); }
+                            }"""
+                        )
+                        page.wait_for_selector("#npc-modal:not(.hidden)", timeout=3000)
+                        page.wait_for_timeout(200)
+                        miyo_a_warn_ok = page.evaluate(
+                            """() => {
+                                const warn = document.querySelector('.miyo-staff-warn')?.textContent || '';
+                                const app = window.__GAME__;
+                                const mA = app?.miyoManager?.getById('A');
+                                if (mA && mA._prevMode) { mA.mode = mA._prevMode; delete mA._prevMode; }
+                                return warn.includes('동행 보조에서 해제됩니다');
+                            }"""
+                        )
+                        page.evaluate(
+                            """() => {
+                                const app = window.__GAME__;
+                                const mB = app?.miyoManager?.getById('B');
+                                if (!mB) return;
+                                mB._prevLv = mB.level;
+                                mB.level = 1;
+                                app.npcModal.open(mB.def);
+                            }"""
+                        )
+                        page.wait_for_timeout(200)
+                        miyo_b_ui_cost_ok = page.evaluate(
+                            """() => {
+                                const btn = document.querySelector('[data-upgrade-lv="2"]')?.textContent || '';
+                                const txt = document.getElementById('npc-shop-content')?.textContent || '';
+                                const app = window.__GAME__;
+                                const mB = app?.miyoManager?.getById('B');
+                                if (mB && mB._prevLv) { mB.level = mB._prevLv; delete mB._prevLv; }
+                                return btn.includes('1,100G') && txt.includes('복제체 +30%');
+                            }"""
+                        )
+                        page.keyboard.press("Escape")
+                        page.wait_for_timeout(160)
 
                         # Open Miyo standing modal & capture screenshot
                         page.evaluate("() => { const app = window.__GAME__; if (app?.miyo) app.npcModal.open(app.miyo.def); }")
@@ -1260,6 +1417,9 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                         page.evaluate("() => localStorage.removeItem('townlife_save_v1')")
                         functional_checks = {
                             **fc,
+                            "sera_escalation_ui_ok": sera_escalation_ui_ok,
+                            "miyo_a_warn_ok": miyo_a_warn_ok,
+                            "miyo_b_ui_cost_ok": miyo_b_ui_cost_ok,
                             "miyo_modal_ok": miyo_modal_ok,
                             "outpost_tabs_ok": outpost_tabs_ok,
                             "outpost_hub_screenshot": str(outpost_shot.relative_to(PROJECT_ROOT)),

@@ -214,7 +214,22 @@ export const MIYO_UPGRADES = [
   },
 ];
 
+export const MIYO_UPGRADE_CLONE_RATE = 0.3;
+
 export function getMiyoTierDef(level = 1) {
   const safe = Math.max(1, Math.min(3, Math.floor(Number(level) || 1)));
   return MIYO_UPGRADES[safe - 1] || MIYO_UPGRADES[0];
+}
+
+/**
+ * Per-clone Miyo upgrade cost:
+ * - Miyo A (cloneIndex 0): keeps base costs unchanged (Lv.2 = 850G, Lv.3 = 2,400G)
+ * - Miyo B~Z (cloneIndex >= 1): round50(baseCost * (1 + cloneIndex * 0.30))
+ */
+export function getMiyoUpgradeCost(miyoId = 'A', nextLevel = 2) {
+  const tier = MIYO_UPGRADES.find((u) => u.level === Math.floor(Number(nextLevel) || 0));
+  if (!tier || tier.cost <= 0) return 0;
+  const cloneIndex = getMiyoCloneIndex(miyoId);
+  if (cloneIndex <= 0) return tier.cost;
+  return Math.round((tier.cost * (1 + cloneIndex * MIYO_UPGRADE_CLONE_RATE)) / 50) * 50;
 }

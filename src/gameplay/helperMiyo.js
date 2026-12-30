@@ -5,6 +5,7 @@ import {
   createMiyoDef,
   getMiyoCloneAccent,
   getMiyoTierDef,
+  getMiyoUpgradeCost,
 } from '../config/npcAssets.js';
 import { getParcelBounds, parcelKey, worldToParcel } from '../world/parcelSystem.js';
 
@@ -442,7 +443,13 @@ export class HelperMiyo {
   }
 
   getNextUpgrade() {
-    return MIYO_UPGRADES.find((u) => u.level === this.level + 1) || null;
+    const next = MIYO_UPGRADES.find((u) => u.level === this.level + 1);
+    if (!next) return null;
+    return {
+      ...next,
+      baseCost: next.cost,
+      cost: getMiyoUpgradeCost(this.id, next.level),
+    };
   }
 
   getWorkRadius() {

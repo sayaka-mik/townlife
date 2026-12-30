@@ -261,6 +261,13 @@ export const FOREST_REBUILD_CONFIG = {
   reserveYieldMult: 1.8,
 };
 
+export const PARCEL_ESCALATION_RATE = 0.14;
+
+export const OUTPOST_HUB_ESCALATION = {
+  goldRate: 0.45,
+  matRate: 0.25,
+};
+
 export const OUTPOST_HUB_DEF = {
   id: 'outpost_hub',
   name: '개척 지부 (보조 거점)',
@@ -269,8 +276,39 @@ export const OUTPOST_HUB_DEF = {
   desc: '지도 즉시 워프 · 지부 침대 수면 · 직원 미요 배치 시 4탭 통합 상점(매입/대장간/토지/미요) 대행',
 };
 
+export const PARCEL_BUILDING_ESCALATION = {
+  goldRate: 0.35,
+  matRate: 0.2,
+};
+
 export const PARCEL_MONUMENT_GLOBAL_BONUS = 0.02;
 export const PARCEL_MONUMENT_GLOBAL_CAP = 0.2;
+
+export function calcEscalatedParcelPrice(basePrice, ownedCount = 1) {
+  const base = Math.max(0, Math.floor(Number(basePrice) || 0));
+  if (base <= 0) return 0;
+  const extraOwned = Math.max(0, Math.floor(Number(ownedCount) || 1) - 1);
+  return Math.round((base * (1 + extraOwned * PARCEL_ESCALATION_RATE)) / 10) * 10;
+}
+
+export function calcEscalatedBuildCost(baseCost = {}, existingCount = 0, goldRate = 0, matRate = 0) {
+  const idx = Math.max(0, Math.floor(Number(existingCount) || 0));
+  const goldMult = 1 + idx * goldRate;
+  const matMult = 1 + idx * matRate;
+  const cost = {};
+  for (const [k, raw] of Object.entries(baseCost || {})) {
+    const base = Math.max(0, Math.floor(Number(raw) || 0));
+    if (base <= 0) continue;
+    cost[k] = k === 'gold' ? Math.round((base * goldMult) / 10) * 10 : Math.ceil(base * matMult);
+  }
+  return {
+    cost,
+    order: idx + 1,
+    existingCount: idx,
+    goldMult: Number(goldMult.toFixed(2)),
+    matMult: Number(matMult.toFixed(2)),
+  };
+}
 
 export const PARCEL_BUILDINGS = [
   {

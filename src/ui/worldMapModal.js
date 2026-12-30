@@ -62,7 +62,13 @@ export class WorldMapModal {
             .getAdjacentPurchasableParcels()
             .some((c) => c.px === px && c.pz === pz);
           if (isAdj) {
-            this.callbacks.onUnlockParcel?.({ px, pz, key: parcelKey(px, pz), ...meta });
+            this.callbacks.onUnlockParcel?.({
+              px,
+              pz,
+              key: parcelKey(px, pz),
+              ...meta,
+              basePrice: meta.price,
+            });
           }
         }
         if (this._lastRenderState) this.render(this._lastRenderState);
@@ -333,9 +339,13 @@ export class WorldMapModal {
           ctx.fillStyle = owned ? meta.bonusColor : adjSet.has(key) ? '#ffe8a8' : 'rgba(220,232,244,0.58)';
           ctx.fillText(meta.shortBadge, x0 + pSizePx * 0.5, y0 + 16);
           if (!owned && adjSet.has(key)) {
+            const ownedCnt = this.parcelSystem.getOwnedCount();
+            const dynPrice = this.callbacks.getParcelPrice
+              ? this.callbacks.getParcelPrice(meta.price, ownedCnt)
+              : this.parcelSystem.getEscalatedParcelPrice(meta.price, ownedCnt);
             ctx.font = '700 10px sans-serif';
             ctx.fillStyle = 'rgba(255,238,180,0.9)';
-            ctx.fillText(`${meta.price}G`, x0 + pSizePx * 0.5, y0 + pSizePx - 8);
+            ctx.fillText(`${dynPrice}G`, x0 + pSizePx * 0.5, y0 + pSizePx - 8);
           } else if (owned) {
             const pb = this.callbacks.getParcelBuildings?.(px, pz) || [];
             const fp = this.parcelSystem.getForestProject?.(px, pz);
@@ -659,16 +669,22 @@ export class WorldMapModal {
           : `숲 재건 (${spec.cost}G·${spec.weeks}주)`;
       }
     } else if (isAdj) {
+      const ownedCount = this.parcelSystem.getOwnedCount();
+      const escMult = this.parcelSystem.getParcelEscalationMultiplier(ownedCount);
+      const escalatedPrice = this.parcelSystem.getEscalatedParcelPrice(meta.price, ownedCount);
       const finalPrice = this.callbacks.getParcelPrice
-        ? this.callbacks.getParcelPrice(meta.price)
-        : meta.price;
-      const discSuffix = finalPrice < meta.price ? ' (-20%)' : '';
+        ? this.callbacks.getParcelPrice(meta.price, ownedCount)
+        : escalatedPrice;
+      const discSuffix = finalPrice < escalatedPrice ? ' (-20%)' : '';
+      const escNote = `영토 ${ownedCount}/25 체증 적용${ownedCount > 1 ? ` (×${escMult.toFixed(2)})` : ''}`;
       this.parcelStatusEl.textContent = `인접 · ${finalPrice}G${discSuffix}`;
+      this.parcelStatusEl.title = escNote;
       this.parcelStatusEl.className = 'mpp-status adj';
-      this.parcelBiomeEl.innerHTML = `<span style="color:${meta.bonusColor};font-weight:700">${meta.biome}</span> · ${meta.bonusDesc}`;
+      this.parcelBiomeEl.innerHTML = `<span style="color:${meta.bonusColor};font-weight:700">${meta.biome}</span> · ${meta.bonusDesc} <span class="mpp-protect-note">[${escNote}]</span>`;
       this.parcelToggleBtn.disabled = false;
       this.parcelToggleBtn.className = 'accent-btn compact-btn';
       this.parcelToggleBtn.textContent = `소유권 해금 (${finalPrice}G${discSuffix})`;
+      this.parcelToggleBtn.title = escNote;
       this.parcelForestBtn?.classList.add('hidden');
     } else {
       this.parcelStatusEl.textContent = '미소유';

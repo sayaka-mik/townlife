@@ -6,7 +6,7 @@ import {
   TRADE_TIERS,
   VILLAGE_DECOR_UPGRADES,
 } from '../config/constants.js';
-import { MIYO_MODES, MIYO_UPGRADES } from '../config/npcAssets.js';
+import { MIYO_MODES, MIYO_UPGRADES, getMiyoCloneIndex, getMiyoUpgradeCost } from '../config/npcAssets.js';
 import { getCalendarInfo } from '../gameplay/calendar.js';
 import { getIconSvg } from './icons.js';
 
@@ -615,21 +615,37 @@ export class NpcShopModal {
         const st = this.callbacks.getParcelBuildingState(p.px, p.pz);
         const card = document.createElement('div');
         card.className = 'pb-parcel-card';
-        const outpostCostText = this.economy.formatCost(OUTPOST_HUB_DEF.cost);
-        const canAffordOutpost = this.economy.canAffordCost(OUTPOST_HUB_DEF.cost).ok;
+        const outpostSpec = st.outpostCostSpec || {
+          cost: OUTPOST_HUB_DEF.cost,
+          order: 1,
+          goldMult: 1,
+          matMult: 1,
+        };
+        const outpostCostText = this.economy.formatCost(outpostSpec.cost);
+        const canAffordOutpost = this.economy.canAffordCost(outpostSpec.cost).ok;
+        const outpostEscTag =
+          outpostSpec.order >= 2 ? ` <span class="decor-effect-pill">×${outpostSpec.goldMult.toFixed(2)}</span>` : '';
         const staffName = st.outpost?.staffMiyoId ? `미요 ${st.outpost.staffMiyoId}` : '미배치';
         const outpostRowHtml = p.isHub
           ? `<div class="pb-row pb-hub-note"><span>중앙 본 거점</span><span class="done-badge">본 거점</span></div>`
           : st.outpost
             ? `<div class="pb-row pb-done"><span>${getIconSvg('outpost_hub')} <strong>개척 지부</strong> · 직원: ${staffName}</span><span class="done-badge">완공 ✓</span></div>`
-            : `<div class="pb-row"><span>${getIconSvg('outpost_hub')} <strong>개척 지부</strong> <span class="sr-sub">(${outpostCostText})</span></span><button class="accent-btn compact-btn" data-build-outpost="${p.px},${p.pz}" type="button" ${canAffordOutpost ? '' : 'title="재료 부족"'}>건설</button></div>`;
+            : `<div class="pb-row"><span>${getIconSvg('outpost_hub')} <strong>${outpostSpec.order}호 개척 지부</strong>${outpostEscTag} <span class="sr-sub">(${outpostCostText})</span></span><button class="accent-btn compact-btn" data-build-outpost="${p.px},${p.pz}" type="button" ${canAffordOutpost ? '' : 'title="재료 부족"'}>${outpostSpec.order}호 건설</button></div>`;
         const bRowsHtml = PARCEL_BUILDINGS.map((bDef) => {
           const built = st.buildings?.includes(bDef.id);
-          const cText = this.economy.formatCost(bDef.cost);
-          const canAff = this.economy.canAffordCost(bDef.cost).ok;
+          const bSpec = st.buildingCostSpecs?.[bDef.id] || {
+            cost: bDef.cost,
+            order: 1,
+            goldMult: 1,
+            matMult: 1,
+          };
+          const cText = this.economy.formatCost(bSpec.cost);
+          const canAff = this.economy.canAffordCost(bSpec.cost).ok;
+          const escTag =
+            bSpec.order >= 2 ? ` <span class="decor-effect-pill">×${bSpec.goldMult.toFixed(2)}</span>` : '';
           return built
             ? `<div class="pb-row pb-done"><span>${getIconSvg(bDef.id)} <strong>${bDef.short}</strong> <span class="decor-effect-pill">${bDef.effectTag}</span></span><span class="done-badge">완공 ✓</span></div>`
-            : `<div class="pb-row"><span>${getIconSvg(bDef.id)} <strong>${bDef.short}</strong> <span class="decor-effect-pill">${bDef.effectTag}</span> <span class="sr-sub">(${cText})</span></span><button class="secondary-btn compact-btn" data-build-kind="${bDef.id}" data-build-parcel="${p.px},${p.pz}" type="button" ${canAff ? '' : 'title="재료 부족"'}>건설</button></div>`;
+            : `<div class="pb-row"><span>${getIconSvg(bDef.id)} <strong>${bSpec.order}번째 ${bDef.short}</strong>${escTag} <span class="decor-effect-pill">${bDef.effectTag}</span> <span class="sr-sub">(${cText})</span></span><button class="secondary-btn compact-btn" data-build-kind="${bDef.id}" data-build-parcel="${p.px},${p.pz}" type="button" ${canAff ? '' : 'title="재료 부족"'}>건설</button></div>`;
         }).join('');
         card.innerHTML = `
           <div class="pb-card-head">
@@ -715,18 +731,25 @@ export class NpcShopModal {
     manageSec.appendChild(manageList);
     this.contentEl.appendChild(manageSec);
 
-    // 3. Adjacent Purchasable Parcels with Biome Bonus Display
+    // 3. Adjacent Purchasable Parcels with Biome Bonus & Owned-Count Escalation Display
+    const escMult = this.parcelSystem.getParcelEscalationMultiplier
+      ? this.parcelSystem.getParcelEscalationMultiplier(ownedCount)
+      : 1;
+    const escLabel = `영토 ${ownedCount}/25 체증 적용${ownedCount > 1 ? ` (×${escMult.toFixed(2)})` : ''}`;
     const headSec = document.createElement('div');
     headSec.className = 'shop-section';
     headSec.innerHTML = `
-      <div class="shop-sec-title">인접 영토 구획 소유권 (보유 ${ownedCount} / 25 구획 · 각 200×200u)</div>
+      <div class="shop-sec-title miyo-sec-head">
+        <span>인접 영토 구획 소유권 (보유 ${ownedCount} / 25 구획 · 각 200×200u)</span>
+        <span class="miyo-anchor-note" title="보유 구획 수에 따라 14%/구획씩 소유권 가격이 체증됩니다.">${escLabel}</span>
+      </div>
     `;
     const list = document.createElement('div');
     list.className = 'shop-list';
 
     for (const p of adjacent.slice(0, 6)) {
       const finalPrice = this.economy.getParcelDiscountedPrice
-        ? this.economy.getParcelDiscountedPrice(p.price)
+        ? this.economy.getParcelDiscountedPrice(p.price, this.economy.currentDay, 1)
         : p.price;
       const discTag = finalPrice < p.price ? ' <span class="disc-tag">-20% 박람회</span>' : '';
       const row = document.createElement('div');
@@ -739,7 +762,7 @@ export class NpcShopModal {
             <div class="sr-sub">${p.biome} · ${p.bonusDesc}</div>
           </div>
         </div>
-        <button class="accent-btn compact-btn" type="button">해금 (${finalPrice}G)</button>
+        <button class="accent-btn compact-btn" type="button" title="${escLabel}">해금 (${finalPrice}G)</button>
       `;
       row.querySelector('button').addEventListener('click', () => {
         if (this.economy.gold < finalPrice) {
@@ -955,8 +978,15 @@ export class NpcShopModal {
             `<option value="${op.px},${op.pz}" ${hs.mode === 'staff' && hs.assignedParcel === op.key ? 'selected' : ''}>${op.name}${op.staffMiyoId ? ` (현: 미요 ${op.staffMiyoId})` : ''}</option>`
         )
         .join('');
+      const primaryFollowWarn =
+        hs.id === 'A' && (hs.mode === 'assist' || hs.mode === 'stroll')
+          ? `<div class="miyo-staff-warn" style="color:#ffd27a;font-size:11px;margin-top:4px;">※ 미요 A를 지부 관리인으로 배치하면 동행 보조에서 해제됩니다.</div>`
+          : '';
       staffRow.innerHTML = `
-        <span>개척 지부 관리인 배치 (4탭 통합 상점 대행):</span>
+        <div>
+          <span>개척 지부 관리인 배치 (4탭 통합 상점 대행):</span>
+          ${primaryFollowWarn}
+        </div>
         <div class="miyo-assign-controls">
           <select class="miyo-parcel-select" id="miyo-staff-select">${opOpts}</select>
           <button class="accent-btn compact-btn" id="btn-miyo-assign-staff" type="button">지부 배치</button>
@@ -974,23 +1004,28 @@ export class NpcShopModal {
     }
     this.contentEl.appendChild(modeSec);
 
-    // 3. 3-Tier Helper Level Upgrades (per Miyo)
+    // 3. 3-Tier Helper Level Upgrades (per Miyo; A keeps base price, B~Z escalate +30% per clone index)
+    const cloneIdx = getMiyoCloneIndex(hs.id);
+    const cloneNote = cloneIdx > 0 ? ` · 복제체 체증 +${cloneIdx * 30}%` : '';
     const upSec = document.createElement('div');
     upSec.className = 'shop-section';
-    upSec.innerHTML = `<div class="shop-sec-title">${hs.name || '미요'} 레벨 업그레이드 (현재 Lv.${hs.level} / 3)</div>`;
+    upSec.innerHTML = `<div class="shop-sec-title">${hs.name || '미요'} 레벨 업그레이드 (현재 Lv.${hs.level} / 3${cloneNote})</div>`;
     const upList = document.createElement('div');
     upList.className = 'shop-list';
 
     for (const u of MIYO_UPGRADES) {
       const unlocked = hs.level >= u.level;
       const isNext = hs.level + 1 === u.level;
+      const upCost = getMiyoUpgradeCost(hs.id, u.level);
+      const cloneTag =
+        cloneIdx > 0 && u.level > 1 ? ` <span class="decor-effect-pill">복제체 +${cloneIdx * 30}%</span>` : '';
       const row = document.createElement('div');
       row.className = `shop-row ${unlocked ? 'featured-row decor-owned-row' : isNext ? '' : 'locked-row'}`;
       row.innerHTML = `
         <div class="sr-info">
           <span class="sr-icon">${getIconSvg(u.level === 3 ? 'pickaxe' : u.level === 2 ? 'wheat_seed' : 'wheat')}</span>
           <div>
-            <div class="sr-name">${u.name} <span class="decor-effect-pill">보조 ${u.assistRadius}u / 전담 ${u.zoneRadius}u</span></div>
+            <div class="sr-name">${u.name} <span class="decor-effect-pill">보조 ${u.assistRadius}u / 전담 ${u.zoneRadius}u</span>${cloneTag}</div>
             <div class="sr-sub">${u.perk}</div>
           </div>
         </div>
@@ -998,7 +1033,7 @@ export class NpcShopModal {
           unlocked
             ? `<span class="done-badge">해금 ✓</span>`
             : isNext
-              ? `<button class="accent-btn compact-btn" type="button" data-upgrade-lv="${u.level}">강화 (${u.cost.toLocaleString()}G)</button>`
+              ? `<button class="accent-btn compact-btn" type="button" data-upgrade-lv="${u.level}">강화 (${upCost.toLocaleString()}G)</button>`
               : `<span class="lock-tag">Lv.${u.level - 1} 필요</span>`
         }
       `;

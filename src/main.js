@@ -454,11 +454,18 @@ class TownLifeApp {
       },
       getParcelBuildingState: (px, pz) => {
         const slot = this.parcelBuildings.getTotalSlotCount(px, pz);
+        const outpostCostSpec = this.parcelBuildings.getOutpostCost();
+        const buildingCostSpecs = {};
+        for (const bDef of PARCEL_BUILDINGS) {
+          buildingCostSpecs[bDef.id] = this.parcelBuildings.getParcelBuildingCost(bDef.id);
+        }
         return {
           outpost: this.parcelBuildings.getOutpost(px, pz),
           buildings: this.parcelBuildings.getParcelBuildings(px, pz),
           slotUsed: slot.used,
           slotMax: slot.maxSlots,
+          outpostCostSpec,
+          buildingCostSpecs,
         };
       },
       onBuildOutpost: (px, pz, parcel) => {
@@ -635,7 +642,8 @@ class TownLifeApp {
       this.collision,
       {
         onOpenChange: () => this._syncModalState(),
-        getParcelPrice: (basePrice) => this.economy.getParcelDiscountedPrice(basePrice),
+        getParcelPrice: (basePrice, ownedCount = this.parcelSystem.getOwnedCount()) =>
+          this.economy.getParcelDiscountedPrice(basePrice, this.economy.currentDay, ownedCount),
         getParcelBuildings: (px, pz) => this.parcelBuildings?.getParcelBuildings?.(px, pz) || [],
         onToggleParcelClear: (px, pz, cleared, parcel) => {
           this._applyParcelClearToggle(px, pz, cleared, parcel);
@@ -659,7 +667,13 @@ class TownLifeApp {
           this._persistState();
         },
         onUnlockParcel: (parcel) => {
-          const finalPrice = this.economy.getParcelDiscountedPrice(parcel.price);
+          const basePrice = parcel.basePrice ?? parcel.price;
+          const ownedBefore = this.parcelSystem.getOwnedCount();
+          const finalPrice = this.economy.getParcelDiscountedPrice(
+            basePrice,
+            this.economy.currentDay,
+            ownedBefore
+          );
           if (this.economy.gold < finalPrice) {
             this.audio.playError();
             this.hud.showToast(`골드가 부족합니다 (필요: ${finalPrice} G)`, 'warn');
@@ -1813,10 +1827,14 @@ class TownLifeApp {
 
     const bin = this.tileGrid.findNearestShippingBin(pos, 3.3);
     if (bin) {
+      const barnBonus =
+        this.parcelBuildings?.getParcelBonusesAtWorld?.(bin.x, bin.z)?.shippingBonus || 0;
+      const barnTag = barnBonus > 0 ? ` (창고 +${Math.round(barnBonus * 100)}%)` : '';
       return {
         kind: 'shipping_bin',
         target: bin,
-        prompt: '현장 출하함 — 수확물·광물 일괄 투입 (아침 자동 정산)',
+        barnBonus,
+        prompt: `현장 출하함${barnTag} — 수확물·광물 일괄 투입 (아침 자동 정산)`,
       };
     }
 
@@ -1894,7 +1912,7 @@ class TownLifeApp {
           `출하 투입 +${res.estGold}G 예정`,
           'gold'
         );
-        const barnNote = res.hasBarnBonus ? ' (구획 창고 +10% 적용!)' : '';
+        const barnNote = res.hasBarnBonus ? ` (구획 창고 +${Math.round(barnBonus * 100)}% 적용!)` : '';
         this.hud.showToast(`출하함에 ${res.count}개 투입! 침대에서 자면 ${res.estGold} G 정산됩니다.${barnNote}`, 'gold');
         this._recordTutorialFlag('soldOrShipped');
         this._persistState();
@@ -2156,13 +2174,14 @@ class TownLifeApp {
       this.hud.showToast('이미 개척 지부가 완공되어 있습니다.', 'warn');
       return { ok: false, reason: '이미 완공' };
     }
-    const costCheck = this.economy.canAffordCost(OUTPOST_HUB_DEF.cost);
+    const costSpec = this.parcelBuildings.getOutpostCost();
+    const costCheck = this.economy.canAffordCost(costSpec.cost);
     if (!costCheck.ok) {
       this.audio.playError();
       this.hud.showToast(`재료 부족 (${costCheck.missing.join(', ')})`, 'warn');
-      return { ok: false, reason: '재료 부족' };
+      return { ok: false, reason: '재료 부족', costSpec };
     }
-    this.economy.payCost(OUTPOST_HUB_DEF.cost);
+    this.economy.payCost(costSpec.cost);
     const res = this.parcelBuildings.buildOutpost(px, pz);
     if (!res.ok) {
       this.audio.playError();
@@ -2172,11 +2191,11 @@ class TownLifeApp {
     this._syncDynamicColliders();
     this.audio.playPerfectCatch();
     this.hud.showToast(
-      `[${parcelMeta?.name || `구획 (${px},${pz})`}] 개척 지부 완공! 지도 워프·침대 수면·직원 미요 배치 가능`,
+      `[${parcelMeta?.name || `구획 (${px},${pz})`}] ${costSpec.order}호 개척 지부 완공! 지도 워프·침대 수면·직원 미요 배치 가능`,
       'gold'
     );
     this._persistState();
-    return res;
+    return { ...res, costSpec };
   }
 
   _buildParcelBuildingAtParcel(px, pz, buildingId, parcelMeta = null) {
@@ -2192,13 +2211,14 @@ class TownLifeApp {
       this.hud.showToast(`이미 [${def.name}]이(가) 완공되어 있습니다.`, 'warn');
       return { ok: false, reason: '이미 완공' };
     }
-    const costCheck = this.economy.canAffordCost(def.cost);
+    const costSpec = this.parcelBuildings.getParcelBuildingCost(buildingId);
+    const costCheck = this.economy.canAffordCost(costSpec.cost);
     if (!costCheck.ok) {
       this.audio.playError();
       this.hud.showToast(`재료 부족 (${costCheck.missing.join(', ')})`, 'warn');
-      return { ok: false, reason: '재료 부족' };
+      return { ok: false, reason: '재료 부족', costSpec };
     }
-    this.economy.payCost(def.cost);
+    this.economy.payCost(costSpec.cost);
     const res = this.parcelBuildings.buildParcelBuilding(px, pz, buildingId);
     if (!res.ok) {
       this.audio.playError();
@@ -2212,11 +2232,11 @@ class TownLifeApp {
         ? ` (전역 출하 +${Math.round(this.parcelBuildings.getGlobalMonumentBonus().pct * 100)}%)`
         : '';
     this.hud.showToast(
-      `[${parcelMeta?.name || `구획 (${px},${pz})`}] ${def.name} 완공! · ${def.effectTag}${monSuffix}`,
+      `[${parcelMeta?.name || `구획 (${px},${pz})`}] ${costSpec.order}번째 ${def.name} 완공! · ${def.effectTag}${monSuffix}`,
       'gold'
     );
     this._persistState();
-    return res;
+    return { ...res, costSpec };
   }
 
   _assignMiyoAsOutpostStaff(miyoId, px, pz) {
@@ -2228,6 +2248,7 @@ class TownLifeApp {
       this.hud.showToast('먼저 해당 구획에 개척 지부를 건설하세요.', 'warn');
       return { ok: false, reason: '지부 없음' };
     }
+    const wasFollowing = target.id === 'A' && (target.mode === 'assist' || target.mode === 'stroll');
     const assignRes = this.parcelBuildings.assignStaffMiyo(px, pz, target.id);
     if (!assignRes.ok) {
       this.audio.playError();
@@ -2249,12 +2270,13 @@ class TownLifeApp {
     target.teleportTo(outpost.staffX, outpost.staffZ);
     target._refreshNameplate();
     this.audio.playBuild();
+    const followReleaseNote = wasFollowing ? ' · 동행 보조에서 해제됨' : '';
     this.hud.showToast(
-      `${target.displayName} → [${outpost.name}] 관리인 배치 완료! (대화 시 4탭 통합 상점)`,
+      `${target.displayName} → [${outpost.name}] 관리인 배치 완료! (대화 시 4탭 통합 상점${followReleaseNote})`,
       'gold'
     );
     this._persistState();
-    return { ok: true, outpost: assignRes.outpost, clone: target };
+    return { ok: true, outpost: assignRes.outpost, clone: target, releasedFollow: wasFollowing };
   }
 
   _regenerateWithNewSeed() {

@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import {
   OUTPOST_HUB_DEF,
+  OUTPOST_HUB_ESCALATION,
   PARCEL_BUILDINGS,
+  PARCEL_BUILDING_ESCALATION,
   PARCEL_MONUMENT_GLOBAL_BONUS,
   PARCEL_MONUMENT_GLOBAL_CAP,
+  calcEscalatedBuildCost,
 } from '../config/constants.js';
 import { getParcelBounds, getParcelMeta, parcelKey, worldToParcel } from './parcelSystem.js';
 
@@ -305,18 +308,60 @@ export class ParcelBuildingManager {
     return { ok: true, def, spot };
   }
 
+  getOutpostCount() {
+    let count = 0;
+    for (const e of this.entries.values()) {
+      if (e?.outpost) count++;
+    }
+    return count;
+  }
+
+  getBuildingCount(buildingId) {
+    let count = 0;
+    for (const e of this.entries.values()) {
+      if (e?.buildings?.includes(buildingId)) count++;
+    }
+    return count;
+  }
+
+  getOutpostCost(existingCount = this.getOutpostCount()) {
+    return calcEscalatedBuildCost(
+      OUTPOST_HUB_DEF.cost,
+      existingCount,
+      OUTPOST_HUB_ESCALATION.goldRate,
+      OUTPOST_HUB_ESCALATION.matRate
+    );
+  }
+
+  getParcelBuildingCost(buildingId, existingCount = this.getBuildingCount(buildingId)) {
+    const def = PARCEL_BUILDINGS.find((b) => b.id === buildingId);
+    if (!def) return null;
+    return {
+      ...calcEscalatedBuildCost(
+        def.cost,
+        existingCount,
+        PARCEL_BUILDING_ESCALATION.goldRate,
+        PARCEL_BUILDING_ESCALATION.matRate
+      ),
+      def,
+    };
+  }
+
   getParcelBonuses(px, pz) {
     const entry = this.entries.get(parcelKey(px, pz));
     const list = entry?.buildings || [];
     const hasBarn = list.includes('parcel_barn');
     const hasMill = list.includes('parcel_mill');
     const hasMonument = list.includes('parcel_monument');
+    const barnDef = PARCEL_BUILDINGS.find((b) => b.id === 'parcel_barn');
+    const millDef = PARCEL_BUILDINGS.find((b) => b.id === 'parcel_mill');
+    const monumentDef = PARCEL_BUILDINGS.find((b) => b.id === 'parcel_monument');
     return {
-      cropYieldBonus: hasBarn ? 0.25 : 0,
-      shippingBonus: hasBarn ? 0.1 : 0,
-      woodBonus: hasMill ? 1 : 0,
-      mineBonusChance: hasMill ? 0.25 : 0,
-      miyoSpeedMult: hasMonument ? 1.3 : 1.0,
+      cropYieldBonus: hasBarn ? (barnDef?.cropYieldBonus ?? 0.25) : 0,
+      shippingBonus: hasBarn ? (barnDef?.shippingBonus ?? 0.1) : 0,
+      woodBonus: hasMill ? (millDef?.woodBonus ?? 1) : 0,
+      mineBonusChance: hasMill ? (millDef?.mineBonusChance ?? 0.25) : 0,
+      miyoSpeedMult: hasMonument ? (monumentDef?.miyoSpeedMult ?? 1.3) : 1.0,
       hasOutpost: Boolean(entry?.outpost),
       hasBarn,
       hasMill,
