@@ -1,28 +1,26 @@
-# TownLife Reviewer Feedback (after v0.14_d1_tool_safety_barehand_pc_cam_miyo_)
+# TownLife Reviewer Feedback (after v0.15_d2_economy_vip_rebalance_and_miyo_tu)
 
 ### 1. 판정: **PASS**
 
-- **핵심 검증**: 문법 검사(40개 파일) 및 `verify_game.py` D1 엣지 테스트(`binPlacedNoStonePath`, `binRemovedClean`, `hoeOnPathBlocked`, `scytheCollapsesTo1x1`, `barehandOk`, `pointerBannerHidden`, `miyoBangsClear`, `bedBeatsMiyo` 등) 전부 통과.
-- **시각·UI 검수**: [cycle_1_desktop.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_1_desktop.png), [cycle_1_mobile.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_1_mobile.png), [cycle_1_map_modal.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_1_map_modal.png) 모두 레이아웃 깨짐·겹침·오버플로우 없음. 미요 앞머리 z-fighting 해소, 출하함 하단 돌길 미생성, PC 포인터락 배너 비노출 확인.
-- **규칙 준수**: `AGENTS.md` 금지 규칙 및 §8(`v0.14+`) 도구 안전성·맨손 모드 규약 위반 없음.
+- **치명적 버그 / 렌더링 / 세이브**: `verify_game.py` 문법(40/40)·브라우저 통합 검증 및 `d2Economy` 11개 지표 전 항목 통과(`ok: true`). 데스크톱(`1280×720`)·모바일 가로·지도 모달 모두 레이아웃 깨짐이나 HUD 겹침 없음.
+- **`AGENTS.md` 준수**: 금지 규칙 위반 없음. §8 2차 확장 규약의 화폐 경제·4단계 VIP(`2,800 / 9,000 / 24,000`)·장기 골드 싱크·미요 밸런스(`0.5×` 점수 가중치·혹한기 재파종 차단) 요구사항을 정확히 충족함.
 
 ---
 
-### 2. 타이쿤 재미 · 밸런스 · UX 피드백
+### 2. 타이쿤 재미·밸런스·UX 피드백
 
-- **장인 도구 스트레스 해소**: `1×3`/`3×3` 광역 도구가 비수확 타일에서 1×1로 축소되고 돌길·잔교 위 괭이 파괴가 차단되면서, 중반 업그레이드 이후 인프라가 통째로 날아가는 치명적 손실 공포가 사라졌습니다. 맨손 모드(`0`/`` ` ``/전용 버튼/재클릭)도 풍경 감상과 상호작용 분리에 적합합니다.
-- **PC 조작감 개선**: 기본 시점을 `우클릭 드래그 회전 + 좌클릭 직접 사용`으로 전환하고 포인터락을 선택 기능(중클릭/시점 설정)으로 내린 판단이 매우 좋습니다. 모달 개폐가 잦은 개척 타이쿤 특성에 잘 맞습니다.
-- **상호작용 우선순위 정리**: 거점 NPC > 침대 > 출하함 > 통발 > 미요 순으로 정리되어 미요가 곁에 붙어 있어도 수면이나 상점 대화를 가로채지 않습니다.
-- **모바일 가로 핫바 여유 공간 주의**: [cycle_1_mobile.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_1_mobile.png)에서 10버튼(`농사 ⇄` + `맨손` + `1~8`)이 조이스틱·액션 버튼과 겹치지 않고 깔끔하지만 좌우 여백이 타이트합니다. D3에서 `도끼`를 추가할 때는 총 버튼 수가 11개로 늘어나지 않도록 탭 슬롯 재배치나 버튼 폭 보정이 필요합니다.
-- **경제 템포 조정 시급**: [cycle_1_map_modal.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_1_map_modal.png)의 인접 구획이 여전히 `380G` 균일가이고 시작 자금 `180G` 기준 과속 인플레가 남아 있습니다. 조작 안정화가 끝난 지금 D2에서 중·장기 경제 곡선을 바로 잡는 것이 다음 우선순위입니다.
+- **초반~중반 경제 곡선 안착**: 시작 자금 `150G`, Y1 봄 4주 누적 수입 `1,496G`(신입 Lv.1 유지), 1링 인접 구획 `550~750G`·도구 `1×3(650G)` / `3×3(2,800G)` 구조로 4수면 VIP 과속 인플레가 해소되었고, 봄 말~여름에 첫 영토 확장 vs 강화 도구 선택의 재미가 살아남.
+- **거점 꾸미기 & 출하함 역할 명확화**: `시장 천막`·`개척 기념비`에 "출하함 한정" 보너스(`총 +20%`)를 명시해 현장 출하함 배치 가치를 높였으며, `750G~3,200G` 구간이 중반 골드 싱크로 적절히 기능함.
+- **지도 모달에서 확인된 다음 과제(`송어+` 수면 불일치)**: [cycle_2_map_modal.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_2_map_modal.png)를 보면 좌측 `송어+` 구획들에 실제 강/연못 수면이 없어 바이옴 배지와 지형이 어긋나 있음 → 다음 사이클(D3) 리워크의 필요성이 시각적으로 명확히 확인됨.
+- **모바일 가로 핫바 여유 공간 주의**: [cycle_2_mobile.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_2_mobile.png)에서 현재 10개 버튼(`농사 ⇄` + `0 맨손` + `1~8`)이 좌측 조이스틱과 우측 `사용·배치` 버튼 사이에 딱 맞게 배치되어 있음. 다음 사이클에서 `도끼`를 추가할 때 총 슬롯 수가 늘어나면 모바일 겹침 위험이 있으므로, **`1~4` 고정 도구 + `5~8` 탭 슬롯(총 10버튼 유지)**으로 재배치해야 함.
 
 ---
 
-### 3. 다음 사이클(2/5) 지시사항
+### 3. 다음 사이클(3/5) 지시사항
 
-**목표**: [LOOP_STATE.md](file:///home/monika/AGENT/townlife/LOOP_STATE.md)의 **D2 (`v0.15`) — 화폐 경제 스케일 & VIP 진행 곡선 전면 재설계 + 미요 밸런스 보정** 완결
+**목표**: [LOOP_STATE.md](file:///home/monika/AGENT/townlife/LOOP_STATE.md)의 **D3 (`v0.16`) — 바이옴-지형 일치(`송어+` 수면 보장 · `목재+` 숲 구역) + `도끼` 벌목 · `목재(wood)` 자원 · `숲 재건 프로젝트`** 구현
 
-- **완료 기준**:
-  1. 시작 자금 `150G`, 작물·어획물·광물 매입가 및 의뢰(`1.30×`)/행사(`1.65×`) 배수·튜토리얼 보상을 재조정해 Y1 봄 4주 누적 수입이 과속 폭주하지 않고 `900~1,600G` 구간에 안착할 것.
-  2. 거래 등급을 4단계(`신입 Lv.1` → `단골 Lv.2 2,800점` → `숙련 Lv.3 9,000점` → `VIP Lv.4 24,000점`, 미요 대행 행동 `0.5×`)로 상향하고, 도구 업그레이드(`650G`/`2,800G`)·영토 구획(링/바이옴 체증 `550G~4,200G`)·거점 꾸미기(`750G~3,200G`, 출하함 한정 등 효과 명시) 가격 곡선을 정비할 것.
-  3. 겨울 혹한기(`freezeCropsPaused`) 미요 Lv.2 자동 재파종 차단 및 초기 합류/쿨다운 밸런스를 보정하고, `verify_game.py`에 4수면 경제 상한 및 VIP 점수 계산 단위 검증을 추가해 통과시킬 것.
+**완료 기준 (3줄)**:
+1. 모든 `pond_forest`(`송어+`) 구획에 낚시·잔교 설치 가능한 연못/지류 수면을 보장하고, 신규 `forest_reserve`(`목재+`) 구획을 추가해 실제 지형과 지도 모달(`[M]`) 배지·수면 렌더링이 100% 일치할 것.
+2. 핫바 총 버튼 수(10개, 모바일 가로 비겹침)를 유지한 채 `도끼` 도구를 추가하고, 소유 구획 자연 나무 벌목 → 3D 목재 흡입·`wood` 획득·`choppedTrees` 델타 세이브 마스킹 및 목재 기반 제작/할인을 연동할 것.
+3. 소유 구획에 투자해 1~2주(수면) 내 숲을 재생하는 `숲 재건 프로젝트`(`forestProjects` 세이브 연동, `목재+` 구역 보너스)를 구현하고, `verify_game.py`에 `송어+` 수면·도끼 벌목/세이브·숲 재건 검증 및 모바일 핫바 비겹침 체크를 통과시킬 것.
