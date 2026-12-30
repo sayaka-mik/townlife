@@ -1,4 +1,5 @@
 import {
+  INTERIOR_RECIPES,
   ITEM_UNLOCK_RANKS,
   ITEM_WOOD_RECIPES,
   ITEMS,
@@ -51,6 +52,11 @@ export class EconomySystem {
       fence: 20,
       street_lamp: 2,
       warp_obelisk: 0,
+      wood_bench: 0,
+      flower_planter: 0,
+      stone_well: 0,
+      wooden_arch: 0,
+      scarecrow: 0,
     };
     this.shippingQueue = {}; // itemId -> count waiting for morning settlement
     this.shippingBarnBonusByItem = {}; // itemId -> qty deposited at a bin with parcel_barn (+10%)
@@ -554,6 +560,20 @@ export class EconomySystem {
 
   getWoodRecipe(itemId) {
     return ITEM_WOOD_RECIPES[itemId] || null;
+  }
+
+  getInteriorRecipe(itemId) {
+    return INTERIOR_RECIPES[itemId] || null;
+  }
+
+  craftInteriorItem(itemId) {
+    const def = ITEMS[itemId];
+    const recipe = this.getInteriorRecipe(itemId);
+    if (!def || !recipe) return { ok: false, reason: '제작 레시피가 없는 조경 품목입니다.' };
+    const paid = this.payCost(recipe.cost);
+    if (!paid.ok) return paid;
+    this.addItem(itemId, recipe.batch || 1);
+    return { ok: true, item: def, recipe, batch: recipe.batch || 1 };
   }
 
   craftItemWithWood(itemId) {

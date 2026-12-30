@@ -26,6 +26,7 @@ import { MiyoManager } from './gameplay/miyoManager.js';
 import { EconomySystem } from './gameplay/economy.js';
 import { FishingSystem, MAX_DAILY_CATCHES_PER_PIER } from './gameplay/fishingSystem.js';
 import { TutorialSystem } from './gameplay/tutorialSystem.js';
+import { WildlifeManager } from './gameplay/wildlifeManager.js';
 import { SEASONS, SEASON_EVENT_LIST, getCalendarInfo } from './gameplay/calendar.js';
 import { HUD } from './ui/hud.js';
 import { FloatingTextManager } from './ui/floatingNumbers.js';
@@ -356,6 +357,31 @@ class TownLifeApp {
     );
     this.miyoManager.loadState(saved?.miyos, saved?.miyo, { x: startPos.x + 2.2, z: startPos.z - 1.6 });
     this.miyo = this.miyoManager.getPrimary();
+
+    // Non-combat dusk/night wildlife critters (rabbit, raccoon, fox) blocked by fence/scarecrow
+    this.wildlifeManager = new WildlifeManager(
+      this.worldRoot,
+      this.terrain,
+      this.tileGrid,
+      this.parcelSystem,
+      {
+        onBlocked: (critter, label, wy) => {
+          this.floatingText?.spawn(critter.x, wy + 1.25, critter.z, `${label} 방어!`, 'gain');
+          this.hud?.showToast?.(`${label}가 들짐승(${critter.name})을 막아냈습니다!`, 'gain');
+        },
+        onPlayerScare: (critter, wy) => {
+          this.floatingText?.spawn(critter.x, wy + 1.2, critter.z, '앗! 도망!', 'gain');
+        },
+        onRaid: (critter, raid, wy) => {
+          this.floatingText?.spawn(critter.x, wy + 1.35, critter.z, `${critter.name} 서리...`, 'warn');
+          this.hud?.showToast?.(
+            `밤사이 들짐승(${critter.name})이 미보호 ${raid.label}을(를) 살짝 건드렸습니다 (울타리/허수아비로 방어)`,
+            'warn'
+          );
+          this._persistState();
+        },
+      }
+    );
 
     // 4. Day/Night Cycle + Village Night PointLight
     this.townPointLight = new THREE.PointLight(0xffc26e, 0, 68, 1.35);
@@ -1789,6 +1815,11 @@ class TownLifeApp {
       slot.id === 'fence' ||
       slot.id === 'street_lamp' ||
       slot.id === 'warp_obelisk' ||
+      slot.id === 'stone_well' ||
+      slot.id === 'scarecrow' ||
+      slot.id === 'wooden_arch' ||
+      slot.id === 'wood_bench' ||
+      slot.id === 'flower_planter' ||
       slot.id === 'scythe'
     ) {
       this._syncDynamicColliders();
@@ -2001,6 +2032,9 @@ class TownLifeApp {
     const prevDay = Math.max(1, day - 1);
     const newCal = getCalendarInfo(day);
     const cropGrowth = this.tileGrid.advanceDay(day);
+    const wildlifeReport = this.wildlifeManager
+      ? this.wildlifeManager.resolveOvernightRaid(day)
+      : null;
     const forestProgress = this.parcelSystem.advanceForestProjects();
     if (forestProgress.anyChanged) {
       this.regionManager.reloadAllAround(this.player.position.x, this.player.position.z);
@@ -2039,6 +2073,7 @@ class TownLifeApp {
         cropGrowth,
         forestProgress,
         miyoReports,
+        wildlifeReport,
         regenOres,
         recoveredFishingSpots,
         questRefreshed: refreshedQuests.length,
@@ -2052,6 +2087,7 @@ class TownLifeApp {
       if ((cropGrowth?.spawnedPumpkins || 0) > 0) parts.push(`호박 열매 ${cropGrowth.spawnedPumpkins}개 결실`);
       if ((cropGrowth?.fruitingApples || 0) > 0) parts.push(`사과나무 ${cropGrowth.fruitingApples}그루 열매`);
       if ((cropGrowth?.filledTraps || 0) > 0) parts.push(`통발 ${cropGrowth.filledTraps}개 어획 완료`);
+      if (wildlifeReport?.summaryText) parts.push(wildlifeReport.summaryText);
       if (settled.totalGold > 0) parts.push(`출하 정산 +${settled.totalGold} G`);
       if (regenOres > 0) parts.push(`광맥 ${regenOres}곳 재생성`);
       if (recoveredFishingSpots > 0) parts.push(`어장 ${recoveredFishingSpots}곳 회복`);
@@ -2441,6 +2477,13 @@ class TownLifeApp {
       this.elapsedTime,
       this.player.position,
       this.player.yaw,
+      this._isAnyModalOpen() || this.isSleeping
+    );
+    this.wildlifeManager?.update(
+      dt,
+      this.elapsedTime,
+      this.dayNight.getPhaseInfo(),
+      this.player.position,
       this._isAnyModalOpen() || this.isSleeping
     );
     this.vfx.update(dt);

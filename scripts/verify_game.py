@@ -365,22 +365,55 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                 except Exception:
                     calendar_modal_opened = False
 
-                # Check hotbar tab toggle & capture infra tab screenshot on BOTH desktop and mobile
+                # Check hotbar tab toggle (all 4 tabs, 10 buttons, non-overlap) & capture screenshots
                 hotbar_tab_switched = None
                 hotbar_infra_screenshot = None
+                hotbar_all_tabs_ok = None
                 try:
                     tab_btn = page.locator("#hotbar-tab-btn")
                     if tab_btn.count() > 0:
                         before_lbl = tab_btn.inner_text()
-                        tab_btn.click(timeout=1500)
+                        tab_btn.click(timeout=3000)
                         page.wait_for_timeout(180)
                         after_lbl = tab_btn.inner_text()
                         hotbar_tab_switched = before_lbl != after_lbl
                         tab_shot = SCREENSHOT_DIR / f"{label}_{mode_name}_hotbar_infra.png"
                         page.screenshot(path=str(tab_shot))
                         hotbar_infra_screenshot = str(tab_shot.relative_to(PROJECT_ROOT))
+                        # Cycle through water (2) and decor (3) and verify 10 buttons + non-overlap on every tab
+                        checks_ok = True
+                        for step_tab in [2, 3]:
+                            page.locator("#hotbar-tab-btn").click(timeout=3000)
+                            page.wait_for_timeout(140)
+                            chk = page.evaluate(
+                                """() => {
+                                    const hb = document.getElementById('hotbar');
+                                    const joy = document.getElementById('mobile-joystick-zone');
+                                    const useBtn = document.getElementById('btn-mobile-use');
+                                    const r = (el) => el ? el.getBoundingClientRect() : null;
+                                    const overlaps = (a, b) => {
+                                        if (!a || !b || a.width <= 0 || b.width <= 0) return false;
+                                        return !(a.right <= b.left + 1 || a.left >= b.right - 1 || a.bottom <= b.top + 1 || a.top >= b.bottom - 1);
+                                    };
+                                    return {
+                                        btns: document.querySelectorAll('#hotbar button').length,
+                                        ovJoy: overlaps(r(hb), r(joy)),
+                                        ovUse: overlaps(r(hb), r(useBtn)),
+                                        label: document.getElementById('hotbar-tab-btn')?.innerText || '',
+                                    };
+                                }"""
+                            )
+                            if chk["btns"] != 10 or chk["ovJoy"] or chk["ovUse"]:
+                                checks_ok = False
+                            if step_tab == 3 and mode_name == "mobile":
+                                page.screenshot(path=str(SCREENSHOT_DIR / f"{label}_mobile_hotbar_decor.png"))
+                        # Return to farm (0)
+                        page.locator("#hotbar-tab-btn").click(timeout=3000)
+                        page.wait_for_timeout(120)
+                        hotbar_all_tabs_ok = checks_ok
                 except Exception:
                     hotbar_tab_switched = False
+                    hotbar_all_tabs_ok = False
 
                 quest_info = page.evaluate(
                     """() => {
@@ -1385,6 +1418,243 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                         village_shot = SCREENSHOT_DIR / f"{label}_village_upgraded.png"
                         page.screenshot(path=str(village_shot))
 
+                        # ---- E3 (v0.21) Verification: Passable Fence/Arch, Wildlife Defense/Raid, 5 Interior Items & 4th Hotbar Tab ----
+                        e3_checks = page.evaluate(
+                            """() => {
+                                const app = window.__GAME__;
+                                if (!app) return { ok: false, reason: 'no app' };
+                                const tg = app.tileGrid;
+                                const eco = app.economy;
+                                const wl = app.wildlifeManager;
+                                const col = app.collision;
+
+                                // 1. 4th Hotbar tab [꾸미기] & 10-button cap
+                                const startTab = app.activeTabIdx;
+                                const tabIds = [];
+                                const tabBtnCounts = [];
+                                for (let i = 0; i < 4; i++) {
+                                    app._setHotbarTab(i, false);
+                                    tabIds.push(app.hud.activeTabIdx);
+                                    tabBtnCounts.push(document.querySelectorAll('#hotbar button').length);
+                                }
+                                app._setHotbarTab(3, false); // keep on decor tab briefly
+                                const decorTabLabels = [...document.querySelectorAll('#hotbar .hotbar-slot .hb-label')].map(e => e.textContent.trim());
+                                app._setHotbarTab(startTab, false);
+
+                                // 2. Craft all 5 interior items via EconomySystem (exact costs check)
+                                eco.gold = 2000;
+                                eco.inventory.wood = 40;
+                                eco.inventory.stone = 20;
+                                eco.inventory.wheat = 10;
+                                const preGold = eco.gold;
+                                const preWood = eco.inventory.wood;
+                                const preStone = eco.inventory.stone;
+                                const preWheat = eco.inventory.wheat;
+                                const ids = ['wood_bench', 'flower_planter', 'stone_well', 'wooden_arch', 'scarecrow'];
+                                const craftResults = {};
+                                for (const id of ids) {
+                                    eco.inventory[id] = 0;
+                                    craftResults[id] = eco.craftInteriorItem(id).ok;
+                                }
+                                const spentOk =
+                                    eco.gold === preGold - (45 + 35 + 140 + 110 + 80) &&
+                                    eco.inventory.wood === preWood - (4 + 3 + 6 + 8 + 5) &&
+                                    eco.inventory.stone === preStone - 8 &&
+                                    eco.inventory.wheat === preWheat - 2;
+
+                                // 3. Place all 5 interior items on clear flat owned tiles near hub farm
+                                const placeSpots = [
+                                    ['wood_bench', -8, 6],
+                                    ['flower_planter', -7, 6],
+                                    ['stone_well', -6, 6],
+                                    ['wooden_arch', -7, -2], // directly over starter stone_path!
+                                    ['scarecrow', -14, 12],
+                                ];
+                                const placedOk = {};
+                                for (const [id, tx, tz] of placeSpots) {
+                                    const r = tg.applyAction([[tx, tz]], id, eco.inventory);
+                                    placedOk[id] = r.actedCount === 1;
+                                }
+                                app._syncDynamicColliders();
+
+                                // Check InstancedMesh counts
+                                const instCounts = {
+                                    wood_bench: tg.benchInst.count,
+                                    flower_planter: tg.planterBoxInst.count,
+                                    stone_well: tg.wellStoneInst.count,
+                                    wooden_arch: tg.archWoodInst.count,
+                                    scarecrow: tg.scarecrowInst.count,
+                                };
+
+                                // 4. Passable fence & wooden_arch collider verification (stone_well stays solid)
+                                const fenceTile = [-12, 6];
+                                tg.tiles.set(`${fenceTile[0]},${fenceTile[1]}`, { floor: null, obj: 'fence', stage: 0, watered: false, meta: null });
+                                tg.rebuildVisuals();
+                                app._syncDynamicColliders();
+                                const fWx = (fenceTile[0] + 0.5) * 2.5;
+                                const fWz = (fenceTile[1] + 0.5) * 2.5;
+                                const archWx = (-7 + 0.5) * 2.5;
+                                const archWz = (-2 + 0.5) * 2.5;
+                                const wellWx = (-6 + 0.5) * 2.5;
+                                const wellWz = (6 + 0.5) * 2.5;
+                                const fenceBlocked = col.isPositionBlocked(fWx, fWz, 0.55);
+                                const archBlocked = col.isPositionBlocked(archWx, archWz, 0.55);
+                                const wellBlocked = col.isPositionBlocked(wellWx, wellWz, 0.55);
+                                const infraColliderCount = tg.getInfraColliders().length;
+
+                                // 5. Area scythe (Lv.3) MUST NOT destroy interior items!
+                                const prevToolLv = eco.toolLevel;
+                                eco.toolLevel = 3;
+                                // Put ripe wheat next to bench so area scythe runs 3x3
+                                tg.tiles.set('-8,7', { floor: 'tilled_soil', obj: 'wheat', stage: 2, watered: false, meta: null });
+                                tg.rebuildVisuals();
+                                const areaTargets = [[-9,5],[-8,5],[-7,5],[-9,6],[-8,6],[-7,6],[-9,7],[-8,7],[-7,7]];
+                                tg.applyAction(areaTargets, 'scythe', eco.inventory);
+                                const benchSurvivedAreaScythe = tg.getTile(-8, 6)?.obj === 'wood_bench';
+                                // Single 1x1 scythe MUST remove & refund wood_bench!
+                                const beforeBenchInv = eco.inventory.wood_bench || 0;
+                                const singleRem = tg.applyAction([[-8, 6]], 'scythe', eco.inventory);
+                                const benchRefunded = singleRem.actedCount === 1 && eco.inventory.wood_bench === beforeBenchInv + 1 && !tg.getTile(-8, 6);
+                                // Re-place wood_bench for persistence check
+                                tg.applyAction([[-8, 6]], 'wood_bench', eco.inventory);
+                                eco.toolLevel = prevToolLv;
+
+                                // 6. Wildlife protection & non-combat AI checks
+                                // (a) Scarecrow protects crop within radius 5 tiles
+                                tg.tiles.set('-12,12', { floor: 'tilled_soil', obj: 'wheat', stage: 2, watered: false, meta: null });
+                                const scProt = tg.isCropProtectedFromWildlife(-12, 12);
+                                // (b) Closed fence enclosure protects inner crop
+                                for (let fx = 6; fx <= 8; fx++) {
+                                    for (let fz = 6; fz <= 8; fz++) {
+                                        if (fx === 7 && fz === 7) continue;
+                                        tg.tiles.set(`${fx},${fz}`, { floor: null, obj: 'fence', stage: 0, watered: false, meta: null });
+                                    }
+                                }
+                                tg.tiles.set('7,7', { floor: 'tilled_soil', obj: 'wheat', stage: 2, watered: false, meta: null });
+                                const encProt = tg.isCropProtectedFromWildlife(7, 7);
+                                // (c) Unprotected far crop
+                                tg.tiles.set('18,18', { floor: 'tilled_soil', obj: 'wheat', stage: 2, watered: false, meta: null });
+                                const unprotCheck = tg.isCropProtectedFromWildlife(18, 18);
+                                tg.rebuildVisuals();
+
+                                // Live fence blocking test
+                                wl.clearAll();
+                                wl.resetNightCounters();
+                                const encTarget = { tx: 7, tz: 7, wx: 7.5 * 2.5, wz: 7.5 * 2.5 };
+                                const cFence = wl.spawnCritterNearTarget(encTarget, { x: 40, z: 40 }, 'rabbit', { x: 7.5 * 2.5, z: 10.5 * 2.5 });
+                                for (let i = 0; i < 40; i++) wl.update(0.05, i * 0.05, { phase: 'night' }, { x: 40, z: 40 }, false);
+                                const blockedByFenceLive = wl.nightBlockedByFence > 0 && cFence.state !== 'nibble';
+
+                                // Live scarecrow blocking test
+                                wl.clearAll();
+                                wl.resetNightCounters();
+                                const scTarget = { tx: -12, tz: 12, wx: -11.5 * 2.5, wz: 12.5 * 2.5 };
+                                const cSc = wl.spawnCritterNearTarget(scTarget, { x: 40, z: 40 }, 'raccoon', { x: -11.5 * 2.5, z: 18.0 * 2.5 });
+                                for (let i = 0; i < 40; i++) wl.update(0.05, i * 0.05, { phase: 'night' }, { x: 40, z: 40 }, false);
+                                const blockedByScarecrowLive = wl.nightBlockedByScarecrow > 0 && cSc.state !== 'nibble';
+
+                                // Player proximity scare test (< 5.5u -> immediate flee)
+                                wl.clearAll();
+                                const cScare = wl.spawnCritterNearTarget({ tx: 18, tz: 18, wx: 46.25, wz: 46.25 }, { x: 0, z: 0 }, 'fox', { x: 40, z: 40 });
+                                wl.update(0.05, 0.05, { phase: 'night' }, { x: 38, z: 40 }, false);
+                                const playerScareOk = cScare.state === 'flee';
+                                wl.clearAll();
+
+                                // Overnight raid resolution: unprotected crop loses max 1-2 tiles, protected crops stay stage 2!
+                                wl.resetNightCounters();
+                                const overnightRes = wl.resolveOvernightRaid(5, { forceChance: 1.0 });
+                                const encSurvived = tg.getTile(7, 7)?.stage === 2;
+                                const scSurvived = tg.getTile(-12, 12)?.stage === 2;
+                                const unprotRaided = overnightRes.raidedCount >= 1 && overnightRes.raidedCount <= 2;
+
+                                // Check morning report renders wildlife chip cleanly
+                                app.morningReportModal.open({
+                                    day: 5,
+                                    settled: { items: [], totalGold: 0 },
+                                    cropGrowth: {},
+                                    wildlifeReport: overnightRes,
+                                    regenOres: 0,
+                                    recoveredFishingSpots: 0,
+                                    questRefreshed: 0,
+                                    nextFeaturedItemId: 'wheat',
+                                    newGold: eco.gold,
+                                });
+                                const mrWildlifeText = document.querySelector('#mr-body .chip-wildlife-raid, #mr-body .chip-wildlife-safe')?.textContent || '';
+                                app.morningReportModal.close();
+
+                                // Merge E3 interior tile changes into existing localStorage save without clobbering legacy dayNight/selectedId test fixture
+                                const rawSaveE3 = JSON.parse(localStorage.getItem('townlife_save_v1') || '{}');
+                                rawSaveE3.modifiedTiles = app.tileGrid.serialize();
+                                rawSaveE3.dayNight = { day: 7, timeOfDay: 0.35 };
+                                if (rawSaveE3.miyos) rawSaveE3.miyos.selectedId = 'B';
+                                localStorage.setItem('townlife_save_v1', JSON.stringify(rawSaveE3));
+
+                                const ok = Boolean(
+                                    tabIds.length === 4 &&
+                                    tabBtnCounts.every(n => n === 10) &&
+                                    decorTabLabels.includes('허수아비') &&
+                                    Object.values(craftResults).every(Boolean) &&
+                                    spentOk &&
+                                    Object.values(placedOk).every(Boolean) &&
+                                    Object.values(instCounts).every(v => v >= 1) &&
+                                    !fenceBlocked && !archBlocked && wellBlocked &&
+                                    benchSurvivedAreaScythe && benchRefunded &&
+                                    scProt.protected && scProt.reason === 'scarecrow' &&
+                                    encProt.protected && encProt.reason === 'fence_enclosure' &&
+                                    !unprotCheck.protected &&
+                                    blockedByFenceLive && blockedByScarecrowLive && playerScareOk &&
+                                    encSurvived && scSurvived && unprotRaided &&
+                                    overnightRes.raidedCount >= 1 && overnightRes.raidedCount <= 2 &&
+                                    mrWildlifeText.includes('들짐승')
+                                );
+
+                                return {
+                                    ok,
+                                    tabBtnCounts,
+                                    decorTabLabels,
+                                    craftResults,
+                                    spentOk,
+                                    placedOk,
+                                    instCounts,
+                                    fenceBlocked,
+                                    archBlocked,
+                                    wellBlocked,
+                                    infraColliderCount,
+                                    benchSurvivedAreaScythe,
+                                    benchRefunded,
+                                    scProtReason: scProt.reason,
+                                    encProtReason: encProt.reason,
+                                    unprotProtected: unprotCheck.protected,
+                                    blockedByFenceLive,
+                                    blockedByScarecrowLive,
+                                    playerScareOk,
+                                    overnightRes,
+                                    encSurvived,
+                                    scSurvived,
+                                    unprotRaided,
+                                    mrWildlifeText,
+                                };
+                            }"""
+                        )
+
+                        # Open Nina Blacksmith modal to verify 5-item interior crafting section visually
+                        page.evaluate("() => { const app = window.__GAME__; const nina = app?.npcManager?.npcs?.find(n => n.def.shopType === 'blacksmith'); if (nina) app.npcModal.open(nina.def); }")
+                        page.wait_for_selector("#npc-modal:not(.hidden)", timeout=3000)
+                        page.wait_for_timeout(240)
+                        nina_interior_ui_ok = page.evaluate(
+                            "() => document.querySelectorAll('.interior-decor-section [data-craft-interior]').length === 5"
+                        )
+                        nina_shot = SCREENSHOT_DIR / f"{label}_nina_interior.png"
+                        page.screenshot(path=str(nina_shot))
+                        page.keyboard.press("Escape")
+                        page.wait_for_timeout(160)
+
+                        # Switch hotbar to 4th [꾸미기] tab & take screenshot
+                        page.evaluate("() => window.__GAME__?._setHotbarTab(3, false)")
+                        page.wait_for_timeout(160)
+                        decor_bar_shot = SCREENSHOT_DIR / f"{label}_hotbar_decor.png"
+                        page.screenshot(path=str(decor_bar_shot))
+
                         # Verify save/reload persistence
                         page.reload(wait_until="domcontentloaded", timeout=20000)
                         page.wait_for_timeout(wait_ms)
@@ -1411,12 +1681,23 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                     monumentBonusPct: app.parcelBuildings?.getGlobalMonumentBonus?.()?.pct || 0,
                                     choppedTrees: app.regionManager?.biomePcg?.serializeChoppedTrees?.() || [],
                                     forestProjects: app.parcelSystem?.serializeForestProjects?.() || {},
+                                    interiorTiles: {
+                                        wood_bench: app.tileGrid?.getTile?.(-8, 6)?.obj || null,
+                                        flower_planter: app.tileGrid?.getTile?.(-7, 6)?.obj || null,
+                                        stone_well: app.tileGrid?.getTile?.(-6, 6)?.obj || null,
+                                        wooden_arch: app.tileGrid?.getTile?.(-7, -2)?.obj || null,
+                                        scarecrow: app.tileGrid?.getTile?.(-14, 12)?.obj || null,
+                                    },
                                 };
                             }"""
                         )
                         page.evaluate("() => localStorage.removeItem('townlife_save_v1')")
                         functional_checks = {
                             **fc,
+                            "e3WildlifeDecor": e3_checks,
+                            "nina_interior_ui_ok": nina_interior_ui_ok,
+                            "nina_interior_screenshot": str(nina_shot.relative_to(PROJECT_ROOT)),
+                            "hotbar_decor_screenshot": str(decor_bar_shot.relative_to(PROJECT_ROOT)),
                             "sera_escalation_ui_ok": sera_escalation_ui_ok,
                             "miyo_a_warn_ok": miyo_a_warn_ok,
                             "miyo_b_ui_cost_ok": miyo_b_ui_cost_ok,
@@ -1445,6 +1726,13 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 and abs((persisted.get("monumentBonusPct") or 0) - 0.02) < 0.001
                                 and bool(fc.get("d3BiomeWood", {}).get("persistChopKey") in (persisted.get("choppedTrees") or []))
                                 and "-1,-1" in (persisted.get("forestProjects") or {})
+                                and persisted.get("interiorTiles") == {
+                                    "wood_bench": "wood_bench",
+                                    "flower_planter": "flower_planter",
+                                    "stone_well": "stone_well",
+                                    "wooden_arch": "wooden_arch",
+                                    "scarecrow": "scarecrow",
+                                }
                             ),
                         }
                     except Exception as exc:
@@ -1492,6 +1780,7 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                     "obelisk_list_text": obelisk_list_text,
                     "parcel_panel_text": parcel_panel_text,
                     "hotbar_tab_switched": hotbar_tab_switched,
+                    "hotbar_all_tabs_ok": hotbar_all_tabs_ok,
                     "hotbar_infra_screenshot": hotbar_infra_screenshot,
                     "quest_tracker_visible": quest_info["visible"],
                     "quest_tracker_label": quest_info["label"],

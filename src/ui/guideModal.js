@@ -55,7 +55,7 @@ export class GuideModal {
               <div class="gd-card"><span class="keycap">LMB / E</span> <strong>도구 사용 · 배치</strong><div class="gd-sub">지정한 타일/광맥에 즉시 실행</div></div>
               <div class="gd-card"><span class="keycap">F</span> <strong>상호작용</strong><div class="gd-sub">NPC 대화 · 침대 수면 · 출하함 · 낚시/통발</div></div>
               <div class="gd-card"><span class="keycap">1 ~ 8</span> <strong>핫바 선택</strong><div class="gd-sub">1~4 고정 도구(도끼 포함), 5~8 탭별 아이템 · 0/\` 맨손</div></div>
-              <div class="gd-card"><span class="keycap">Tab</span> <strong>핫바 탭 전환</strong><div class="gd-sub">[농사·과수] ⇄ [건축·인프라] ⇄ [수변·설비] 전환</div></div>
+              <div class="gd-card"><span class="keycap">Tab</span> <strong>핫바 탭 전환</strong><div class="gd-sub">[농사] ⇄ [건축] ⇄ [수변] ⇄ [꾸미기] 4탭 순환 (10버튼 유지)</div></div>
               <div class="gd-card"><span class="keycap">M</span> <strong>영토 지도</strong><div class="gd-sub">구획 현황 확인 · 워프 비석 이동</div></div>
               <div class="gd-card"><span class="keycap">H</span> <strong>개척 안내서</strong><div class="gd-sub">언제든 이 안내서를 열고 닫기</div></div>
             </div>
@@ -171,7 +171,11 @@ export class GuideModal {
               </div>
               <div class="gd-icon-row">
                 <span class="gd-ic">${getIconSvg('fence')}</span>
-                <div><strong>목재 울타리 & 가로등</strong><div class="gd-sub">울타리는 자동 연결, 가로등은 밤에 자동 점등! 목재 보유 시 저렴하게 제작 가능합니다.</div></div>
+                <div><strong>통과형 목재 울타리 & 가로등</strong><div class="gd-sub">플레이어·미요는 <strong>울타리를 자유롭게 통과</strong>하고, 저녁~밤 들짐승(산토끼·너구리·여우) 서리만 100% 차단합니다! 가로등은 밤에 자동 점등됩니다.</div></div>
+              </div>
+              <div class="gd-icon-row">
+                <span class="gd-ic">${getIconSvg('scarecrow')}</span>
+                <div><strong>허수아비 & 조경·인테리어 5종 ([꾸미기] / [수변-8])</strong><div class="gd-sub">니나 대장간에서 목재·골드로 <strong>벤치·꽃 화단·석재 우물·정원 아치(통과 가능)·허수아비</strong> 제작! 허수아비는 반경 5타일 들짐승 서리를 완벽 차단합니다.</div></div>
               </div>
               <div class="gd-icon-row">
                 <span class="gd-ic">${getIconSvg('warp_obelisk')}</span>

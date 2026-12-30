@@ -977,10 +977,24 @@ body.top-hud-collapsed .hud-collapsed-dock {
   border-color: rgba(255, 176, 92, 0.48);
 }
 
+.hotbar.hotbar-tab-water .hotbar-slot.slot-tabbed {
+  border-color: rgba(110, 212, 245, 0.48);
+}
+
+.hotbar.hotbar-tab-decor .hotbar-slot.slot-tabbed {
+  border-color: rgba(255, 158, 192, 0.5);
+}
+
 .hotbar-tab-btn.tab-infra {
   background: rgba(224, 138, 62, 0.24);
   border-color: rgba(255, 180, 102, 0.65);
   color: #ffe8cc;
+}
+
+.hotbar-tab-btn.tab-decor {
+  background: rgba(224, 118, 158, 0.24);
+  border-color: rgba(255, 166, 200, 0.62);
+  color: #ffe6f0;
 }
 
 .hotbar-divider {
@@ -3324,6 +3338,18 @@ body.modal-open .mobile-controls-layer {
   background: rgba(114, 213, 245, 0.16);
   border-color: rgba(140, 219, 255, 0.55);
   color: #c2f0ff;
+}
+
+.mr-chip.chip-wildlife-safe {
+  background: rgba(102, 224, 152, 0.16);
+  border-color: rgba(112, 232, 162, 0.55);
+  color: #c4ffdc;
+}
+
+.mr-chip.chip-wildlife-raid {
+  background: rgba(240, 156, 78, 0.18);
+  border-color: rgba(255, 176, 98, 0.6);
+  color: #ffe2bd;
 }
 
 .quest-card.is-festival {

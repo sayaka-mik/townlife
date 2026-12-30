@@ -49,6 +49,7 @@ export class MorningReportModal {
       cropGrowth = {},
       forestProgress = null,
       miyoReports = [],
+      wildlifeReport = null,
       regenOres = 0,
       recoveredFishingSpots = 0,
       questRefreshed = 0,
@@ -178,6 +179,17 @@ export class MorningReportModal {
     const growthChips = [];
     if (cropGrowth.frozenByWinter) {
       growthChips.push(`<span class="mr-chip chip-frost">❄ 혹한기: 노지 작물 신규 성장 정지 (광산 +1 · 광물 1.5×)</span>`);
+    }
+    if (wildlifeReport && wildlifeReport.summaryText) {
+      const wlCls =
+        wildlifeReport.status === 'raided'
+          ? 'chip-wildlife-raid'
+          : wildlifeReport.status === 'defended'
+            ? 'chip-wildlife-safe'
+            : '';
+      const wlIcon =
+        wildlifeReport.status === 'raided' ? '🦊 ' : wildlifeReport.status === 'defended' ? '🛡 ' : '🌙 ';
+      growthChips.push(`<span class="mr-chip ${wlCls}">${wlIcon}${wildlifeReport.summaryText}</span>`);
     }
     if ((cropGrowth.ripenedWheat || 0) > 0) {
       growthChips.push(`<span class="mr-chip chip-crop">황금 밀 수확 가능 ${cropGrowth.ripenedWheat}칸</span>`);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WORLD_CONFIG } from '../config/constants.js';
+import { SCARECROW_PROTECT_RADIUS, WILDLIFE_FENCE_NEAR_RADIUS, WORLD_CONFIG } from '../config/constants.js';
 import { getPalette } from '../config/palettes.js';
 import { getProceduralTextures } from '../engine/proceduralTextures.js';
 import { getEventEffects } from '../gameplay/calendar.js';
@@ -488,6 +488,116 @@ export class TileGridSystem {
     this.obeliskCrystalInst.count = 0;
     this._obeliskAnchors = [];
 
+    // 12. Wood Bench (low-poly slatted timber bench — passable!)
+    const benchGeom = this._buildWoodBenchGeometry();
+    const benchMat = new THREE.MeshStandardMaterial({
+      color: 0xc99660,
+      map: tex.wood.map,
+      bumpMap: tex.wood.bumpMap,
+      bumpScale: 0.08,
+      flatShading: true,
+      roughness: 0.84,
+    });
+    this.benchInst = new THREE.InstancedMesh(benchGeom, benchMat, 128);
+    this.benchInst.castShadow = true;
+    this.benchInst.receiveShadow = true;
+    this.benchInst.frustumCulled = false;
+    this.benchInst.count = 0;
+
+    // 13. Flower Planter Box (wooden trough + vertex-colored blossom cluster)
+    const planterBoxGeom = this._buildPlanterBoxGeometry();
+    const planterBoxMat = new THREE.MeshStandardMaterial({
+      color: 0xa67446,
+      map: tex.wood.map,
+      bumpMap: tex.wood.bumpMap,
+      bumpScale: 0.08,
+      flatShading: true,
+      roughness: 0.88,
+    });
+    this.planterBoxInst = new THREE.InstancedMesh(planterBoxGeom, planterBoxMat, 256);
+    this.planterBoxInst.castShadow = true;
+    this.planterBoxInst.receiveShadow = true;
+    this.planterBoxInst.frustumCulled = false;
+    this.planterBoxInst.count = 0;
+
+    const planterFlowerGeom = this._buildPlanterFlowerGeometry();
+    const planterFlowerMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      flatShading: true,
+      roughness: 0.72,
+    });
+    this.planterFlowerInst = new THREE.InstancedMesh(planterFlowerGeom, planterFlowerMat, 256);
+    this.planterFlowerInst.castShadow = true;
+    this.planterFlowerInst.frustumCulled = false;
+    this.planterFlowerInst.count = 0;
+
+    // 14. Stone Well (cobble base + water disc + timber frame & gable roof)
+    const wellStoneGeom = this._buildStoneWellBaseGeometry();
+    const wellStoneMat = new THREE.MeshStandardMaterial({
+      color: 0xb0b8bf,
+      map: tex.cobble.map,
+      bumpMap: tex.cobble.bumpMap,
+      bumpScale: 0.14,
+      flatShading: true,
+      roughness: 0.9,
+    });
+    this.wellStoneInst = new THREE.InstancedMesh(wellStoneGeom, wellStoneMat, 64);
+    this.wellStoneInst.castShadow = true;
+    this.wellStoneInst.receiveShadow = true;
+    this.wellStoneInst.frustumCulled = false;
+    this.wellStoneInst.count = 0;
+
+    const wellRoofGeom = this._buildStoneWellRoofGeometry();
+    const wellRoofMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      flatShading: true,
+      roughness: 0.78,
+    });
+    this.wellRoofInst = new THREE.InstancedMesh(wellRoofGeom, wellRoofMat, 64);
+    this.wellRoofInst.castShadow = true;
+    this.wellRoofInst.frustumCulled = false;
+    this.wellRoofInst.count = 0;
+
+    // 15. Wooden Garden Arch (tall passable trellis arch over stone paths + flowering vines!)
+    const archWoodGeom = this._buildWoodenArchGeometry();
+    const archWoodMat = new THREE.MeshStandardMaterial({
+      color: 0xb98552,
+      map: tex.wood.map,
+      bumpMap: tex.wood.bumpMap,
+      bumpScale: 0.08,
+      flatShading: true,
+      roughness: 0.85,
+    });
+    this.archWoodInst = new THREE.InstancedMesh(archWoodGeom, archWoodMat, 64);
+    this.archWoodInst.castShadow = true;
+    this.archWoodInst.receiveShadow = true;
+    this.archWoodInst.frustumCulled = false;
+    this.archWoodInst.count = 0;
+
+    const archVineGeom = this._buildWoodenArchVineGeometry();
+    const archVineMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      flatShading: true,
+      roughness: 0.75,
+    });
+    this.archVineInst = new THREE.InstancedMesh(archVineGeom, archVineMat, 64);
+    this.archVineInst.castShadow = true;
+    this.archVineInst.frustumCulled = false;
+    this.archVineInst.count = 0;
+
+    // 16. Scarecrow (radius-5 wildlife defense + charming straw figure)
+    const scarecrowGeom = this._buildScarecrowGeometry();
+    const scarecrowMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      flatShading: true,
+      roughness: 0.82,
+    });
+    this.scarecrowInst = new THREE.InstancedMesh(scarecrowGeom, scarecrowMat, 64);
+    this.scarecrowInst.castShadow = true;
+    this.scarecrowInst.receiveShadow = true;
+    this.scarecrowInst.frustumCulled = false;
+    this.scarecrowInst.count = 0;
+
     this.group.add(
       this.soilInst,
       this.pathInst,
@@ -517,7 +627,15 @@ export class TileGridSystem {
       this.lampHaloInst,
       this.obeliskBaseInst,
       this.obeliskSpireInst,
-      this.obeliskCrystalInst
+      this.obeliskCrystalInst,
+      this.benchInst,
+      this.planterBoxInst,
+      this.planterFlowerInst,
+      this.wellStoneInst,
+      this.wellRoofInst,
+      this.archWoodInst,
+      this.archVineInst,
+      this.scarecrowInst
     );
   }
 
@@ -690,6 +808,202 @@ export class TileGridSystem {
     crown.translate(0, 2.6, 0);
     parts.push(crown);
     return this._mergeGeometries(parts);
+  }
+
+  _buildWoodBenchGeometry() {
+    const parts = [];
+    const seat = new THREE.BoxGeometry(1.78, 0.14, 0.62);
+    seat.translate(0, 0.48, 0);
+    parts.push(seat);
+    const back1 = new THREE.BoxGeometry(1.78, 0.16, 0.1);
+    back1.translate(0, 0.88, -0.26);
+    parts.push(back1);
+    const back2 = new THREE.BoxGeometry(1.78, 0.14, 0.1);
+    back2.translate(0, 0.69, -0.26);
+    parts.push(back2);
+    for (const lx of [-0.72, 0.72]) {
+      const fLeg = new THREE.BoxGeometry(0.14, 0.48, 0.14);
+      fLeg.translate(lx, 0.24, 0.2);
+      parts.push(fLeg);
+      const bLeg = new THREE.BoxGeometry(0.14, 0.98, 0.14);
+      bLeg.translate(lx, 0.49, -0.22);
+      parts.push(bLeg);
+      const arm = new THREE.BoxGeometry(0.12, 0.1, 0.52);
+      arm.translate(lx, 0.64, -0.02);
+      parts.push(arm);
+    }
+    return this._mergeGeometries(parts);
+  }
+
+  _buildPlanterBoxGeometry() {
+    const parts = [];
+    const box = new THREE.BoxGeometry(1.88, 0.46, 1.06);
+    box.translate(0, 0.23, 0);
+    parts.push(box);
+    const rim = new THREE.BoxGeometry(2.0, 0.12, 1.18);
+    rim.translate(0, 0.48, 0);
+    parts.push(rim);
+    return this._mergeGeometries(parts);
+  }
+
+  _buildPlanterFlowerGeometry() {
+    const parts = [];
+    const soil = this._paintPartColor(new THREE.BoxGeometry(1.74, 0.08, 0.9), 0x5c3d28, 0x6e4a30, -0.04, 0.04);
+    soil.translate(0, 0.52, 0);
+    parts.push(soil);
+    const colors = [0xff82a9, 0xffd65c, 0x7cd8ff, 0xfff2f7, 0xffa652];
+    const spots = [
+      [-0.64, -0.18], [-0.36, 0.2], [-0.08, -0.16], [0.24, 0.18], [0.56, -0.14],
+      [-0.5, 0.08], [0.05, 0.22], [0.42, 0.16], [-0.24, -0.02], [0.68, 0.14],
+    ];
+    for (let i = 0; i < spots.length; i++) {
+      const [fx, fz] = spots[i];
+      const stem = this._paintPartColor(new THREE.BoxGeometry(0.06, 0.28, 0.06), 0x3b7d31, 0x63bd56, -0.14, 0.14);
+      stem.translate(fx, 0.66, fz);
+      parts.push(stem);
+      const leaf = this._paintPartColor(new THREE.DodecahedronGeometry(0.14, 0), 0x4ca144, 0x77cc66, -0.14, 0.14);
+      leaf.scale(1.15, 0.55, 1.0);
+      leaf.translate(fx + (i % 2 === 0 ? 0.09 : -0.09), 0.62, fz);
+      parts.push(leaf);
+      const petal = this._paintPartColor(new THREE.DodecahedronGeometry(0.15, 0), colors[i % colors.length], 0xffffff, -0.15, 0.26);
+      petal.translate(fx, 0.84 + (i % 3) * 0.05, fz);
+      parts.push(petal);
+    }
+    return this._mergeColoredGeometries(parts);
+  }
+
+  _buildStoneWellBaseGeometry() {
+    const parts = [];
+    const wall = new THREE.CylinderGeometry(0.86, 0.94, 0.92, 8);
+    wall.translate(0, 0.46, 0);
+    parts.push(wall);
+    const lip = new THREE.TorusGeometry(0.84, 0.12, 5, 10);
+    lip.rotateX(Math.PI / 2);
+    lip.translate(0, 0.92, 0);
+    parts.push(lip);
+    return this._mergeGeometries(parts);
+  }
+
+  _buildStoneWellRoofGeometry() {
+    const parts = [];
+    const water = this._paintPartColor(new THREE.CylinderGeometry(0.7, 0.7, 0.08, 8), 0x2d8bb8, 0x78daf5, -0.04, 0.04);
+    water.translate(0, 0.82, 0);
+    parts.push(water);
+    for (const px of [-0.74, 0.74]) {
+      const post = this._paintPartColor(new THREE.BoxGeometry(0.14, 1.38, 0.14), 0x6e4729, 0x91613b, -0.69, 0.69);
+      post.translate(px, 1.56, 0);
+      parts.push(post);
+    }
+    const crank = this._paintPartColor(new THREE.CylinderGeometry(0.06, 0.06, 1.55, 6), 0x5c3a21, 0x855836, -0.77, 0.77);
+    crank.rotateZ(Math.PI / 2);
+    crank.translate(0, 1.88, 0);
+    parts.push(crank);
+    const bucket = this._paintPartColor(new THREE.CylinderGeometry(0.16, 0.12, 0.24, 6), 0xa87644, 0xd4a46a, -0.12, 0.12);
+    bucket.translate(0, 1.44, 0);
+    parts.push(bucket);
+    const roof = this._paintPartColor(new THREE.ConeGeometry(1.36, 0.76, 4), 0x824634, 0xc26e4e, -0.38, 0.38);
+    roof.rotateY(Math.PI / 4);
+    roof.scale(1.05, 1.0, 0.88);
+    roof.translate(0, 2.52, 0);
+    parts.push(roof);
+    return this._mergeColoredGeometries(parts);
+  }
+
+  _buildWoodenArchGeometry() {
+    // Wide passable clearance (~2.15u inner width, ~2.65u height) so players walk freely underneath!
+    const parts = [];
+    for (const side of [-1.1, 1.1]) {
+      const fPost = new THREE.BoxGeometry(0.16, 2.38, 0.16);
+      fPost.translate(side, 1.19, 0.32);
+      parts.push(fPost);
+      const bPost = new THREE.BoxGeometry(0.16, 2.38, 0.16);
+      bPost.translate(side, 1.19, -0.32);
+      parts.push(bPost);
+      for (const ry of [0.65, 1.25, 1.85]) {
+        const rung = new THREE.BoxGeometry(0.1, 0.08, 0.66);
+        rung.translate(side, ry, 0);
+        parts.push(rung);
+      }
+      // Angled brace up to arch crown
+      const shoulder = new THREE.BoxGeometry(0.75, 0.16, 0.82);
+      shoulder.rotateZ(side < 0 ? 0.56 : -0.56);
+      shoulder.translate(side * 0.74, 2.54, 0);
+      parts.push(shoulder);
+    }
+    const crown = new THREE.BoxGeometry(1.08, 0.18, 0.9);
+    crown.translate(0, 2.78, 0);
+    parts.push(crown);
+    return this._mergeGeometries(parts);
+  }
+
+  _buildWoodenArchVineGeometry() {
+    const parts = [];
+    const foliageSpots = [
+      [-1.08, 2.1, 0.25, 0.28], [-1.06, 1.55, -0.22, 0.24],
+      [1.08, 2.1, -0.22, 0.28], [1.06, 1.52, 0.24, 0.24],
+      [-0.64, 2.66, 0.26, 0.28], [0.64, 2.66, -0.24, 0.28],
+      [0.0, 2.92, 0.0, 0.32],
+    ];
+    for (const [x, y, z, r] of foliageSpots) {
+      const leaf = this._paintPartColor(new THREE.DodecahedronGeometry(r, 0), 0x3b8a39, 0x79d166, -r, r);
+      leaf.scale(1.15, 0.78, 1.05);
+      leaf.translate(x, y, z);
+      parts.push(leaf);
+    }
+    const flowerSpots = [
+      [-0.86, 2.48, 0.38, 0xff8fab],
+      [-0.3, 2.94, 0.36, 0xffd966],
+      [0.28, 2.96, -0.34, 0xff8fab],
+      [0.84, 2.48, 0.36, 0xfff0c2],
+      [0.0, 3.04, 0.22, 0x8be2ff],
+    ];
+    for (const [x, y, z, col] of flowerSpots) {
+      const fl = this._paintPartColor(new THREE.IcosahedronGeometry(0.14, 0), col, 0xffffff, -0.14, 0.14);
+      fl.translate(x, y, z);
+      parts.push(fl);
+    }
+    return this._mergeColoredGeometries(parts);
+  }
+
+  _buildScarecrowGeometry() {
+    const parts = [];
+    // Vertical stake & crossbar arms
+    const stake = this._paintPartColor(new THREE.CylinderGeometry(0.08, 0.1, 2.1, 6), 0x5c3c22, 0x8f6239, -1.05, 1.05);
+    stake.translate(0, 1.05, 0);
+    parts.push(stake);
+    const arms = this._paintPartColor(new THREE.BoxGeometry(1.72, 0.13, 0.13), 0x70492b, 0x9e6c42, -0.07, 0.07);
+    arms.translate(0, 1.48, 0);
+    parts.push(arms);
+    // Straw hand cuffs
+    for (const hx of [-0.88, 0.88]) {
+      const cuff = this._paintPartColor(new THREE.CylinderGeometry(0.12, 0.19, 0.26, 6), 0xc99c3c, 0xf2d16b, -0.13, 0.13);
+      cuff.rotateZ(hx < 0 ? Math.PI / 2 : -Math.PI / 2);
+      cuff.translate(hx, 1.48, 0);
+      parts.push(cuff);
+    }
+    // Warm patched tunic torso
+    const torso = this._paintPartColor(new THREE.CylinderGeometry(0.28, 0.44, 0.92, 6), 0xa85232, 0xe08f45, -0.46, 0.46);
+    torso.translate(0, 1.18, 0);
+    parts.push(torso);
+    // Sleeves
+    const sleeves = this._paintPartColor(new THREE.BoxGeometry(1.36, 0.24, 0.24), 0xb86639, 0xe08f45, -0.12, 0.12);
+    sleeves.translate(0, 1.48, 0);
+    parts.push(sleeves);
+    // Burlap head
+    const head = this._paintPartColor(new THREE.DodecahedronGeometry(0.32, 0), 0xd4b282, 0xf2d8ae, -0.32, 0.32);
+    head.translate(0, 1.92, 0);
+    parts.push(head);
+    // Wide conical straw hat + red ribbon band
+    const brim = this._paintPartColor(new THREE.CylinderGeometry(0.68, 0.72, 0.08, 8), 0xc49535, 0xebcb63, -0.04, 0.04);
+    brim.translate(0, 2.16, 0);
+    parts.push(brim);
+    const band = this._paintPartColor(new THREE.CylinderGeometry(0.33, 0.35, 0.11, 8), 0xa83232, 0xe05248, -0.05, 0.05);
+    band.translate(0, 2.24, 0);
+    parts.push(band);
+    const cone = this._paintPartColor(new THREE.ConeGeometry(0.38, 0.56, 7), 0xd9aa3e, 0xf7da72, -0.28, 0.28);
+    cone.translate(0, 2.52, 0);
+    parts.push(cone);
+    return this._mergeColoredGeometries(parts);
   }
 
   _paintPartColor(geom, bottomHex, topHex = bottomHex, minY = 0, maxY = 1) {
@@ -927,6 +1241,24 @@ export class TileGridSystem {
       this.cursorGroup.add(cell);
       this.cursorCells.push({ group: cell, fillMat, lineMat });
     }
+
+    // Subtle radius-5 protection preview ring shown when placing a scarecrow
+    const ringR = SCARECROW_PROTECT_RADIUS * TILE_SIZE;
+    const scRingGeom = new THREE.RingGeometry(ringR - 0.18, ringR, 40);
+    scRingGeom.rotateX(-Math.PI / 2);
+    this.scarecrowPreviewRing = new THREE.Mesh(
+      scRingGeom,
+      new THREE.MeshBasicMaterial({
+        color: 0xffd966,
+        transparent: true,
+        opacity: 0.62,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    this.scarecrowPreviewRing.visible = false;
+    this.cursorGroup.add(this.scarecrowPreviewRing);
+
     this.worldRoot.add(this.cursorGroup);
   }
 
@@ -1101,25 +1433,181 @@ export class TileGridSystem {
         list.push({ type: 'circle', x: wx, z: wz, radius: 0.68 });
       } else if (t.obj === 'street_lamp') {
         list.push({ type: 'circle', x: wx, z: wz, radius: 0.28 });
-      } else if (t.obj === 'fence') {
-        const hasE = this.getTile(tx + 1, tz)?.obj === 'fence';
-        const hasS = this.getTile(tx, tz + 1)?.obj === 'fence';
-        const hasW = this.getTile(tx - 1, tz)?.obj === 'fence';
-        const hasN = this.getTile(tx, tz - 1)?.obj === 'fence';
-        if (hasE) {
-          list.push({ type: 'box', x: wx + TILE_SIZE * 0.5, z: wz, halfW: TILE_SIZE * 0.5, halfD: 0.14, yaw: 0 });
-        }
-        if (hasS) {
-          list.push({ type: 'box', x: wx, z: wz + TILE_SIZE * 0.5, halfW: 0.14, halfD: TILE_SIZE * 0.5, yaw: 0 });
-        }
-        if (!hasE && !hasS && !hasW && !hasN) {
-          list.push({ type: 'box', x: wx, z: wz, halfW: 0.85, halfD: 0.14, yaw: 0 });
-        } else {
-          list.push({ type: 'circle', x: wx, z: wz, radius: 0.2 });
-        }
+      } else if (t.obj === 'stone_well') {
+        list.push({ type: 'circle', x: wx, z: wz, radius: 0.76 });
       }
+      // NOTE: 'fence' and 'wooden_arch' (plus wood_bench / flower_planter / scarecrow)
+      // intentionally omit physical colliders so players & Miyo glide through freely.
+      // Wildlife treats 'fence' tiles and 'scarecrow' radius as hard barriers!
     }
     return list;
+  }
+
+  /**
+   * Returns true if tile (tx, tz) has a wooden fence.
+   */
+  isFenceTile(tx, tz) {
+    return this.getTile(tx, tz)?.obj === 'fence';
+  }
+
+  isFenceAtWorld(wx, wz) {
+    const [tx, tz] = worldToTile(wx, wz);
+    return this.isFenceTile(tx, tz);
+  }
+
+  /**
+   * Checks whether a segment between two world points crosses a fence tile (wildlife barrier).
+   */
+  findFenceOnSegment(x1, z1, x2, z2) {
+    const dist = Math.hypot(x2 - x1, z2 - z1);
+    const steps = Math.max(2, Math.ceil(dist / 0.8));
+    for (let i = 1; i <= steps; i++) {
+      const u = i / steps;
+      const wx = x1 + (x2 - x1) * u;
+      const wz = z1 + (z2 - z1) * u;
+      const [tx, tz] = worldToTile(wx, wz);
+      if (this.isFenceTile(tx, tz)) {
+        const [cx, cz] = tileToWorldCenter(tx, tz);
+        return { tx, tz, wx: cx, wz: cz };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Returns nearest scarecrow within `SCARECROW_PROTECT_RADIUS` tiles (default 5 tiles = 12.5u).
+   */
+  findProtectingScarecrow(tx, tz, maxRadiusTiles = SCARECROW_PROTECT_RADIUS) {
+    let best = null;
+    let bestDist = Infinity;
+    for (const [k, t] of this.tiles.entries()) {
+      if (t.obj !== 'scarecrow') continue;
+      const [sx, sz] = k.split(',').map(Number);
+      const d = Math.hypot(sx - tx, sz - tz);
+      if (d <= maxRadiusTiles && d < bestDist) {
+        bestDist = d;
+        const [wx, wz] = tileToWorldCenter(sx, sz);
+        best = { tx: sx, tz: sz, wx, wz, distTiles: d };
+      }
+    }
+    return best;
+  }
+
+  _isInsideClosedFenceEnclosure(tx, tz, maxSpan = 10, maxVisited = 240) {
+    if (this.isFenceTile(tx, tz)) return true;
+    const minX = tx - maxSpan;
+    const maxX = tx + maxSpan;
+    const minZ = tz - maxSpan;
+    const maxZ = tz + maxSpan;
+    const visited = new Set([tileKey(tx, tz)]);
+    const queue = [[tx, tz]];
+    let head = 0;
+    while (head < queue.length) {
+      if (visited.size > maxVisited) return false;
+      const [cx, cz] = queue[head++];
+      if (cx <= minX || cx >= maxX || cz <= minZ || cz >= maxZ) return false;
+      for (const [dx, dz] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        const nx = cx + dx;
+        const nz = cz + dz;
+        const nk = tileKey(nx, nz);
+        if (visited.has(nk)) continue;
+        if (this.isFenceTile(nx, nz)) continue;
+        visited.add(nk);
+        queue.push([nx, nz]);
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Determines if a crop tile `(tx, tz)` is protected from dusk/night wildlife raids:
+   *  1) Within `SCARECROW_PROTECT_RADIUS` (5) tiles of a `scarecrow`, OR
+   *  2) Inside a closed `fence` enclosure, OR
+   *  3) Within `WILDLIFE_FENCE_NEAR_RADIUS` (2) tiles of >= 2 `fence` tiles forming a defense line.
+   */
+  isCropProtectedFromWildlife(tx, tz) {
+    const sc = this.findProtectingScarecrow(tx, tz, SCARECROW_PROTECT_RADIUS);
+    if (sc) {
+      return { protected: true, reason: 'scarecrow', label: '허수아비', defender: sc };
+    }
+    if (this._isInsideClosedFenceEnclosure(tx, tz)) {
+      return { protected: true, reason: 'fence_enclosure', label: '울타리', defender: null };
+    }
+    let fenceCount = 0;
+    for (let dx = -WILDLIFE_FENCE_NEAR_RADIUS; dx <= WILDLIFE_FENCE_NEAR_RADIUS; dx++) {
+      for (let dz = -WILDLIFE_FENCE_NEAR_RADIUS; dz <= WILDLIFE_FENCE_NEAR_RADIUS; dz++) {
+        if (dx === 0 && dz === 0) continue;
+        if (this.isFenceTile(tx + dx, tz + dz)) fenceCount++;
+      }
+    }
+    if (fenceCount >= 2) {
+      return { protected: true, reason: 'fence_line', label: '울타리', fenceCount, defender: null };
+    }
+    return { protected: false, reason: 'unprotected', label: null, defender: null };
+  }
+
+  /**
+   * Lists raidable crop tiles (wheat, pumpkin_fruit, pumpkin vines) inside owned parcels.
+   * Perennial apple trees are intentionally excluded so wildlife only nibble low field crops.
+   */
+  getWildlifeCandidateCrops(includeUnripe = true) {
+    const out = [];
+    for (const [k, t] of this.tiles.entries()) {
+      const isWheat = t.obj === 'wheat' && (includeUnripe ? t.stage >= 1 : t.stage >= 2);
+      const isPumpkinFruit = t.obj === 'pumpkin_fruit';
+      const isPumpkinVine = includeUnripe && t.obj === 'pumpkin' && t.stage >= 1;
+      if (!isWheat && !isPumpkinFruit && !isPumpkinVine) continue;
+      const [tx, tz] = k.split(',').map(Number);
+      const [wx, wz] = tileToWorldCenter(tx, tz);
+      if (this.parcelSystem && !this.parcelSystem.isWorldPosOwned(wx, wz)) continue;
+      out.push({
+        key: k,
+        tx,
+        tz,
+        wx,
+        wz,
+        obj: t.obj,
+        stage: t.stage || 0,
+        ripe: (t.obj === 'wheat' && t.stage >= 2) || t.obj === 'pumpkin_fruit',
+        protection: this.isCropProtectedFromWildlife(tx, tz),
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Applies a gentle non-destructive wildlife nibble to an UNPROTECTED crop tile.
+   * Never damages protected tiles; downgrades wheat stage -1 or removes 1 pumpkin_fruit.
+   */
+  applyWildlifeRaidToTile(tx, tz) {
+    const t = this.getTile(tx, tz);
+    if (!t) return { ok: false, reason: 'empty' };
+    const prot = this.isCropProtectedFromWildlife(tx, tz);
+    if (prot.protected) return { ok: false, reason: 'protected', protection: prot };
+
+    if (t.obj === 'pumpkin_fruit') {
+      t.obj = null;
+      t.stage = 0;
+      t.meta = null;
+      this.rebuildVisuals();
+      return { ok: true, itemId: 'pumpkin_fruit', action: 'stolen', label: '호박 열매' };
+    }
+    if (t.obj === 'wheat' && t.stage >= 1) {
+      t.stage = Math.max(0, t.stage - 1);
+      this.rebuildVisuals();
+      return { ok: true, itemId: 'wheat', action: 'downgraded', label: '밀' };
+    }
+    if (t.obj === 'pumpkin' && t.stage >= 1) {
+      t.stage = Math.max(0, t.stage - 1);
+      this.rebuildVisuals();
+      return { ok: true, itemId: 'pumpkin', action: 'downgraded', label: '호박 덩굴' };
+    }
+    return { ok: false, reason: 'not_raidable' };
   }
 
   _isObeliskArrivalTileSafe(ntx, ntz, collision = null, maxSlope = 22) {
@@ -1683,6 +2171,21 @@ export class TileGridSystem {
       if (existing.obj === 'warp_obelisk') {
         return { valid: true, mode: 'interact', reason: '워프 비석 회수 (인벤토리 반환)' };
       }
+      if (existing.obj === 'wood_bench') {
+        return { valid: true, mode: 'interact', reason: '목재 벤치 회수 (인벤토리 반환)' };
+      }
+      if (existing.obj === 'flower_planter') {
+        return { valid: true, mode: 'interact', reason: '꽃 화단 박스 회수 (인벤토리 반환)' };
+      }
+      if (existing.obj === 'stone_well') {
+        return { valid: true, mode: 'interact', reason: '마을 석재 우물 회수 (인벤토리 반환)' };
+      }
+      if (existing.obj === 'wooden_arch') {
+        return { valid: true, mode: 'interact', reason: '정원 목재 아치 회수 (인벤토리 반환)' };
+      }
+      if (existing.obj === 'scarecrow') {
+        return { valid: true, mode: 'interact', reason: '허수아비 회수 (인벤토리 반환)' };
+      }
       return { valid: true, mode: 'interact', reason: '타일/작물 철거' };
     }
 
@@ -1854,6 +2357,34 @@ export class TileGridSystem {
         return { valid: false, mode: 'invalid', reason: '이미 설치물이 있는 타일입니다' };
       }
       return { valid: true, mode: 'valid', reason: '워프 비석 배치 (지도 [M]에서 즉시 워프)' };
+    }
+
+    if (
+      slotId === 'wood_bench' ||
+      slotId === 'flower_planter' ||
+      slotId === 'stone_well' ||
+      slotId === 'wooden_arch' ||
+      slotId === 'scarecrow'
+    ) {
+      const infoMap = {
+        wood_bench: ['목재 벤치', '목재 벤치 설치 (통과 가능)'],
+        flower_planter: ['꽃 화단 박스', '꽃 화단 박스 배치'],
+        stone_well: ['마을 석재 우물', '마을 석재 우물 배치'],
+        wooden_arch: ['정원 목재 아치', '정원 목재 아치 설치 (돌길 위 통과 가능)'],
+        scarecrow: ['허수아비', `허수아비 설치 (반경 ${SCARECROW_PROTECT_RADIUS}타일 들짐승 방어!)`],
+      };
+      const [itemName, okReason] = infoMap[slotId];
+      if ((inventory?.[slotId] || 0) <= 0) {
+        return { valid: false, mode: 'invalid', reason: `${itemName}이(가) 부족합니다 (니나 대장간 제작)` };
+      }
+      if (blockedHub) return { valid: false, mode: 'invalid', reason: '건물 주변에는 설치할 수 없습니다' };
+      if (wInfo.submerged || slope > WORLD_CONFIG.MAX_TILE_SLOPE_DEG) {
+        return { valid: false, mode: 'invalid', reason: '평탄한 육지 위에만 설치 가능합니다' };
+      }
+      if (existing && existing.obj) {
+        return { valid: false, mode: 'invalid', reason: '이미 설치물이 있는 타일입니다' };
+      }
+      return { valid: true, mode: 'valid', reason: okReason };
     }
 
     return { valid: false, mode: 'invalid', reason: '' };
@@ -2086,6 +2617,7 @@ export class TileGridSystem {
   }
 
   updateCursor(playerPos, playerYaw, slotId, toolLevel, inventory, visible = true, overrideTile = null) {
+    if (this.scarecrowPreviewRing) this.scarecrowPreviewRing.visible = false;
     if (!visible || slotId === 'pickaxe' || slotId === 'axe') {
       for (const c of this.cursorCells) c.group.visible = false;
       return null;
@@ -2233,6 +2765,12 @@ export class TileGridSystem {
       } else {
         cell.fillMat.color.setHex(0xe85a5a);
         cell.lineMat.color.setHex(0xff9494);
+      }
+
+      if (i === 0 && slotId === 'scarecrow' && this.scarecrowPreviewRing) {
+        this.scarecrowPreviewRing.position.set(wx, y + 0.12, wz);
+        this.scarecrowPreviewRing.material.color.setHex(ev.valid ? 0xffdf6b : 0xff7b7b);
+        this.scarecrowPreviewRing.visible = true;
       }
     }
     return primaryEval;
@@ -2394,6 +2932,24 @@ export class TileGridSystem {
         });
         actedCount++;
         changedCenters.push([wx, wz]);
+      } else if (
+        slotId === 'wood_bench' ||
+        slotId === 'flower_planter' ||
+        slotId === 'stone_well' ||
+        slotId === 'wooden_arch' ||
+        slotId === 'scarecrow'
+      ) {
+        if ((inventory[slotId] || 0) <= 0) break;
+        inventory[slotId] -= 1;
+        this.tiles.set(key, {
+          floor: existing?.floor || null,
+          obj: slotId,
+          stage: 0,
+          watered: false,
+          meta: null,
+        });
+        actedCount++;
+        changedCenters.push([wx, wz]);
       } else if (slotId === 'scythe') {
         if (existing.obj === 'wheat' && existing.stage >= 2) {
           existing.obj = null;
@@ -2498,9 +3054,27 @@ export class TileGridSystem {
           refundedItem = '출하함';
           actedCount++;
           changedCenters.push([wx, wz]);
-        } else if (existing.obj === 'fence' || existing.obj === 'street_lamp' || existing.obj === 'warp_obelisk') {
+        } else if (
+          existing.obj === 'fence' ||
+          existing.obj === 'street_lamp' ||
+          existing.obj === 'warp_obelisk' ||
+          existing.obj === 'wood_bench' ||
+          existing.obj === 'flower_planter' ||
+          existing.obj === 'stone_well' ||
+          existing.obj === 'wooden_arch' ||
+          existing.obj === 'scarecrow'
+        ) {
           const itemId = existing.obj;
-          const labelMap = { fence: '울타리', street_lamp: '가로등', warp_obelisk: '워프 비석' };
+          const labelMap = {
+            fence: '울타리',
+            street_lamp: '가로등',
+            warp_obelisk: '워프 비석',
+            wood_bench: '목재 벤치',
+            flower_planter: '꽃 화단 박스',
+            stone_well: '마을 석재 우물',
+            wooden_arch: '정원 목재 아치',
+            scarecrow: '허수아비',
+          };
           if (existing.floor) {
             existing.obj = null;
             existing.stage = 0;
@@ -2759,6 +3333,11 @@ export class TileGridSystem {
     let cFenceRail = 0;
     let cLamp = 0;
     let cObelisk = 0;
+    let cBench = 0;
+    let cPlanter = 0;
+    let cWell = 0;
+    let cArch = 0;
+    let cScarecrow = 0;
     this._readyTrapAnchors = [];
     this._lampPositions = [];
     this._obeliskAnchors = [];
@@ -2942,6 +3521,50 @@ export class TileGridSystem {
         this.obeliskCrystalInst.setMatrixAt(cObelisk, d.matrix);
         cObelisk++;
         this._obeliskAnchors.push({ wx, y: baseY, wz, phase: tx * 0.7 + tz * 1.1 });
+      } else if (t.obj === 'wood_bench' && cBench < 128) {
+        const baseY = t.floor === 'stone_path' || t.floor === 'tilled_soil' ? groundY + 0.1 : groundY;
+        d.position.set(wx, baseY, wz);
+        d.rotation.set(0, ((Math.abs(tx + tz) % 2) * Math.PI) / 2, 0);
+        d.scale.set(1, 1, 1);
+        d.updateMatrix();
+        this.benchInst.setMatrixAt(cBench++, d.matrix);
+      } else if (t.obj === 'flower_planter' && cPlanter < 256) {
+        const baseY = t.floor === 'stone_path' || t.floor === 'tilled_soil' ? groundY + 0.1 : groundY;
+        d.position.set(wx, baseY, wz);
+        d.rotation.set(0, ((Math.abs(tx * 3 + tz) % 2) * Math.PI) / 2, 0);
+        d.scale.set(1, 1, 1);
+        d.updateMatrix();
+        this.planterBoxInst.setMatrixAt(cPlanter, d.matrix);
+        this.planterFlowerInst.setMatrixAt(cPlanter, d.matrix);
+        cPlanter++;
+      } else if (t.obj === 'stone_well' && cWell < 64) {
+        const baseY = t.floor === 'stone_path' || t.floor === 'tilled_soil' ? groundY + 0.1 : groundY;
+        d.position.set(wx, baseY, wz);
+        d.rotation.set(0, 0, 0);
+        d.scale.set(1, 1, 1);
+        d.updateMatrix();
+        this.wellStoneInst.setMatrixAt(cWell, d.matrix);
+        this.wellRoofInst.setMatrixAt(cWell, d.matrix);
+        cWell++;
+      } else if (t.obj === 'wooden_arch' && cArch < 64) {
+        const baseY = t.floor === 'stone_path' || t.floor === 'tilled_soil' ? groundY + 0.1 : groundY;
+        const hasNS = this.getTile(tx, tz - 1)?.floor === 'stone_path' || this.getTile(tx, tz + 1)?.floor === 'stone_path';
+        const hasEW = this.getTile(tx - 1, tz)?.floor === 'stone_path' || this.getTile(tx + 1, tz)?.floor === 'stone_path';
+        const yaw = !hasNS && hasEW ? Math.PI / 2 : 0;
+        d.position.set(wx, baseY, wz);
+        d.rotation.set(0, yaw, 0);
+        d.scale.set(1, 1, 1);
+        d.updateMatrix();
+        this.archWoodInst.setMatrixAt(cArch, d.matrix);
+        this.archVineInst.setMatrixAt(cArch, d.matrix);
+        cArch++;
+      } else if (t.obj === 'scarecrow' && cScarecrow < 64) {
+        const baseY = t.floor === 'stone_path' || t.floor === 'tilled_soil' ? groundY + 0.1 : groundY;
+        d.position.set(wx, baseY, wz);
+        d.rotation.set(0, ((Math.abs(tx * 7 + tz * 13) % 4) * Math.PI) / 2, 0);
+        d.scale.set(1, 1, 1);
+        d.updateMatrix();
+        this.scarecrowInst.setMatrixAt(cScarecrow++, d.matrix);
       }
     }
 
@@ -2975,6 +3598,14 @@ export class TileGridSystem {
     this.obeliskBaseInst.count = cObelisk;
     this.obeliskSpireInst.count = cObelisk;
     this.obeliskCrystalInst.count = cObelisk;
+    this.benchInst.count = cBench;
+    this.planterBoxInst.count = cPlanter;
+    this.planterFlowerInst.count = cPlanter;
+    this.wellStoneInst.count = cWell;
+    this.wellRoofInst.count = cWell;
+    this.archWoodInst.count = cArch;
+    this.archVineInst.count = cArch;
+    this.scarecrowInst.count = cScarecrow;
 
     this.soilInst.instanceMatrix.needsUpdate = true;
     this.pathInst.instanceMatrix.needsUpdate = true;
@@ -3005,5 +3636,13 @@ export class TileGridSystem {
     this.obeliskBaseInst.instanceMatrix.needsUpdate = true;
     this.obeliskSpireInst.instanceMatrix.needsUpdate = true;
     this.obeliskCrystalInst.instanceMatrix.needsUpdate = true;
+    this.benchInst.instanceMatrix.needsUpdate = true;
+    this.planterBoxInst.instanceMatrix.needsUpdate = true;
+    this.planterFlowerInst.instanceMatrix.needsUpdate = true;
+    this.wellStoneInst.instanceMatrix.needsUpdate = true;
+    this.wellRoofInst.instanceMatrix.needsUpdate = true;
+    this.archWoodInst.instanceMatrix.needsUpdate = true;
+    this.archVineInst.instanceMatrix.needsUpdate = true;
+    this.scarecrowInst.instanceMatrix.needsUpdate = true;
   }
 }

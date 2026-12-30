@@ -141,7 +141,7 @@ export class HUD {
     tabBtn.setAttribute('aria-label', `핫바 탭 전환: 현재 ${tab.label}`);
     tabBtn.innerHTML = `
       <span class="ht-badge">TAB</span>
-      <span class="ht-icon">${getIconSvg(tab.id === 'infra' ? 'tab_infra' : tab.id === 'water' ? 'tab_water' : 'tab_farm')}</span>
+      <span class="ht-icon">${getIconSvg(tab.id === 'infra' ? 'tab_infra' : tab.id === 'water' ? 'tab_water' : tab.id === 'decor' ? 'tab_decor' : 'tab_farm')}</span>
       <span class="ht-label">${tab.shortLabel} ⇄</span>
     `;
     tabBtn.addEventListener('pointerdown', (e) => {

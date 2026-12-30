@@ -196,6 +196,51 @@ export const ITEMS = {
     sellPrice: 140,
     icon: '🗿',
   },
+  wood_bench: {
+    id: 'wood_bench',
+    name: '목재 벤치',
+    short: '벤치',
+    category: 'decor',
+    buyPrice: 0,
+    sellPrice: 22,
+    icon: '🪑',
+  },
+  flower_planter: {
+    id: 'flower_planter',
+    name: '꽃 화단 박스',
+    short: '화단',
+    category: 'decor',
+    buyPrice: 0,
+    sellPrice: 17,
+    icon: '🌷',
+  },
+  stone_well: {
+    id: 'stone_well',
+    name: '마을 석재 우물',
+    short: '우물',
+    category: 'decor',
+    buyPrice: 0,
+    sellPrice: 70,
+    icon: '🪣',
+  },
+  wooden_arch: {
+    id: 'wooden_arch',
+    name: '정원 목재 아치',
+    short: '아치',
+    category: 'decor',
+    buyPrice: 0,
+    sellPrice: 55,
+    icon: '⛩',
+  },
+  scarecrow: {
+    id: 'scarecrow',
+    name: '허수아비',
+    short: '허수아비',
+    category: 'decor',
+    buyPrice: 0,
+    sellPrice: 40,
+    icon: '🌾',
+  },
 };
 
 export const FIXED_TOOL_SLOTS = [
@@ -236,7 +281,18 @@ export const HOTBAR_TABS = [
       { key: '5', id: 'wooden_pier', kind: 'place', label: '잔교', sub: '수변', icon: '🪵', itemId: 'wooden_pier' },
       { key: '6', id: 'fish_trap', kind: 'place', label: '통발', sub: '수변어획', icon: '🪤', itemId: 'fish_trap' },
       { key: '7', id: 'stone_path', kind: 'place', label: '돌길', sub: '이속+35%', icon: '🧱', itemId: 'stone_path' },
-      { key: '8', id: 'shipping_bin', kind: 'place', label: '출하함', sub: '납품함', icon: '📦', itemId: 'shipping_bin' },
+      { key: '8', id: 'stone_well', kind: 'place', label: '우물', sub: '조경', icon: '🪣', itemId: 'stone_well' },
+    ],
+  },
+  {
+    id: 'decor',
+    shortLabel: '꾸미기',
+    label: '조경·인테리어',
+    slots: [
+      { key: '5', id: 'wood_bench', kind: 'place', label: '벤치', sub: '조경', icon: '🪑', itemId: 'wood_bench' },
+      { key: '6', id: 'flower_planter', kind: 'place', label: '화단', sub: '조경', icon: '🌷', itemId: 'flower_planter' },
+      { key: '7', id: 'wooden_arch', kind: 'place', label: '아치', sub: '통과조경', icon: '⛩', itemId: 'wooden_arch' },
+      { key: '8', id: 'scarecrow', kind: 'place', label: '허수아비', sub: '서리방어', icon: '🌾', itemId: 'scarecrow' },
     ],
   },
 ];
@@ -250,6 +306,50 @@ export const ITEM_WOOD_RECIPES = {
   shipping_bin: { batch: 1, wood: 8, gold: 30 },
   fish_trap: { batch: 1, wood: 5, gold: 25 },
   street_lamp: { batch: 1, wood: 3, gold: 25 },
+};
+
+export const SCARECROW_PROTECT_RADIUS = 5; // tiles (Euclidean <= 5.0 = 12.5u)
+export const WILDLIFE_FENCE_NEAR_RADIUS = 2; // tiles (Chebyshev <= 2 with >= 2 fence tiles)
+
+export const INTERIOR_ITEM_IDS = [
+  'wood_bench',
+  'flower_planter',
+  'stone_well',
+  'wooden_arch',
+  'scarecrow',
+];
+
+export const INTERIOR_RECIPES = {
+  wood_bench: {
+    batch: 1,
+    cost: { gold: 45, wood: 4 },
+    hotbarHint: '꾸미기-5',
+    desc: '아담한 휴식용 목재 벤치 (통과 가능)',
+  },
+  flower_planter: {
+    batch: 1,
+    cost: { gold: 35, wood: 3 },
+    hotbarHint: '꾸미기-6',
+    desc: '형형색색 꽃이 가득한 목재 화단 상자',
+  },
+  stone_well: {
+    batch: 1,
+    cost: { gold: 140, wood: 6, stone: 8 },
+    hotbarHint: '수변-8',
+    desc: '마을 분위기를 살리는 지붕 있는 석재 우물',
+  },
+  wooden_arch: {
+    batch: 1,
+    cost: { gold: 110, wood: 8 },
+    hotbarHint: '꾸미기-7',
+    desc: '돌길 위·옆에 세우는 통과형 정원 목재 아치',
+  },
+  scarecrow: {
+    batch: 1,
+    cost: { gold: 80, wood: 5, wheat: 2 },
+    hotbarHint: '꾸미기-8',
+    desc: `반경 ${SCARECROW_PROTECT_RADIUS}타일 이내 들짐승 서리 100% 차단!`,
+  },
 };
 
 export const FOREST_REBUILD_CONFIG = {

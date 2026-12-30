@@ -1,4 +1,6 @@
 import {
+  INTERIOR_ITEM_IDS,
+  INTERIOR_RECIPES,
   ITEMS,
   OUTPOST_HUB_DEF,
   PARCEL_BUILDINGS,
@@ -542,6 +544,48 @@ export class NpcShopModal {
     }
     tileSec.appendChild(list);
     this.contentEl.appendChild(tileSec);
+
+    // 3. Wood + Gold Landscape & Interior Decor Crafting (5 items)
+    const decorSec = document.createElement('div');
+    decorSec.className = 'shop-section interior-decor-section';
+    decorSec.innerHTML = `<div class="shop-sec-title">조경 · 인테리어 제작 (목재 + 골드) · <span class="inline-svg">${getIconSvg('wood')}</span> 목재 <strong>${haveWood}</strong> · <span class="inline-svg">${getIconSvg('stone')}</span> 돌 <strong>${this.economy.inventory.stone || 0}</strong> · <span class="inline-svg">${getIconSvg('wheat')}</span> 밀 <strong>${this.economy.inventory.wheat || 0}</strong></div>`;
+    const decorList = document.createElement('div');
+    decorList.className = 'shop-list';
+
+    for (const itemId of INTERIOR_ITEM_IDS) {
+      const def = ITEMS[itemId];
+      const recipe = INTERIOR_RECIPES[itemId];
+      if (!def || !recipe) continue;
+      const have = this.economy.inventory[itemId] || 0;
+      const costText = this.economy.formatCost(recipe.cost);
+      const canAfford = this.economy.canAffordCost(recipe.cost).ok;
+      const row = document.createElement('div');
+      row.className = `shop-row ${itemId === 'scarecrow' ? 'featured-row' : ''}`;
+      row.innerHTML = `
+        <div class="sr-info">
+          <span class="sr-icon">${getIconSvg(itemId)}</span>
+          <div>
+            <div class="sr-name">${def.name} <span class="sr-have">보유 ${have}</span> <span class="decor-effect-pill">${recipe.hotbarHint}</span></div>
+            <div class="sr-sub">${recipe.desc}</div>
+          </div>
+        </div>
+        <div class="sr-actions">
+          <button class="accent-btn compact-btn" data-craft-interior="${itemId}" type="button" ${canAfford ? '' : 'title="재료 또는 골드 부족"'}>제작 (${costText})</button>
+        </div>
+      `;
+      row.querySelector('[data-craft-interior]')?.addEventListener('click', () => {
+        const res = this.economy.craftInteriorItem(itemId);
+        if (res.ok) {
+          this.callbacks.onTransaction?.(`조경 제작 완료! ${def.name} ×${res.batch} (${costText})`, 'gold');
+        } else {
+          this.callbacks.onTransaction?.(res.reason, 'warn');
+        }
+        this.render();
+      });
+      decorList.appendChild(row);
+    }
+    decorSec.appendChild(decorList);
+    this.contentEl.appendChild(decorSec);
   }
 
   _renderBroker() {
