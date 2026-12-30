@@ -24,6 +24,7 @@ export class MobileControls {
     this.desktopInteractPrompt = document.getElementById('interact-prompt');
 
     this.mapBtn = document.getElementById('btn-map');
+    this.guideBtn = document.getElementById('btn-guide');
     this.zoomInBtn = document.getElementById('btn-zoom-in');
     this.zoomOutBtn = document.getElementById('btn-zoom-out');
     this.fullscreenBtn = document.getElementById('btn-fullscreen');
@@ -39,6 +40,7 @@ export class MobileControls {
     this.hudCollapseBtn = document.getElementById('btn-hud-collapse');
     this.hudExpandBtn = document.getElementById('btn-hud-expand');
     this.miniMapBtn = document.getElementById('btn-mini-map');
+    this.miniGuideBtn = document.getElementById('btn-mini-guide');
 
     this._bindJoystick();
     this._bindActionButtons();
@@ -190,6 +192,8 @@ export class MobileControls {
 
     bindClick(this.mapBtn, () => this.callbacks.onOpenMap?.());
     bindClick(this.miniMapBtn, () => this.callbacks.onOpenMap?.());
+    bindClick(this.guideBtn, () => this.callbacks.onOpenGuide?.());
+    bindClick(this.miniGuideBtn, () => this.callbacks.onOpenGuide?.());
     bindClick(this.zoomInBtn, () => this.callbacks.onZoom?.(-1.5));
     bindClick(this.zoomOutBtn, () => this.callbacks.onZoom?.(1.5));
     bindClick(this.fullscreenBtn, () => this.toggleFullscreen());

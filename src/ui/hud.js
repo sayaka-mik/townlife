@@ -6,10 +6,11 @@ import { getIconSvg } from './icons.js';
  * (Left Tab Toggle + 3 Fixed Tools [1-3] + 5 Tab Slots [4-8]).
  */
 export class HUD {
-  constructor(onSelectSlot, onFishingTap = null, onToggleTab = null) {
+  constructor(onSelectSlot, onFishingTap = null, onToggleTab = null, tutorialCallbacks = {}) {
     this.onSelectSlot = onSelectSlot;
     this.onFishingTap = onFishingTap;
     this.onToggleTab = onToggleTab;
+    this.tutorialCallbacks = tutorialCallbacks || {};
     this.hasEverLocked = false;
     this.activeTabIdx = 0;
 
@@ -33,6 +34,32 @@ export class HUD {
         this.questTrackerToggleEl.textContent = this.questCollapsed ? '▸' : '▾';
       });
     }
+
+    // Compact 1-line Tutorial Card elements
+    this.tutorialCardEl = document.getElementById('hud-tutorial-card');
+    this.tutToggleEl = document.getElementById('tut-toggle');
+    this.tutStepBadgeEl = document.getElementById('tut-step-badge');
+    this.tutTextBtnEl = document.getElementById('tut-text-btn');
+    this.tutTextEl = document.getElementById('tut-text');
+    this.tutRewardEl = document.getElementById('tut-reward');
+    this.tutSkipEl = document.getElementById('tut-skip');
+    this._lastTutRenderKey = '';
+
+    const bindStop = (el, fn) => {
+      if (!el) return;
+      el.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        fn?.();
+      });
+      el.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+    };
+    bindStop(this.tutToggleEl, () => this.tutorialCallbacks.onToggleCollapse?.());
+    bindStop(this.tutTextBtnEl, () => this.tutorialCallbacks.onOpenGuide?.());
+    bindStop(this.tutSkipEl, () => this.tutorialCallbacks.onSkip?.());
 
     this.dayChipEl = document.getElementById('hud-day-chip');
     this.dayIconEl = document.getElementById('hud-day-icon');
@@ -247,8 +274,44 @@ export class HUD {
     }
   }
 
-  updateCursorHint(evalInfo, slot) {
+  updateTutorial(tutState) {
+    if (!this.tutorialCardEl) return;
+    if (!tutState || !tutState.visible || !tutState.step) {
+      if (this._lastTutRenderKey !== 'hidden') {
+        this._lastTutRenderKey = 'hidden';
+        this.tutorialCardEl.classList.add('hidden');
+      }
+      return;
+    }
+    const s = tutState.step;
+    const key = `${s.id}|${s.progressText}|${tutState.collapsed ? 1 : 0}`;
+    if (key === this._lastTutRenderKey) return;
+    this._lastTutRenderKey = key;
+
+    this.tutorialCardEl.classList.remove('hidden');
+    this.tutorialCardEl.classList.toggle('collapsed', Boolean(tutState.collapsed));
+    if (this.tutToggleEl) {
+      this.tutToggleEl.textContent = tutState.collapsed ? '▸' : '▾';
+    }
+    if (this.tutStepBadgeEl) {
+      this.tutStepBadgeEl.textContent = `${s.index + 1}/${s.total}`;
+    }
+    if (this.tutTextEl) {
+      const prog = s.progressText ? ` (${s.progressText})` : '';
+      this.tutTextEl.textContent = `${s.short}${prog}`;
+    }
+    if (this.tutRewardEl) {
+      this.tutRewardEl.textContent = `+${s.rewardGold}G`;
+    }
+  }
+
+  updateCursorHint(evalInfo, slot, contextTip = null) {
     if (!this.cursorHintEl) return;
+    if (contextTip && contextTip.text) {
+      this.cursorHintEl.textContent = contextTip.text;
+      this.cursorHintEl.className = `cursor-hint-pill mode-${contextTip.mode || 'tip'}`;
+      return;
+    }
     if (!evalInfo) {
       this.cursorHintEl.textContent =
         slot?.id === 'pickaxe' ? '곡괭이 — 광석/바위 앞에서 클릭(사용)' : '';

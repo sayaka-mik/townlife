@@ -206,6 +206,72 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                 except Exception:
                     map_modal_opened = False
 
+                # Check '?' Guide Modal open, tutorial tab switch & close on BOTH desktop and mobile
+                guide_modal_opened = None
+                guide_modal_screenshot = None
+                guide_tutorial_tab_ok = None
+                tutorial_info = None
+                try:
+                    tutorial_info = page.evaluate(
+                        """() => {
+                            const card = document.getElementById('hud-tutorial-card');
+                            const qt = document.getElementById('hud-quest-tracker');
+                            const hb = document.getElementById('hotbar');
+                            const joy = document.getElementById('mobile-joystick-zone');
+                            const dc = document.getElementById('day-chip') || document.getElementById('hud-day-chip');
+                            const tb = document.getElementById('quick-toolbar');
+                            const overlaps = (a, b) => {
+                                if (!a || !b) return false;
+                                if (a.width <= 0 || a.height <= 0 || b.width <= 0 || b.height <= 0) return false;
+                                return !(a.right <= b.left + 1 || a.left >= b.right - 1 || a.bottom <= b.top + 1 || a.top >= b.bottom - 1);
+                            };
+                            const cRect = card ? card.getBoundingClientRect() : null;
+                            const visible = !!card && !card.classList.contains('hidden');
+                            return {
+                                visible,
+                                stepText: document.getElementById('tut-step-badge')?.textContent?.trim() || null,
+                                labelText: document.getElementById('tut-text')?.textContent?.trim() || null,
+                                rewardText: document.getElementById('tut-reward')?.textContent?.trim() || null,
+                                rect: cRect ? { x: Math.round(cRect.left), y: Math.round(cRect.top), w: Math.round(cRect.width), h: Math.round(cRect.height) } : null,
+                                overlapsQuest: visible && overlaps(cRect, qt?.getBoundingClientRect()),
+                                overlapsHotbar: visible && overlaps(cRect, hb?.getBoundingClientRect()),
+                                overlapsJoystick: visible && overlaps(cRect, joy?.getBoundingClientRect()),
+                                overlapsDayChip: visible && overlaps(cRect, dc?.getBoundingClientRect()),
+                                overlapsToolbar: visible && overlaps(cRect, tb?.getBoundingClientRect()),
+                            };
+                        }"""
+                    )
+                    guide_btn = page.locator("#btn-guide")
+                    if guide_btn.count() > 0:
+                        guide_btn.click(timeout=2000)
+                        page.wait_for_selector("#guide-modal:not(.hidden)", timeout=3000)
+                        page.wait_for_timeout(250)
+                        guide_modal_opened = page.evaluate(
+                            "() => { const m = document.getElementById('guide-modal'); return !!m && !m.classList.contains('hidden'); }"
+                        )
+                        guide_shot = (
+                            SCREENSHOT_DIR / f"{label}_guide_modal.png"
+                            if mode_name == "desktop"
+                            else SCREENSHOT_DIR / f"{label}_{mode_name}_guide_modal.png"
+                        )
+                        page.screenshot(path=str(guide_shot))
+                        guide_modal_screenshot = str(guide_shot.relative_to(PROJECT_ROOT))
+                        # Switch to tutorial tab and verify checklist renders 7 steps
+                        tut_tab = page.locator("[data-guide-tab='tutorial']")
+                        if tut_tab.count() > 0:
+                            tut_tab.click(timeout=1500)
+                            page.wait_for_timeout(150)
+                            guide_tutorial_tab_ok = page.evaluate(
+                                "() => document.querySelectorAll('#guide-body .gd-step-row').length === 7"
+                            )
+                        if mode_name == "desktop":
+                            page.keyboard.press("Escape")
+                        else:
+                            page.locator("#guide-close-btn").click(timeout=2000)
+                        page.wait_for_timeout(160)
+                except Exception:
+                    guide_modal_opened = False
+
                 # Check hotbar tab toggle & capture infra tab screenshot on BOTH desktop and mobile
                 hotbar_tab_switched = None
                 hotbar_infra_screenshot = None
@@ -280,6 +346,23 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 app.economy.depositAllToShippingBin();
                                 const shipSummary = app.economy.getShippingSummary();
 
+                                // 4. Tutorial progression + reward + context hint check
+                                const goldBeforeTut = app.economy.gold;
+                                app._recordTutorialFlag('tilledSoil');
+                                const goldAfterTut = app.economy.gold;
+                                const tutStateAfter = app.tutorial.getHudState();
+
+                                // Place temporary ripe wheat on tile (0, 0) and verify context hint when holding hoe
+                                app.tileGrid.tiles.set('0,0', { floor: 'tilled_soil', obj: 'wheat', stage: 2, watered: false, meta: {} });
+                                const tipRipeWheat = app._computeContextHint(
+                                    { id: 'hoe' },
+                                    { tx: 0, tz: 0, valid: false },
+                                    null,
+                                    null
+                                );
+                                app.tileGrid.tiles.delete('0,0');
+                                app._persistState();
+
                                 // Move camera/player slightly back to inspect hub decor
                                 app.player.teleportTo(-12, -19);
                                 app.npcModal.open({
@@ -306,6 +389,9 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                     troutBonusChance: bonuses.troutBonusChance,
                                     mineBonusChance: bonuses.mineBonusChance,
                                     shippingBonusGoldPreview: shipSummary.villageBonusGold,
+                                    tutorialStep1Reward: goldAfterTut - goldBeforeTut,
+                                    tutorialNextStep: tutStateAfter?.step?.id || null,
+                                    contextTipRipeWheat: tipRipeWheat?.text || null,
                                 };
                             }"""
                         )
@@ -328,6 +414,7 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                     ownedDecor: [...(app.economy.villageUpgrades || [])],
                                     visibleDecorCount: [...app.villageDecor.slots.values()].filter((s) => s.group.visible).length,
                                     ownedParcels: app.parcelSystem.serialize(),
+                                    tutorialCompletedIds: [...(app.tutorial?.completedIds || [])],
                                 };
                             }"""
                         )
@@ -341,6 +428,7 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 persisted
                                 and len(persisted.get("ownedDecor", [])) == 5
                                 and persisted.get("visibleDecorCount") == 5
+                                and "till_soil" in (persisted.get("tutorialCompletedIds") or [])
                             ),
                         }
                     except Exception as exc:
@@ -371,6 +459,10 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                     "metrics": metrics,
                     "map_modal_opened": map_modal_opened,
                     "map_modal_screenshot": map_modal_screenshot,
+                    "guide_modal_opened": guide_modal_opened,
+                    "guide_modal_screenshot": guide_modal_screenshot,
+                    "guide_tutorial_tab_ok": guide_tutorial_tab_ok,
+                    "tutorial_info": tutorial_info,
                     "obelisk_count_text": obelisk_count_text,
                     "obelisk_list_text": obelisk_list_text,
                     "parcel_panel_text": parcel_panel_text,

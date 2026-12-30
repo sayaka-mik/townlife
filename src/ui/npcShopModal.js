@@ -129,6 +129,7 @@ export class NpcShopModal {
     banner.querySelector('#btn-sell-all').addEventListener('click', () => {
       const res = this.economy.sellAllProduce();
       if (res.totalCount > 0) {
+        this.callbacks.onSale?.();
         this.callbacks.onTransaction?.(`수확물 ${res.totalCount}개 판매 완료! +${res.totalGold} G`, 'gold');
       } else {
         this.callbacks.onTransaction?.('판매할 작물이나 광물이 없습니다.', 'warn');
@@ -182,6 +183,7 @@ export class NpcShopModal {
           card.querySelector('button')?.addEventListener('click', () => {
             const res = this.economy.completeDailyQuest(q.id, this.economy.questDay);
             if (res.ok) {
+              this.callbacks.onSale?.();
               const msg = res.allCompleted
                 ? `의뢰 2건 모두 완료! +${res.payout}G + 연속보너스 +${res.streakBonus}G (${res.newStreak}일차)`
                 : `납품 완료! ${res.item?.name || q.itemId} ×${q.qty} → +${res.payout} G (등급 +${res.earnedScore})`;
@@ -225,6 +227,7 @@ export class NpcShopModal {
       row.querySelector('button').addEventListener('click', () => {
         const res = this.economy.sellItem(id, have);
         if (res.ok) {
+          this.callbacks.onSale?.();
           this.callbacks.onTransaction?.(`${def.name} ×${res.qty} 판매! +${res.earned} G`, 'gold');
           this.render();
         }

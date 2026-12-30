@@ -64,6 +64,10 @@
             <svg class="util-svg" viewBox="0 0 24 24"><path d="M9 4L3 6.5v13l6-2.5 6 2.5 6-2.5v-13L15 6.5 9 4zm0 2.2l6 2.5v9.1l-6-2.5V6.2z"/></svg>
             <span class="util-label">지도</span>
           </button>
+          <button class="util-btn guide-util" id="btn-guide" type="button" title="개척 안내서 (H)">
+            <span class="util-icon">?</span>
+            <span class="util-label">안내</span>
+          </button>
           <div class="util-divider"></div>
           <button class="util-btn compact-util" id="btn-zoom-in" type="button" title="확대">
             <span class="util-icon">+</span>
@@ -132,14 +136,27 @@
             <span><span class="keycap">F</span> 대화·수면·출하</span>
             <span><span class="keycap">1-8</span> 도구</span>
             <span><span class="keycap">Tab</span> 탭</span>
+            <span><span class="keycap">H</span> 안내</span>
           </div>
           <div class="bgm-status" id="hud-bgm-status">♪ BGM 대기 (클릭 시작)</div>
+        </div>
+
+        <!-- Compact 1-Line Pioneering Tutorial Guide Card (non-intrusive, collapsible & skippable) -->
+        <div class="hud-panel tutorial-card hidden" id="hud-tutorial-card" role="region" aria-label="개척 가이드">
+          <button class="tut-mini-btn" id="tut-toggle" type="button" title="가이드 접기/펼치기" aria-label="가이드 접기/펼치기">▾</button>
+          <span class="tut-step-badge" id="tut-step-badge">1/7</span>
+          <button class="tut-text-btn" id="tut-text-btn" type="button" title="개척 안내서 열기 (H)">
+            <span class="tut-text" id="tut-text">[1] 괭이로 땅 개간</span>
+          </button>
+          <span class="tut-reward" id="tut-reward">+30G</span>
+          <button class="tut-mini-btn tut-skip-btn" id="tut-skip" type="button" title="가이드 숨기기" aria-label="가이드 숨기기">✕</button>
         </div>
       </div>
 
       <!-- Mini Dock when Top HUD Collapsed -->
       <div class="hud-collapsed-dock" id="hud-collapsed-dock">
         <button class="mini-dock-btn accent" id="btn-mini-map" type="button">지도</button>
+        <button class="mini-dock-btn" id="btn-mini-guide" type="button" title="개척 안내서 (H)">?</button>
         <button class="mini-dock-btn" id="btn-hud-expand" type="button">▼ UI</button>
       </div>
 
@@ -309,6 +326,23 @@
         <div class="mr-body" id="mr-body"></div>
         <div class="mr-footer">
           <button class="accent-btn mr-confirm-btn" id="mr-confirm-btn" type="button">확인 [Enter / ESC]</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- '?' Pioneering Guide Modal (H key / top '?' button, Horizontal 2-Column Layout) -->
+    <div class="modal-backdrop hidden" id="guide-modal">
+      <div class="guide-card" role="dialog" aria-modal="true" aria-labelledby="guide-modal-title">
+        <div class="guide-header">
+          <div>
+            <div class="guide-eyebrow">TOWNLIFE PIONEER HANDBOOK · H</div>
+            <h2 class="guide-title" id="guide-modal-title">개척 안내서</h2>
+          </div>
+          <button class="close-btn" id="guide-close-btn" type="button">닫기 [ESC]</button>
+        </div>
+        <div class="guide-layout">
+          <nav class="guide-tabs" id="guide-tabs" aria-label="안내서 카테고리"></nav>
+          <div class="guide-body" id="guide-body"></div>
         </div>
       </div>
     </div>
