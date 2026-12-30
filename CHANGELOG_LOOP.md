@@ -462,3 +462,32 @@
   1. `dayNight.js`·`economy.js`·`saveSystem.js`를 **`4계절 × 4주(16주/년, 1수면 = 1주)`** 체계로 전환(기존 `day` 세이브 자동 마이그레이션)하고, 계
 
 ---
+
+## v0.12_season_week_calendar_and_festivals (2026-12-30 18:53)
+- **핵심 변경**: 4계절×4주(16주/년) 캘린더와 계절 비주얼·날씨 파티클(겨울 눈발 포함), 4대 정기 행사(개척 박람회·강변 풍어제·대수확제·혹한기)의 실제 경제·성장·사전 예고 효과 및 클릭형 연간 행사표 모달을 구현하고 기존 세이브 마이그레이션과 데스크톱·모바일 검증을 통과했습니다.
+- **Git 커밋**: `ad07ab5` (GitHub 푸시 완료)
+- **물리 백업 폴더**: `/home/monika/AGENT/backup/townlife_v0.12_season_week_calendar_and_festivals_20261230_185244`
+- **자동 검증**: ✅ 통과 (JS 39개 검사, Desktop canvas `1280×720`, Mobile overflowX=`False`)
+- **스크린샷**: `loop_logs/screenshots/cycle_4_desktop.png`, `loop_logs/screenshots/cycle_4_mobile.png`
+
+### 검수자(Reviewer) 요약
+### 1. 판정: **PASS**
+- **안정성·규칙 준수**: 문법 검사(39개 파일)·데스크톱/모바일 브라우저 검증(`console_errors: 0`, `page_errors: 0`, `overflowX: false`) 및 기존 `day` 세이브 → `Y1 여름 W3` 마이그레이션/영속성 모두 통과. `AGENTS.md` 금지 규칙 및 §7 `v0.9+` 확장 규약 위반 없음.
+- **시각·기능 검수**: [cycle_4_desktop.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_4_desktop.png), [cycle_4_mobile.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_4_mobile.png), [cycle_4_map_modal.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_4_map_modal.png), [cycle_4_calendar_modal.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_4_calendar_modal.png) 모두 레이아웃 깨짐·겹침 없이 깔끔하며, 4대 정기 행사(박람회 할인·풍어제 2배/어장 8마리·대수확제 출하함 익일 정산 보장·혹한기 작물 정지 및 광물 1.8×/눈발)가 실제 경제·게임플레이 수치로 검증됨.
+
+---
+
+### 2. 타이쿤 재미·밸런스·UX 피드백
+- **계절 순환 동기부여 우수**: `가을 W4 대수확제`에서 전날 출하함에 넣은 작물까지 `2.0×` 정산을 보장하고, `겨울 W3~W4 혹한기`에 노지 성장을 멈추는 대신 광산(+1·1.8×)과 겨울 낚시로 플레이 동선을 유도한 설계가 4계열 생산 구획을 자연스럽게 순환시킴.
+- **연간 일정표 모달 시인성 탁월**: [cycle_4_calendar_modal.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_4_calendar_modal.png)의 `4계절 × 4주` 그리드와 하단 2×2 행사 전략 카드 구성이 한눈에 읽히고, 사전 예고(`예고`/`박람회 D-3`)가 다음 주 계획을 세우는 타이쿤 리듬을 잘 살림.
+- **모바일 가로 HUD 정돈 양호**: [cycle_4_mobile.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_4_mobile.png)에서 상단 캘린더 칩을 `✿ Y1 봄 W1 · 박람회 D-3`로 자동 축약해 좌측 자원 칩·우측 툴바·튜토리얼 칩 간 간섭 없이 여백을 잘 확보함.
+- **사소한 UX 개선 여지 (다음 사이클 폴리싱 반영 권장)**: 상단 중앙 캘린더 칩이 클릭 시 연간 일정표를 여는 버튼이지만, 정적 HUD 라벨처럼 보여 클릭 가능 여부가 직관적이지 않음. 우측 끝에 작은 `▾` 또는 캘린더 아이콘을 추가하면 발견성이 크게 올라감.
+
+---
+
+### 3. 다음 사이클(5/5) 지시사항
+[LOOP_STATE.md](file:///home/monika/AGENT/townlife/LOOP_STATE.md)의 마지막 항목인 **C5 (`v0.13`): 동행 조수 NPC '미요' (`assets/char/miyo.webp`) 구현 및 전체 통합 폴리싱**을 완료하세요.
+
+- **핵심 구현**: `src/gameplay/helperMiyo.js`로 3D 로우폴리 미요(`assets/char/miyo.webp` 외형 반영)를 구현하고, `F` 대화 시 `miyo.webp` 스탠딩 모달에서 **3가지 행동 모드(동행 보조 / 구획 전담 / 산책 동행)**와 **3단계 조수 업그레이드(Lv.1 수확·통발 → Lv.2 자동 재파종·속도 UP → Lv.3 인접 광맥 채광·출하함 자동 투입)**를 골드로 해금·세이브(`townlife_save_v
+
+---
