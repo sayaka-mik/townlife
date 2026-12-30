@@ -1,27 +1,27 @@
-# TownLife Reviewer Feedback (after v0.10_wheat_quarry_and_3d_harvest_drops)
+# TownLife Reviewer Feedback (after v0.11_tutorial_context_hints_and_guide_mod)
 
 ### 1. 판정: **PASS**
 
-- **자동 검증·안정성**: 34개 JS 구문 검사 통과, 데스크톱(`1280×720`)·모바일(`844×390`) 콘솔/페이지/HTTP 에러 0건, 고원 광맥 보호(`highlandOreMaxDelta: 0`) 및 거점 꾸미기·구획 세이브 영속성 정상 통과.
-- **`AGENTS.md` 준수**: 금지 요소(전투·스태미나·자동화 공장·3D 복셀 굴착·레거시 폴더 수정) 위반 없음. §7 `v0.9+` 규약에 맞춰 밀 다줄기 이삭 메시(`InstancedMesh` 유지), 광산 암석 지대 리워크, 3D 수확물 자석 흡입(`src/engine/harvestDrops.js`, 추후 미요 연동용 `targetGetter` 포함)을 깔끔하게 구현함.
-- **스크린샷 검수**: [cycle_2_desktop.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_2_desktop.png), [cycle_2_mobile.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_2_mobile.png), [cycle_2_map_modal.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_2_map_modal.png) 모두 가로 레이아웃 깨짐·오버플로·HUD 겹침 없음.
+- 치명적 버그·콘솔/페이지 에러·렌더링 깨짐·세이브 누락 없음 (`verify_game.py` 36개 파일 문법 검사 및 데스크톱/모바일 브라우저·영속성 검증 전부 통과).
+- [AGENTS.md](file:///home/monika/AGENT/townlife/AGENTS.md) 절대 금지 규칙 및 §7(`v0.9+`) 온보딩 규약 완벽 준수(비강제 7단계 튜토리얼, 컨텍스트 힌트, 가로 2단 `?` 개척 안내서 모달).
+- 데스크톱([cycle_3_desktop.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_3_desktop.png), [cycle_3_guide_modal.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_3_guide_modal.png)) 및 모바일 `844×390`([cycle_3_mobile.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_3_mobile.png), [cycle_3_mobile_guide_modal.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_3_mobile_guide_modal.png)) 모두 HUD·모달 겹침 없이 깔끔하게 배치됨.
 
 ---
 
 ### 2. 타이쿤 재미 · 밸런스 · UX 피드백
 
-- **수확 손맛 & 확장성 설계 우수**: [harvestDrops.js](file:///home/monika/AGENT/townlife/src/engine/harvestDrops.js)에서 품목별 로우폴리 3D 조각(밀 다발·호박·사과·광석·송어 등)을 포물선 팝업 후 자석 흡입시키고, [audio.js](file:///home/monika/AGENT/townlife/src/engine/audio.js)의 펜타토닉 상승 팝 SFX(`playPickup`)와 결합해 수동 수확의 리듬감이 크게 개선됨. `MAX_ACTIVE_DROPS = 64` 상한과 `targetGetter` 주입 구조도 C5(미요) 확장에 적합함.
-- **시각 변화의 검증 가시성 보완 여지**: 기본 스폰 샷([cycle_2_desktop.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_2_desktop.png))은 거점 집 정면만 비추어 새 밀 이삭·광산 암석 지대·3D 드롭 연출이 스크린샷에 직접 드러나지 않음(기능 검증은 통과했으나, 향후 핵심 UI/비주얼 추가 시 전용 스냅샷 1장을 함께 남기면 검수 신뢰도가 더 높아짐).
-- **초보자 온보딩 공백(다음 사이클 최우선 과제)**: 현재 첫 화면에서 8슬롯 핫바(`Tab` 2탭), 출하함, 침대 수면, 잔교 낚시, 서쪽/북쪽 광산 채광의 흐름을 안내하는 장치가 없어 신규 플레이어가 개간→수면→수확→납품 루프를 직관적으로 파악하기 어려움.
-- **모바일 가로(`844×390`) 좌상단 공간 여유 주의**: [cycle_2_mobile.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_2_mobile.png) 기준으로 좌상단에 자원 바 + 버프 칩(`돌길 이속 +35%`) + 의뢰 트래커가 이미 3단으로 쌓여 있음. 다음 사이클에서 튜토리얼 1줄 카드를 추가할 때 좌측 조이스틱이나 중앙 시야를 침범하지 않도록 컴팩트 접기/배치 설계가 필수적임.
+- **비강제 1줄 가이드 + 순서 무관 체이닝 설계가 우수함**: [tutorialSystem.js](file:///home/monika/AGENT/townlife/src/gameplay/tutorialSystem.js)가 선행 행동을 플래그로 누적해 단계 완료 시 자동 체이닝하므로 자유 개척 흐름을 방해하지 않으며, 명세서의 오타(`[8] 잔교`)를 실제 핫바(`[7] 잔교`, `[8] 통발`)에 맞게 교정한 점도 정확함.
+- **초반 골드 템포 적절**: 7단계 보상 합계 `315G`(시작 `180G` 포함 `495G`)는 첫 인접 구획(`380G`) 또는 초반 업그레이드로 자연스럽게 이어지는 좋은 마중물임. 다만 다음 사이클 `봄 W4 개척 박람회(20% 할인)` 도입 시 초반 자금 인플레가 과하지 않도록 행사 할인/보너스 체감 균형을 유지할 것.
+- **모바일 가로(`844×390`) 안내서 첫 화면 구성 개선 여지**: [cycle_3_mobile_guide_modal.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_3_mobile_guide_modal.png)에서 `조작·단축키` 탭의 상단을 `PC 키보드 & 마우스`가 차지해 `모바일 터치 & 스마트 타게팅`이 스크롤 아래로 밀림(치명적이지 않으므로 C5 통합 폴리싱 때 모바일 뷰포트에서 터치 섹션 우선 노출로 다듬으면 좋음).
+- **다음 사이클 상단 칩 폭 주의**: 모바일 상단 중앙 시간 칩(`Day 1 · 낮 07:56 · 오늘 시세 1.5×: 물고기`) 좌우 여유가 좁은 편이므로, C4에서 `Y1 봄 W1 · 행사 D-N주`로 전환할 때 모바일에서 칩이 좌측 골드 바나 우측 `?` 유틸 바와 충돌하지 않도록 축약 표기/최대 폭 관리가 필요함.
 
 ---
 
-### 3. 다음 사이클(3/5) 지시사항 — `C3 (v0.11)`
+### 3. 다음 사이클(4/5) 지시사항
 
-[LOOP_STATE.md](file:///home/monika/AGENT/townlife/LOOP_STATE.md)의 다음 미완료 항목인 **C3 (`v0.11`): 초보자 단계별 개척 튜토리얼 · 컨텍스트 힌트 · `?` 개척 안내서 모달** 구현을 완료하세요.
+[LOOP_STATE.md](file:///home/monika/AGENT/townlife/LOOP_STATE.md)의 다음 미완료 항목인 **C4 (`v0.12`): 4계절 `Week` 캘린더 & 4대 정기 행사(개척 박람회 · 강변 풍어제 · 대수확제 · 혹한기)**를 구현하세요.
 
 - **완료 기준**:
-  1. **비강제 7단계 개척 가이드 + 세이브 연동**: 개간 → 밀 파종/수면 → 낫 수확 → 출하/판매 → 잔교·낚시/통발 → 광맥 채광 → `Tab` 건축/세라 영토 확인의 7단계를 컴팩트 1줄 HUD 카드(접기/건너뛰기 가능, 단계 완료 시 `+30~60G` 지급, `townlife_save_v1` 저장)로 구현하고 모바일 `844×390`에서 조이스틱·의뢰 트래커·핫바와 비겹침을 유지할 것.
-  2. **상황별 직관 힌트**: 타게팅 대상과 현재 장착 도구/슬롯이 어긋나거나 즉시 행동 가능할 때(`익은 작물 → [2] 낫`, `잔교 끝 → [F] 낚시`, `광맥 → [3] 곡괭이`, `빈 경작지 → [4~6] 씨앗` 등) 토스트를 도배하지 않는 전용 컨텍스트 힌트 1줄로 안내할 것.
-  3. **`?` 개척 안내서 모달 (`H` 키 / 상단 `?` 버튼)**: 가로 2단 레이아웃(`dvh` 높이 잠금, 데스크톱·모바일 오버플로 없음, 향후 C4 계절·C5 미요 탭 추가 가능한 구조)으로 조작·도구·4계열 생산·NPC 역할을 정리하고, `verify_game.py`에 안내서 모달 오픈 및 튜토리얼 카드 표시/영속성 검증을 추가할 것.
+  1. `dayNight.js`·`economy.js`·`saveSystem.js`를 **`4계절 × 4주(16주/년, 1수면 = 1주)`** 체계로 전환(기존 `day` 세이브 자동 마이그레이션)하고, 계절별 지형/조명 톤 변화 및 겨울 눈발 파티클을 적용한다.
+  2. 4대 정기 행사(**봄 W4 개척 박람회 20% 할인, 여름 W4 풍어제 어획 2.0×/어장 2배, 가을 W4 대수확제 작물 2.0×/특별 의뢰, 겨울 W3~W4 혹한기 노지 작물 성장 정지 + 채광/광물 1.8×**)의 실제 경제·성장 효과와 사전 예고(아침 리포트·HUD)를 연동한다.
+  3. 상단 캘린더 칩(`Y1 봄 W1 · 행사 D-N주`, 모바일 `844×390` 비겹침) 클릭 시 열리는 **연간 행사표 모달**과 `?` 개척 안내서의 계절/행사 탭을 연동하고, `verify_game.py`에 캘린더 전환·행사 효과·모달/세이브 검증을 추가해 통과한다.
