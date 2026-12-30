@@ -27,6 +27,8 @@ export class WorldMapModal {
     this.baseLayer.width = this.canvas.width;
     this.baseLayer.height = this.canvas.height;
     this.baseBaked = false;
+    this.newSeedArmed = false;
+    this._newSeedTimer = null;
 
     this.closeBtn.addEventListener('click', () => this.close());
     this.backdrop.addEventListener('click', (e) => {
@@ -40,9 +42,36 @@ export class WorldMapModal {
     }
     if (this.newSeedBtn) {
       this.newSeedBtn.addEventListener('click', () => {
+        if (!this.newSeedArmed) {
+          this._armNewSeedConfirm();
+          return;
+        }
+        this._resetNewSeedConfirm();
         this.close();
         this.callbacks.onNewSeedWorld?.();
       });
+    }
+  }
+
+  _armNewSeedConfirm() {
+    this.newSeedArmed = true;
+    if (this.newSeedBtn) {
+      this.newSeedBtn.textContent = '정말 초기화? 다시 클릭해 확인';
+      this.newSeedBtn.classList.add('confirm-armed');
+    }
+    if (this._newSeedTimer) clearTimeout(this._newSeedTimer);
+    this._newSeedTimer = setTimeout(() => this._resetNewSeedConfirm(), 4000);
+  }
+
+  _resetNewSeedConfirm() {
+    this.newSeedArmed = false;
+    if (this._newSeedTimer) {
+      clearTimeout(this._newSeedTimer);
+      this._newSeedTimer = null;
+    }
+    if (this.newSeedBtn) {
+      this.newSeedBtn.textContent = '새 제약 랜덤 시드 생성';
+      this.newSeedBtn.classList.remove('confirm-armed');
     }
   }
 
@@ -109,6 +138,7 @@ export class WorldMapModal {
 
   close() {
     if (!this.isOpen) return;
+    this._resetNewSeedConfirm();
     this.isOpen = false;
     this.backdrop.classList.add('hidden');
     this.callbacks.onOpenChange?.(false);

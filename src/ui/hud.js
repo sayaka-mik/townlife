@@ -28,6 +28,7 @@ export class HUD {
     this.fishKeyHintEl = document.getElementById('fish-key-hint');
     this.fishWaitFillEl = document.getElementById('fish-wait-fill');
     this.fishSweetSpotEl = document.getElementById('fish-sweet-spot');
+    this.fishPerfectSpotEl = document.getElementById('fish-perfect-spot');
     this.fishMarkerEl = document.getElementById('fish-marker');
     this.cursorHintEl = document.getElementById('cursor-hint-pill');
     this.toastStackEl = document.getElementById('toast-stack');
@@ -154,29 +155,45 @@ export class HUD {
     if (!this.fishingPanelEl) return;
     if (!fishState) {
       this.fishingPanelEl.classList.add('hidden');
-      this.fishingPanelEl.classList.remove('state-bite');
+      this.fishingPanelEl.classList.remove('state-bite', 'state-cancel-arm');
       return;
     }
     this.fishingPanelEl.classList.remove('hidden');
     if (fishState.state === 'waiting') {
       this.fishingPanelEl.classList.remove('state-bite');
-      if (this.fishStatusEl) this.fishStatusEl.textContent = '찌를 지켜보는 중...';
-      if (this.fishKeyHintEl) this.fishKeyHintEl.textContent = '취소';
+      this.fishingPanelEl.classList.toggle('state-cancel-arm', Boolean(fishState.cancelArmed));
+      if (this.fishStatusEl) {
+        this.fishStatusEl.textContent = fishState.cancelArmed
+          ? '한 번 더 누르면 거두기'
+          : `찌를 지켜보는 중... (${fishState.remainingCatches}/${fishState.maxCatches})`;
+      }
+      if (this.fishKeyHintEl) {
+        this.fishKeyHintEl.textContent = fishState.cancelArmed ? '다시 F / 탭' : 'ESC 취소';
+      }
       if (this.fishWaitFillEl) {
         this.fishWaitFillEl.classList.remove('hidden');
         this.fishWaitFillEl.style.width = `${Math.round(fishState.waitProgress * 100)}%`;
       }
       this.fishSweetSpotEl?.classList.add('hidden');
+      this.fishPerfectSpotEl?.classList.add('hidden');
       this.fishMarkerEl?.classList.add('hidden');
     } else {
       this.fishingPanelEl.classList.add('state-bite');
-      if (this.fishStatusEl) this.fishStatusEl.textContent = `입질! 지금 당기세요! (${fishState.remaining.toFixed(1)}s)`;
+      this.fishingPanelEl.classList.remove('state-cancel-arm');
+      if (this.fishStatusEl) {
+        this.fishStatusEl.textContent = `입질! 황금 구간 = 완벽! (${fishState.remaining.toFixed(1)}s)`;
+      }
       if (this.fishKeyHintEl) this.fishKeyHintEl.textContent = 'F / 사용·배치!';
       this.fishWaitFillEl?.classList.add('hidden');
       if (this.fishSweetSpotEl) {
         this.fishSweetSpotEl.classList.remove('hidden');
         this.fishSweetSpotEl.style.left = `${(fishState.zoneStart * 100).toFixed(1)}%`;
         this.fishSweetSpotEl.style.width = `${((fishState.zoneEnd - fishState.zoneStart) * 100).toFixed(1)}%`;
+      }
+      if (this.fishPerfectSpotEl) {
+        this.fishPerfectSpotEl.classList.remove('hidden');
+        this.fishPerfectSpotEl.style.left = `${(fishState.perfectStart * 100).toFixed(1)}%`;
+        this.fishPerfectSpotEl.style.width = `${((fishState.perfectEnd - fishState.perfectStart) * 100).toFixed(1)}%`;
       }
       if (this.fishMarkerEl) {
         this.fishMarkerEl.classList.remove('hidden');

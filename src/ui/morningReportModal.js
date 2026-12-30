@@ -1,0 +1,164 @@
+import { ITEMS } from '../config/constants.js';
+import { getIconSvg } from './icons.js';
+
+/**
+ * Morning Sleep Settlement Receipt Modal.
+ * Shows itemized shipping bin earnings (base + 1.5x featured bonus) and daily world growth summary.
+ */
+export class MorningReportModal {
+  constructor(callbacks = {}) {
+    this.callbacks = callbacks;
+    this.isOpen = false;
+
+    this.backdrop = document.getElementById('morning-report-modal');
+    this.dayTitleEl = document.getElementById('mr-day-title');
+    this.featuredEl = document.getElementById('mr-featured-badge');
+    this.bodyEl = document.getElementById('mr-body');
+    this.confirmBtn = document.getElementById('mr-confirm-btn');
+
+    if (this.confirmBtn) {
+      this.confirmBtn.addEventListener('click', () => this.close());
+    }
+    if (this.backdrop) {
+      this.backdrop.addEventListener('click', (e) => {
+        if (e.target === this.backdrop) this.close();
+      });
+    }
+  }
+
+  open(report) {
+    if (!this.backdrop || !report) return;
+    this.isOpen = true;
+    this.render(report);
+    this.backdrop.classList.remove('hidden');
+    this.callbacks.onOpenChange?.(true);
+  }
+
+  close() {
+    if (!this.isOpen) return;
+    this.isOpen = false;
+    this.backdrop?.classList.add('hidden');
+    this.callbacks.onOpenChange?.(false);
+  }
+
+  render(report) {
+    const {
+      day = 1,
+      settled = {},
+      cropGrowth = {},
+      regenOres = 0,
+      recoveredFishingSpots = 0,
+      nextFeaturedItemId = 'wheat',
+      newGold = 0,
+    } = report;
+
+    if (this.dayTitleEl) {
+      this.dayTitleEl.textContent = `Day ${day} 아침 정산 영수증`;
+    }
+
+    const nextFeat = ITEMS[nextFeaturedItemId];
+    if (this.featuredEl) {
+      this.featuredEl.innerHTML = `오늘 1.5× 시세: <span class="inline-svg">${getIconSvg(nextFeaturedItemId)}</span> <strong>${nextFeat?.name || '황금 밀'}</strong>`;
+    }
+
+    if (!this.bodyEl) return;
+    const items = settled.items || [];
+
+    let shippingHtml = '';
+    if (items.length > 0) {
+      const rowsHtml = items
+        .map(
+          (item) => `
+          <div class="mr-row ${item.isFeatured ? 'is-featured' : ''}">
+            <div class="mr-item-name">
+              <span class="mr-icon">${getIconSvg(item.id)}</span>
+              <span>${item.name}</span>
+              ${item.isFeatured ? '<span class="feat-tag">1.5×</span>' : ''}
+            </div>
+            <div class="mr-qty">×${item.qty}</div>
+            <div class="mr-base">${item.baseTotal.toLocaleString()} G</div>
+            <div class="mr-bonus ${item.bonusTotal > 0 ? 'has-bonus' : ''}">
+              ${item.bonusTotal > 0 ? `+${item.bonusTotal.toLocaleString()} G` : '—'}
+            </div>
+            <div class="mr-row-total">${item.total.toLocaleString()} G</div>
+          </div>
+        `
+        )
+        .join('');
+
+      shippingHtml = `
+        <div class="mr-section">
+          <div class="mr-sec-title">출하함 정산 내역 (${settled.totalItems || 0}개)</div>
+          <div class="mr-table">
+            <div class="mr-row mr-head">
+              <div>품목</div>
+              <div>수량</div>
+              <div>기본 수익</div>
+              <div>시세 보너스</div>
+              <div>정산액</div>
+            </div>
+            ${rowsHtml}
+          </div>
+          <div class="mr-total-bar">
+            <div class="mr-total-meta">
+              <span>기본 합계 <strong>${(settled.totalBaseGold || 0).toLocaleString()} G</strong></span>
+              ${
+                (settled.totalBonusGold || 0) > 0
+                  ? `<span class="mr-bonus-pill">1.5× 시세 보너스 +${settled.totalBonusGold.toLocaleString()} G</span>`
+                  : ''
+              }
+            </div>
+            <div class="mr-grand-total">+${(settled.totalGold || 0).toLocaleString()} G</div>
+          </div>
+        </div>
+      `;
+    } else {
+      shippingHtml = `
+        <div class="mr-empty-ship">
+          <div class="mr-empty-title">전날 출하함에 담긴 품목이 없습니다</div>
+          <div class="mr-empty-sub">밭·광맥 근처 출하함에 수확물을 넣으면 아침에 1.5× 시세 보너스와 함께 자동 정산됩니다.</div>
+        </div>
+      `;
+    }
+
+    const growthChips = [];
+    if ((cropGrowth.ripenedWheat || 0) > 0) {
+      growthChips.push(`<span class="mr-chip chip-crop">황금 밀 수확 가능 ${cropGrowth.ripenedWheat}칸</span>`);
+    }
+    if ((cropGrowth.spawnedPumpkins || 0) > 0) {
+      growthChips.push(`<span class="mr-chip chip-pumpkin">호박 열매 결실 ${cropGrowth.spawnedPumpkins}개</span>`);
+    }
+    if ((cropGrowth.maturedPumpkins || 0) > 0) {
+      growthChips.push(`<span class="mr-chip chip-crop">호박 덩굴 성숙 ${cropGrowth.maturedPumpkins}칸</span>`);
+    }
+    if ((cropGrowth.fruitingApples || 0) > 0) {
+      growthChips.push(`<span class="mr-chip chip-apple">사과나무 열매 ${cropGrowth.fruitingApples}그루</span>`);
+    }
+    if ((cropGrowth.maturedApples || 0) > 0) {
+      growthChips.push(`<span class="mr-chip chip-crop">사과나무 성장 ${cropGrowth.maturedApples}그루</span>`);
+    }
+    if ((cropGrowth.filledTraps || 0) > 0) {
+      growthChips.push(`<span class="mr-chip chip-water">통발 어획 완료 ${cropGrowth.filledTraps}개</span>`);
+    }
+    if (regenOres > 0) {
+      growthChips.push(`<span class="mr-chip chip-ore">고원 광맥 재생성 ${regenOres}곳</span>`);
+    }
+    if (recoveredFishingSpots > 0) {
+      growthChips.push(`<span class="mr-chip chip-water">잔교 어장 회복 ${recoveredFishingSpots}곳</span>`);
+    }
+    if (growthChips.length === 0) {
+      growthChips.push(`<span class="mr-chip">새로운 아침이 시작되었습니다 · 오늘의 시세를 확인하세요!</span>`);
+    }
+
+    this.bodyEl.innerHTML = `
+      ${shippingHtml}
+      <div class="mr-section">
+        <div class="mr-sec-title">간밤에 일어난 변화</div>
+        <div class="mr-chip-grid">${growthChips.join('')}</div>
+      </div>
+      <div class="mr-balance-line">
+        현재 보유 자금 <strong>${newGold.toLocaleString()} G</strong>
+      </div>
+    `;
+  }
+}

@@ -200,6 +200,12 @@ export class AudioManager {
     this._playTone(980, 1180, 0.12, 'sine', 0.18, 0.08);
   }
 
+  playPerfectCatch() {
+    this._playTone(659.25, 880.0, 0.13, 'triangle', 0.24);
+    this._playTone(880.0, 1174.66, 0.16, 'sine', 0.22, 0.06);
+    this._playTone(1318.51, 1567.98, 0.24, 'triangle', 0.2, 0.12);
+  }
+
   // ===== Lazy-Loaded MP3 BGM Crossfade =====
   _ensureAudio(key) {
     const entry = this.tracks[key];

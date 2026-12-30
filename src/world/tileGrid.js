@@ -318,6 +318,20 @@ export class TileGridSystem {
     this.trapReadyInst = new THREE.InstancedMesh(trapReadyGeom, trapReadyMat, 128);
     this.trapReadyInst.frustumCulled = false;
     this.trapReadyInst.count = 0;
+
+    // Bright floating golden buoy/diamond marker above ready fish traps (clear 3D signal)
+    const trapMarkerGeom = new THREE.OctahedronGeometry(0.28, 0);
+    trapMarkerGeom.scale(0.88, 1.32, 0.88);
+    const trapMarkerMat = new THREE.MeshStandardMaterial({
+      color: 0xffe45e,
+      emissive: 0xd99b18,
+      emissiveIntensity: 0.9,
+      flatShading: true,
+      roughness: 0.25,
+    });
+    this.trapMarkerInst = new THREE.InstancedMesh(trapMarkerGeom, trapMarkerMat, 128);
+    this.trapMarkerInst.frustumCulled = false;
+    this.trapMarkerInst.count = 0;
     this._readyTrapAnchors = [];
 
     this.group.add(
@@ -340,7 +354,8 @@ export class TileGridSystem {
       this.binLidInst,
       this.trapBodyInst,
       this.trapFloatInst,
-      this.trapReadyInst
+      this.trapReadyInst,
+      this.trapMarkerInst
     );
   }
 
@@ -931,7 +946,7 @@ export class TileGridSystem {
         return {
           valid: true,
           mode: 'interact',
-          reason: spaced ? '빨간 사과 수확! (3×3 여유 +1 보너스)' : '빨간 사과 수확!',
+          reason: spaced ? '빨간 사과 수확! (3×3 간격 확보 · 3개)' : '빨간 사과 수확! (간격 좁음 · 1개)',
         };
       }
       if (existing.obj === 'pumpkin') {
@@ -1006,8 +1021,8 @@ export class TileGridSystem {
         mode: nearby === 0 ? 'valid' : 'warn',
         reason:
           nearby === 0
-            ? '사과 묘목 식재 (3×3 간격 양호 · 매일 3개 수확)'
-            : `사과 묘목 식재 (주의: 주변 과수 ${nearby}그루 · 3×3 권장)`,
+            ? '사과 묘목 식재 (3×3 간격 확보 · 매일 3개 수확)'
+            : `사과 묘목 식재 (주의: 주변 과수 ${nearby}그루 · 1개 수확)`,
       };
     }
 
@@ -1389,7 +1404,7 @@ export class TileGridSystem {
           changedCenters.push([wx, wz]);
         } else if (existing.obj === 'apple_tree' && existing.stage >= 3) {
           const spaced = this._countNearbyAppleTrees(tx, tz) === 0;
-          const qty = spaced ? 3 : 2;
+          const qty = spaced ? 3 : 1;
           existing.stage = 2; // Perennial stays mature and fruits again tomorrow!
           harvested.apple += qty;
           actedCount++;
@@ -1500,11 +1515,12 @@ export class TileGridSystem {
   /**
    * Called on Sleep / New Day:
    *  - Wheat ripens in 1 day.
-   *  - Pumpkin vines mature -> each mature vine spawns 1 'pumpkin_fruit' on an empty adjacent tilled tile!
+   *  - Pumpkin vines mature on Day 1 (0/1 -> 2), then ALREADY-mature vines spawn 1 'pumpkin_fruit' from the next day onward!
    *  - Apple trees mature (0/1 -> 2) and mature perennial trees bear red apples every day (2 -> 3)!
    */
   advanceDay(day = 1) {
     let ripenedWheat = 0;
+    let maturedPumpkins = 0;
     let spawnedPumpkins = 0;
     let fruitingApples = 0;
     let maturedApples = 0;
@@ -1517,8 +1533,13 @@ export class TileGridSystem {
         t.stage = 2;
         ripenedWheat++;
       } else if (t.floor === 'tilled_soil' && t.obj === 'pumpkin') {
-        if (t.stage < 2) t.stage = 2;
-        maturePumpkins.push([k, t]);
+        if (t.stage >= 2) {
+          // Only vines that were ALREADY mature before this morning spawn a pumpkin fruit
+          maturePumpkins.push([k, t]);
+        } else {
+          t.stage = 2;
+          maturedPumpkins++;
+        }
       } else if (t.obj === 'apple_tree') {
         if (t.stage < 2) {
           t.stage = 2;
@@ -1559,9 +1580,18 @@ export class TileGridSystem {
       spawnedPumpkins++;
     }
 
-    const total = ripenedWheat + spawnedPumpkins + fruitingApples + maturedApples + filledTraps;
+    const total =
+      ripenedWheat + maturedPumpkins + spawnedPumpkins + fruitingApples + maturedApples + filledTraps;
     if (total > 0) this.rebuildVisuals();
-    return { ripenedWheat, spawnedPumpkins, fruitingApples, maturedApples, filledTraps, total };
+    return {
+      ripenedWheat,
+      maturedPumpkins,
+      spawnedPumpkins,
+      fruitingApples,
+      maturedApples,
+      filledTraps,
+      total,
+    };
   }
 
   updateAnimations(elapsedTime) {
@@ -1576,8 +1606,18 @@ export class TileGridSystem {
       d.scale.set(sc, 1, sc);
       d.updateMatrix();
       this.trapReadyInst.setMatrixAt(i, d.matrix);
+
+      // Floating golden buoy/sparkle diamond well above the trap so it stands out clearly
+      const mBob = Math.sin(elapsedTime * 4.4 + a.phase) * 0.18;
+      const mPulse = 0.95 + Math.sin(elapsedTime * 5.2 + a.phase) * 0.18;
+      d.position.set(a.wx, a.y + 1.05 + mBob, a.wz);
+      d.rotation.set(0, elapsedTime * 2.1 + a.phase, 0);
+      d.scale.set(mPulse, mPulse, mPulse);
+      d.updateMatrix();
+      this.trapMarkerInst.setMatrixAt(i, d.matrix);
     }
     this.trapReadyInst.instanceMatrix.needsUpdate = true;
+    this.trapMarkerInst.instanceMatrix.needsUpdate = true;
   }
 
   rebuildVisuals() {
@@ -1704,7 +1744,11 @@ export class TileGridSystem {
           d.rotation.set(0, 0, 0);
           d.scale.set(1, 1, 1);
           d.updateMatrix();
-          this.trapReadyInst.setMatrixAt(cTrapReady++, d.matrix);
+          this.trapReadyInst.setMatrixAt(cTrapReady, d.matrix);
+          d.position.set(wx, ringY + 1.05, wz);
+          d.updateMatrix();
+          this.trapMarkerInst.setMatrixAt(cTrapReady, d.matrix);
+          cTrapReady++;
           this._readyTrapAnchors.push({ wx, y: ringY, wz, phase: tx * 0.9 + tz * 1.3 });
         }
       }
@@ -1730,6 +1774,7 @@ export class TileGridSystem {
     this.trapBodyInst.count = cTrap;
     this.trapFloatInst.count = cTrap;
     this.trapReadyInst.count = cTrapReady;
+    this.trapMarkerInst.count = cTrapReady;
 
     this.soilInst.instanceMatrix.needsUpdate = true;
     this.pathInst.instanceMatrix.needsUpdate = true;
@@ -1751,5 +1796,6 @@ export class TileGridSystem {
     this.trapBodyInst.instanceMatrix.needsUpdate = true;
     this.trapFloatInst.instanceMatrix.needsUpdate = true;
     this.trapReadyInst.instanceMatrix.needsUpdate = true;
+    this.trapMarkerInst.instanceMatrix.needsUpdate = true;
   }
 }

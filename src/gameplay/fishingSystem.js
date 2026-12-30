@@ -5,10 +5,15 @@ import * as THREE from 'three';
  *
  * Flow:
  *  idle -> cast() -> waiting (1.0 ~ 3.0s) -> bite (1-tap timing bar, 4.2s generous window) -> idle
- *  - Success inside sweet spot: catches 'river_fish' (80%) or 'silver_trout' (20%).
+ *  - Per-pier daily fish stock (4 catches/day per pier tile, restored on sleep).
+ *  - Sweet spot inside timing bar catches 'river_fish' (85%) or 'silver_trout' (15%).
+ *  - Narrow 'perfect' core (~10% width) boosts 'silver_trout' chance (55%) with bonus flair.
+ *  - Waiting state guards against accidental F-mashing (requires double-tap confirm or ESC).
  *  - Miss / timeout / early cancel: zero penalty, gentle feedback.
- *  - Moving away (>1.9u) cancels safely without penalty.
+ *  - Moving away (>2.25u) cancels safely without penalty.
  */
+export const MAX_DAILY_CATCHES_PER_PIER = 4;
+
 export class FishingSystem {
   constructor(worldRoot, callbacks = {}) {
     this.worldRoot = worldRoot;
@@ -20,12 +25,22 @@ export class FishingSystem {
     this.waitDuration = 2.0;
     this.biteTimeout = 4.2;
 
+    // Anti-mash cancel guard while waiting for a bite
+    this.waitInputGuard = 0.45;
+    this.cancelArmed = false;
+    this.cancelArmTimer = 0;
+
+    // Per-pier-tile daily catch count ("tx,tz" -> number)
+    this.pierDailyCatches = new Map();
+
     // Timing bar cursor oscillates smoothly in [0, 1]
-    this.markerPos = 0.08;
+    this.markerPos = 0.04;
     this.markerDir = 1;
     this.markerSpeed = 1.25;
-    this.zoneStart = 0.34;
-    this.zoneEnd = 0.74;
+    this.zoneStart = 0.36;
+    this.zoneEnd = 0.72;
+    this.perfectStart = 0.49;
+    this.perfectEnd = 0.59;
 
     this.bobberPos = new THREE.Vector3();
     this._tipTmp = new THREE.Vector3();
@@ -34,6 +49,46 @@ export class FishingSystem {
 
   get isActive() {
     return this.state !== 'idle';
+  }
+
+  _spotKey(tx, tz) {
+    return `${tx},${tz}`;
+  }
+
+  getRemainingCatches(tx, tz) {
+    const used = this.pierDailyCatches.get(this._spotKey(tx, tz)) || 0;
+    return Math.max(0, MAX_DAILY_CATCHES_PER_PIER - used);
+  }
+
+  isSpotExhausted(tx, tz) {
+    return this.getRemainingCatches(tx, tz) <= 0;
+  }
+
+  resetDailySpots() {
+    const recovered = this.pierDailyCatches.size;
+    this.pierDailyCatches.clear();
+    return recovered;
+  }
+
+  loadState(saved) {
+    this.pierDailyCatches.clear();
+    const map = saved?.pierDailyCatches;
+    if (map && typeof map === 'object') {
+      for (const [k, v] of Object.entries(map)) {
+        const n = Math.floor(Number(v));
+        if (Number.isFinite(n) && n > 0) {
+          this.pierDailyCatches.set(k, Math.min(MAX_DAILY_CATCHES_PER_PIER, n));
+        }
+      }
+    }
+  }
+
+  serialize() {
+    const out = {};
+    for (const [k, v] of this.pierDailyCatches.entries()) {
+      if (v > 0) out[k] = v;
+    }
+    return { pierDailyCatches: out };
   }
 
   _build3DVisuals() {
@@ -93,17 +148,27 @@ export class FishingSystem {
 
   start(spot) {
     if (!spot) return false;
+    if (this.isSpotExhausted(spot.tx, spot.tz)) {
+      this.callbacks.onExhausted?.(spot);
+      return false;
+    }
     this.spot = { ...spot };
     this.state = 'waiting';
     this.timer = 0;
     this.waitDuration = 1.0 + Math.random() * 2.0; // 1~3 seconds bite wait
-    this.markerPos = 0.06;
+    this.cancelArmed = false;
+    this.cancelArmTimer = 0;
+    this.markerPos = 0.04;
     this.markerDir = 1;
-    this.markerSpeed = 1.2 + Math.random() * 0.28;
-    // Slight variety in sweet spot position while staying generous (0.40 width)
-    const start = 0.24 + Math.random() * 0.18;
+    this.markerSpeed = 1.22 + Math.random() * 0.28;
+    // Place sweet spot (0.36 width) slightly right so players react instead of instant-hitting
+    const start = 0.36 + Math.random() * 0.2;
     this.zoneStart = start;
-    this.zoneEnd = start + 0.4;
+    this.zoneEnd = start + 0.36;
+    // Narrow 0.10-width golden 'perfect' band nestled inside the sweet spot
+    const pOffset = 0.06 + Math.random() * 0.14;
+    this.perfectStart = this.zoneStart + pOffset;
+    this.perfectEnd = this.perfectStart + 0.1;
 
     this.bobberPos.set(spot.waterX, spot.waterY + 0.04, spot.waterZ);
     this.bobber.position.copy(this.bobberPos);
@@ -118,37 +183,65 @@ export class FishingSystem {
     if (this.state === 'idle') return;
     this.state = 'idle';
     this.spot = null;
+    this.cancelArmed = false;
+    this.cancelArmTimer = 0;
     this.group.visible = false;
     this.callbacks.onCancel?.(reason);
   }
 
   /**
    * Single-tap timing input during active fishing.
-   * Returns { handled, outcome: 'cancel'|'catch'|'miss', fishId? }
+   * Returns { handled, outcome: 'guard'|'arm_cancel'|'cancel'|'catch'|'miss', fishId?, isPerfect?, remainingCatches? }
    */
   handleInput() {
     if (this.state === 'idle') return { handled: false };
 
     if (this.state === 'waiting') {
+      // Prevent accidental F-mashing from canceling immediately after cast
+      if (this.timer < this.waitInputGuard) {
+        return { handled: true, outcome: 'guard' };
+      }
+      if (!this.cancelArmed) {
+        this.cancelArmed = true;
+        this.cancelArmTimer = 1.6;
+        this.callbacks.onCancelArmed?.(this.spot);
+        return { handled: true, outcome: 'arm_cancel' };
+      }
       const spot = this.spot;
       this.state = 'idle';
       this.spot = null;
+      this.cancelArmed = false;
+      this.cancelArmTimer = 0;
       this.group.visible = false;
       this.callbacks.onCancel?.('입질이 오기 전에 낚싯대를 거두었습니다.', spot);
       return { handled: true, outcome: 'cancel' };
     }
 
     // state === 'bite'
+    const isPerfect =
+      this.markerPos >= this.perfectStart && this.markerPos <= this.perfectEnd;
     const hit = this.markerPos >= this.zoneStart && this.markerPos <= this.zoneEnd;
     const spot = this.spot;
     this.state = 'idle';
     this.spot = null;
+    this.cancelArmed = false;
+    this.cancelArmTimer = 0;
     this.group.visible = false;
 
     if (hit) {
-      const fishId = Math.random() < 0.2 ? 'silver_trout' : 'river_fish';
-      this.callbacks.onCatch?.(fishId, spot);
-      return { handled: true, outcome: 'catch', fishId };
+      const fishId = isPerfect
+        ? Math.random() < 0.55
+          ? 'silver_trout'
+          : 'river_fish'
+        : Math.random() < 0.15
+          ? 'silver_trout'
+          : 'river_fish';
+      const key = this._spotKey(spot.tx, spot.tz);
+      const nextCount = (this.pierDailyCatches.get(key) || 0) + 1;
+      this.pierDailyCatches.set(key, Math.min(MAX_DAILY_CATCHES_PER_PIER, nextCount));
+      const remainingCatches = this.getRemainingCatches(spot.tx, spot.tz);
+      this.callbacks.onCatch?.(fishId, spot, { isPerfect, remainingCatches });
+      return { handled: true, outcome: 'catch', fishId, isPerfect, remainingCatches };
     }
 
     this.callbacks.onMiss?.('타이밍이 살짝 빗나갔습니다! (페널티 없음)', spot);
@@ -162,7 +255,9 @@ export class FishingSystem {
     if (this.state !== 'waiting' || !this.spot) return false;
     this.state = 'bite';
     this.timer = 0;
-    this.markerPos = 0.08;
+    this.cancelArmed = false;
+    this.cancelArmTimer = 0;
+    this.markerPos = 0.04;
     this.markerDir = 1;
     this.callbacks.onBite?.(this.spot);
     return true;
@@ -171,7 +266,7 @@ export class FishingSystem {
   update(dt, elapsedTime, playerPos, playerYaw, rodTipPos = null) {
     if (this.state === 'idle' || !this.spot) return;
 
-    // Auto-cancel harmlessly if the player walks away from the pier edge
+    // Auto-cancel harmlessly if the player walks away from the pier edge (>2.25u)
     const distFromAnchor = Math.hypot(playerPos.x - this.spot.anchorX, playerPos.z - this.spot.anchorZ);
     if (distFromAnchor > 2.25) {
       this.cancel('자리에서 벗어나 낚시를 거두었습니다.');
@@ -181,6 +276,13 @@ export class FishingSystem {
     this.timer += dt;
 
     if (this.state === 'waiting') {
+      if (this.cancelArmed) {
+        this.cancelArmTimer -= dt;
+        if (this.cancelArmTimer <= 0) {
+          this.cancelArmed = false;
+          this.cancelArmTimer = 0;
+        }
+      }
       const bob = Math.sin(elapsedTime * 3.4) * 0.05;
       this.bobber.position.set(this.spot.waterX, this.spot.waterY + 0.04 + bob, this.spot.waterZ);
       const rScale = 0.8 + ((elapsedTime * 0.7) % 1) * 1.45;
@@ -190,6 +292,8 @@ export class FishingSystem {
       if (this.timer >= this.waitDuration) {
         this.state = 'bite';
         this.timer = 0;
+        this.cancelArmed = false;
+        this.cancelArmTimer = 0;
         this.callbacks.onBite?.(this.spot);
       }
     } else if (this.state === 'bite') {
@@ -250,13 +354,19 @@ export class FishingSystem {
       this.state === 'waiting' ? Math.min(1, this.timer / Math.max(0.01, this.waitDuration)) : 1;
     const remaining =
       this.state === 'bite' ? Math.max(0, this.biteTimeout - this.timer) : 0;
+    const remainingCatches = this.spot ? this.getRemainingCatches(this.spot.tx, this.spot.tz) : 0;
     return {
       state: this.state,
       waitProgress,
+      cancelArmed: this.cancelArmed,
       markerPos: this.markerPos,
       zoneStart: this.zoneStart,
       zoneEnd: this.zoneEnd,
+      perfectStart: this.perfectStart,
+      perfectEnd: this.perfectEnd,
       remaining,
+      remainingCatches,
+      maxCatches: MAX_DAILY_CATCHES_PER_PIER,
     };
   }
 }

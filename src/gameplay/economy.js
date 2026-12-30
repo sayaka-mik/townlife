@@ -169,22 +169,54 @@ export class EconomySystem {
 
   settleShippingBinOnSleep() {
     let totalGold = 0;
+    let totalBaseGold = 0;
+    let totalBonusGold = 0;
     let totalItems = 0;
+    const items = [];
     const breakdown = [];
     for (const [id, qty] of Object.entries(this.shippingQueue)) {
       if (qty <= 0) continue;
-      const earned = qty * this.getSellUnitPrice(id);
+      const def = ITEMS[id];
+      const baseUnit = def?.sellPrice || 0;
+      const unitPrice = this.getSellUnitPrice(id);
+      const isFeatured = id === this.featuredItemId;
+      const baseTotal = baseUnit * qty;
+      const earned = unitPrice * qty;
+      const bonusTotal = earned - baseTotal;
       totalGold += earned;
+      totalBaseGold += baseTotal;
+      totalBonusGold += bonusTotal;
       totalItems += qty;
-      breakdown.push(`${ITEMS[id]?.short || id} ×${qty} (${earned}G)`);
+      items.push({
+        id,
+        name: def?.name || id,
+        short: def?.short || id,
+        qty,
+        baseUnit,
+        unitPrice,
+        baseTotal,
+        bonusTotal,
+        total: earned,
+        isFeatured,
+      });
+      breakdown.push(`${def?.short || id} ×${qty} (${earned}G)`);
     }
+    const settledFeaturedId = this.featuredItemId;
     this.shippingQueue = {};
     if (totalGold > 0) {
       this.gold += totalGold;
       this.stats.totalEarned += totalGold;
       this.stats.totalShipped += totalItems;
     }
-    return { totalGold, totalItems, breakdown };
+    return {
+      totalGold,
+      totalBaseGold,
+      totalBonusGold,
+      totalItems,
+      featuredItemId: settledFeaturedId,
+      items,
+      breakdown,
+    };
   }
 
   getNextToolUpgrade() {

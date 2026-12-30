@@ -275,7 +275,13 @@ export class MobileControls {
     this.useBtn.classList.toggle('fishing-bite', isBite);
     const lbl = this.useBtn.querySelector('.m-btn-label');
     if (lbl) {
-      lbl.textContent = isBite ? '당기기!' : fishState?.state === 'waiting' ? '거두기' : '사용·배치';
+      lbl.textContent = isBite
+        ? '당기기!'
+        : fishState?.state === 'waiting'
+          ? fishState.cancelArmed
+            ? '다시 눌러 취소'
+            : '대기 중'
+          : '사용·배치';
     }
   }
 }

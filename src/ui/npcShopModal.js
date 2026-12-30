@@ -164,8 +164,8 @@ export class NpcShopModal {
 
     const seedCatalog = [
       { id: 'wheat_seed', desc: '1일 성장 황금 밀', bulk: 5 },
-      { id: 'pumpkin_seed', desc: '성숙 후 인접 빈 경작지에 매일 열매 생성', bulk: 5 },
-      { id: 'apple_sapling', desc: '다년생 과수 · 3×3 간격 확보 시 매일 3개 수확', bulk: 3 },
+      { id: 'pumpkin_seed', desc: '1일 성숙 → 다음 날부터 인접 빈 경작지에 열매 결실', bulk: 5 },
+      { id: 'apple_sapling', desc: '다년생 과수 · 3×3 간격 시 매일 3개 (좁으면 1개)', bulk: 3 },
     ];
     for (const sc of seedCatalog) {
       const def = ITEMS[sc.id];
@@ -341,7 +341,23 @@ export class NpcShopModal {
         <button class="secondary-btn compact-btn" id="btn-new-seed" type="button">새 시드 월드</button>
       </div>
     `;
-    seedSec.querySelector('#btn-new-seed').addEventListener('click', () => {
+    const seedBtn = seedSec.querySelector('#btn-new-seed');
+    let seedArmed = false;
+    let seedTimer = null;
+    seedBtn.addEventListener('click', () => {
+      if (!seedArmed) {
+        seedArmed = true;
+        seedBtn.textContent = '다시 클릭해 확인';
+        seedBtn.classList.add('confirm-armed');
+        if (seedTimer) clearTimeout(seedTimer);
+        seedTimer = setTimeout(() => {
+          seedArmed = false;
+          seedBtn.textContent = '새 시드 월드';
+          seedBtn.classList.remove('confirm-armed');
+        }, 4000);
+        return;
+      }
+      if (seedTimer) clearTimeout(seedTimer);
       this.close();
       this.callbacks.onNewSeedWorld?.();
     });

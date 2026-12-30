@@ -66,8 +66,8 @@ export const ITEMS = {
     name: '사과 묘목',
     short: '묘목',
     category: 'seed',
-    buyPrice: 120,
-    sellPrice: 60,
+    buyPrice: 220,
+    sellPrice: 110,
     icon: '🌳',
   },
   apple: {
