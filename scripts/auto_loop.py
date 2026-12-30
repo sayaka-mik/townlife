@@ -388,11 +388,20 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="TownLife autonomous Builder <-> Reviewer loop")
     parser.add_argument("--cycles", type=int, default=5, help="Number of cycles to run (default: 5)")
     parser.add_argument("--builder-model", default="gemini-helium-high", help="Model ID for Builder")
-    parser.add_argument("--reviewer-model", default="claude-opus-5-5-low", help="Model ID for Reviewer (cycles 1..N-1)")
+    parser.add_argument(
+        "--reviewer-model",
+        default="gemini-4-neon-medium",
+        help="Model ID for Reviewer (cycles 1..N-1; default: gemini-4-neon-medium to conserve Claude quota)",
+    )
     parser.add_argument(
         "--final-reviewer-model",
         default="claude-opus-5-5-medium",
         help="Model ID for Reviewer on the final cycle (default: claude-opus-5-5-medium)",
+    )
+    parser.add_argument(
+        "--fallback-reviewer-model",
+        default="gemini-4-neon-high",
+        help="Fallback Reviewer model if final/primary Reviewer hits quota (default: gemini-4-neon-high)",
     )
     parser.add_argument("--builder-timeout", default="12m", help="Per-turn timeout for Builder (default: 12m)")
     parser.add_argument("--reviewer-timeout", default="6m", help="Per-turn timeout for Reviewer (default: 6m)")
@@ -566,7 +575,20 @@ def main() -> int:
                 dry_run=args.dry_run,
             )
             if rc_r != 0:
-                log_line(f"[Cycle {idx}] Reviewer exited with rc={rc_r}. See {r_log}")
+                log_line(f"[Cycle {idx}] Reviewer ({reviewer_model}) exited with rc={rc_r}. See {r_log}")
+                if looks_like_quota_error(f"{out_r}\n{err_r}") and args.fallback_reviewer_model and args.fallback_reviewer_model != reviewer_model:
+                    log_line(f"[Cycle {idx}] Retrying Reviewer with fallback model ({args.fallback_reviewer_model})...")
+                    fb_log = LOG_DIR / f"cycle_{idx}_reviewer_fallback.log"
+                    rc_r, out_r, err_r = run_agy(
+                        prompt=r_prompt,
+                        model=args.fallback_reviewer_model,
+                        timeout_str=args.reviewer_timeout,
+                        mode="plan",
+                        log_path=fb_log,
+                        dry_run=args.dry_run,
+                    )
+            if rc_r != 0:
+                log_line(f"[Cycle {idx}] Reviewer failed with rc={rc_r}.")
                 if looks_like_quota_error(f"{out_r}\n{err_r}"):
                     log_line("[STOP] Quota or rate limit detected during Reviewer turn.")
                     if not args.dry_run:
