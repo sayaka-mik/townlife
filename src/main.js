@@ -336,6 +336,7 @@ class TownLifeApp {
     // 5. UI Systems (HUD, 2-Tab Hotbar, NPC Standing Shop Modal, 2D Map, Mobile Controls, F3 Debug)
     this.activeTabIdx = 0;
     this.activeSlotIdx = 0;
+    this._lastActiveSlotIdx = 0;
     this.isSleeping = false;
     this.input = { forward: false, backward: false, left: false, right: false, analogX: 0, analogY: 0 };
 
@@ -569,6 +570,14 @@ class TownLifeApp {
       },
       onCameraPopoverToggle: (opened) => {
         if (opened) this.cameraController.unlockPointer();
+      },
+      onTogglePointerLock: () => {
+        if (this.cameraController.isLocked) {
+          this.cameraController.unlockPointer();
+          this.hud.showToast('포인터 잠금 해제 (우클릭 드래그로 회전)');
+        } else {
+          this.cameraController.requestLock();
+        }
       },
     });
     this.mobileControls.syncCameraInvertSettings(this.cameraController.getInvertSettings());
@@ -898,8 +907,8 @@ class TownLifeApp {
   }
 
   _computeContextHint(activeSlot, cursorEval, inter, liveAim) {
-    if (this.fishing.isActive) return null;
-    const slotId = activeSlot?.id;
+    if (this.fishing.isActive || !activeSlot) return null;
+    const slotId = activeSlot.id;
 
     // 1. Check targeted tile for mismatched tool tips (ripe crop / ready trap / empty tilled soil)
     if (cursorEval && Number.isFinite(cursorEval.tx) && Number.isFinite(cursorEval.tz)) {
@@ -951,6 +960,11 @@ class TownLifeApp {
     return [...FIXED_TOOL_SLOTS, ...tab.slots];
   }
 
+  _getActiveSlot() {
+    if (this.activeSlotIdx < 0) return null;
+    return this._getVisibleSlots()[this.activeSlotIdx] || null;
+  }
+
   _toggleHotbarTab(playSound = true) {
     const nextIdx = (this.activeTabIdx + 1) % HOTBAR_TABS.length;
     this._setHotbarTab(nextIdx, playSound);
@@ -961,8 +975,8 @@ class TownLifeApp {
     const slots = this._getVisibleSlots();
     if (this.activeSlotIdx >= slots.length) this.activeSlotIdx = slots.length - 1;
     this.hud.setHotbarTab(this.activeTabIdx);
-    const slot = slots[this.activeSlotIdx];
-    this.player.setEquippedTool(slot.id);
+    const slot = this._getActiveSlot();
+    this.player.setEquippedTool(slot ? slot.id : 'barehand');
     if (playSound) {
       this.audio.playUiClick();
       const tab = HOTBAR_TABS[this.activeTabIdx];
@@ -976,8 +990,36 @@ class TownLifeApp {
 
   _selectSlot(idx, playSound = true) {
     const slots = this._getVisibleSlots();
+    if (idx === -1) {
+      // Barehand button / key 0/` toggles between barehand and previous tool
+      if (this.activeSlotIdx === -1) {
+        const restoreIdx = Math.max(0, Math.min(slots.length - 1, this._lastActiveSlotIdx || 0));
+        this.activeSlotIdx = restoreIdx;
+        this.player.setEquippedTool(slots[restoreIdx].id);
+        if (playSound) this.audio.playUiClick();
+      } else {
+        this._lastActiveSlotIdx = this.activeSlotIdx;
+        this.activeSlotIdx = -1;
+        this.player.setEquippedTool('barehand');
+        if (playSound) {
+          this.audio.playUiClick();
+          this.hud.showToast('맨손 모드 — 산책 · 풍경 감상 (F 상호작용)');
+        }
+      }
+      return;
+    }
     if (idx < 0 || idx >= slots.length) return;
+    // Clicking/pressing the already-active slot cleanly puts the tool away (barehand)
+    if (playSound && idx === this.activeSlotIdx) {
+      this._lastActiveSlotIdx = idx;
+      this.activeSlotIdx = -1;
+      this.player.setEquippedTool('barehand');
+      this.audio.playUiClick();
+      this.hud.showToast('맨손 모드 — 산책 · 풍경 감상 (F 상호작용)');
+      return;
+    }
     this.activeSlotIdx = idx;
+    this._lastActiveSlotIdx = idx;
     const slot = slots[idx];
     this.player.setEquippedTool(slot.id);
     if (playSound) this.audio.playUiClick();
@@ -1128,6 +1170,7 @@ class TownLifeApp {
 
   _tryInteractAtWorldPoint(wx, wz) {
     const pPos = this.player.position;
+    // Strict priority: Hub NPC > Bed > Shipping Bin > Ready Fish Trap > Companion Miyo
     const npc = this.npcManager.getNearestNpc(pPos, PLAYER_CONFIG.INTERACT_RANGE + 0.5);
     if (npc && Math.hypot(npc.position.x - wx, npc.position.z - wz) <= 2.4) {
       this.audio.playUiClick();
@@ -1136,15 +1179,6 @@ class TownLifeApp {
         this._recordTutorialFlag('visitedBroker');
         this._persistState();
       }
-      return true;
-    }
-    if (
-      this.miyo &&
-      this.miyo.getDistanceTo(pPos) <= PLAYER_CONFIG.INTERACT_RANGE + 1.0 &&
-      Math.hypot(this.miyo.position.x - wx, this.miyo.position.z - wz) <= 2.2
-    ) {
-      this.audio.playUiClick();
-      this.npcModal.open(this.miyo.def);
       return true;
     }
     const bed = this.macro.bedSpot;
@@ -1165,6 +1199,15 @@ class TownLifeApp {
       this._handleInteract();
       return true;
     }
+    if (
+      this.miyo &&
+      this.miyo.getDistanceTo(pPos) <= PLAYER_CONFIG.INTERACT_RANGE + 1.0 &&
+      Math.hypot(this.miyo.position.x - wx, this.miyo.position.z - wz) <= 2.2
+    ) {
+      this.audio.playUiClick();
+      this.npcModal.open(this.miyo.def);
+      return true;
+    }
     return false;
   }
 
@@ -1175,12 +1218,14 @@ class TownLifeApp {
       this.fishing.handleInput();
       return;
     }
-    const slot = this._getVisibleSlots()[this.activeSlotIdx];
-    const hit = this._raycastScreenPoint(clientX, clientY, slot.id);
+    const slot = this._getActiveSlot();
+    const hit = this._raycastScreenPoint(clientX, clientY, slot?.id || null);
     if (!hit) return;
 
     if (this._tryInteractAtWorldPoint(hit.wx, hit.wz)) return;
 
+    // In barehand mode, tapping empty ground simply lets the player stroll without swinging/placing
+    if (!slot) return;
     if (hit.playerDist > 7.5) return;
 
     const dx = hit.wx - this.player.position.x;
@@ -1204,30 +1249,24 @@ class TownLifeApp {
       this.fishing.handleInput();
       return;
     }
-    // First click on desktop enters pointer-lock cleanly without accidentally swinging/placing.
-    if (!this._hasEverLocked) {
-      this.cameraController.requestLock();
-      return;
+    // PC default: NEVER force pointer lock on canvas click!
+    // Right-drag rotates camera, left-click directly interacts or acts on the clicked tile.
+    const slot = this._getActiveSlot();
+    const hit = this._raycastScreenPoint(clientX, clientY, slot?.id || null);
+    if (!hit || hit.playerDist > 7.5) return;
+    if (this._tryInteractAtWorldPoint(hit.wx, hit.wz)) return;
+    if (!slot) return;
+    const dx = hit.wx - this.player.position.x;
+    const dz = hit.wz - this.player.position.z;
+    if (Math.hypot(dx, dz) > 0.35) {
+      this.player.yaw = Math.atan2(dx, dz);
     }
-    const slot = this._getVisibleSlots()[this.activeSlotIdx];
-    const hit = this._raycastScreenPoint(clientX, clientY, slot.id);
-    if (hit && hit.playerDist <= 7.5) {
-      if (this._tryInteractAtWorldPoint(hit.wx, hit.wz)) return;
-      const dx = hit.wx - this.player.position.x;
-      const dz = hit.wz - this.player.position.z;
-      if (Math.hypot(dx, dz) > 0.35) {
-        this.player.yaw = Math.atan2(dx, dz);
-      }
-      const override = { tx: hit.tx, tz: hit.tz, wx: hit.wx, wz: hit.wz, isDirect: true };
-      this._directTargetFlash = {
-        ...override,
-        expiresAt: performance.now() + 450,
-      };
-      this._useActiveHotbarSlot(override);
-      return;
-    }
-    // Clicking far sky/terrain re-enters pointer lock without wasting a tool action.
-    this.cameraController.requestLock();
+    const override = { tx: hit.tx, tz: hit.tz, wx: hit.wx, wz: hit.wz, isDirect: true };
+    this._directTargetFlash = {
+      ...override,
+      expiresAt: performance.now() + 450,
+    };
+    this._useActiveHotbarSlot(override);
   }
 
   _useActiveHotbarSlot(directOverride = null) {
@@ -1236,7 +1275,11 @@ class TownLifeApp {
       this.fishing.handleInput();
       return;
     }
-    const slot = this._getVisibleSlots()[this.activeSlotIdx];
+    const slot = this._getActiveSlot();
+    if (!slot) {
+      // Barehand mode: never swing a tool or alter tiles
+      return;
+    }
     const aimOverride = directOverride || this._getLiveAimOverride(slot.id);
     this.player.triggerToolSwing(slot.id);
 
@@ -1818,6 +1861,10 @@ class TownLifeApp {
         this._toggleHotbarTab();
         return;
       }
+      if (e.code === 'Backquote' || e.code === 'Digit0') {
+        this._selectSlot(-1);
+        return;
+      }
       if (e.code.startsWith('Digit')) {
         const digit = Number(e.code.slice(5));
         const n = digit - 1;
@@ -1903,13 +1950,24 @@ class TownLifeApp {
     );
     this.seasonWeather?.update(dt, this.elapsedTime, this.camera.position);
 
-    // 2.5u Tile Cursor update (smart assist + direct aim/tap override; ore ring for pickaxe)
-    const activeSlot = this._getVisibleSlots()[this.activeSlotIdx];
+    // 2.5u Tile Cursor update (hidden completely in barehand mode; ore ring for pickaxe)
+    const activeSlot = this._getActiveSlot();
     const fishHudState = this.fishing.getHudState();
-    const cursorVisible = !this._isAnyModalOpen() && !this.isSleeping && !this.fishing.isActive;
+    const cursorVisible =
+      Boolean(activeSlot) && !this._isAnyModalOpen() && !this.isSleeping && !this.fishing.isActive;
     const liveAim = cursorVisible ? this._getLiveAimOverride(activeSlot.id) : null;
     let cursorEval = null;
-    if (cursorVisible && activeSlot.id === 'pickaxe') {
+    if (!cursorVisible) {
+      this.tileGrid.updateCursor(
+        this.player.position,
+        this.player.yaw,
+        'hoe',
+        this.economy.toolLevel,
+        this.economy.inventory,
+        false,
+        null
+      );
+    } else if (activeSlot.id === 'pickaxe') {
       const fwdXZ = this._fwdAimTmp.set(Math.sin(this.player.yaw), 0, Math.cos(this.player.yaw));
       const preferPos = liveAim ? { x: liveAim.wx, z: liveAim.wz } : null;
       const bestOre = this.oreManager.findBestMineable(

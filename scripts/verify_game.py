@@ -519,6 +519,114 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 const miyoReplanted = Boolean(replantedTile && replantedTile.obj === 'wheat' && replantedTile.stage === 0);
                                 app.tileGrid.tiles.delete('0,0');
 
+                                // 7. D1 (v0.14) safety & UX checks: shipping bin no stone_path dupe,
+                                //    area scythe zero-demolition, hoe on paved tile blocked,
+                                //    barehand mode, pointer-lock banner hidden, Miyo bangs clearance & F priority!
+                                const d1Inv = { shipping_bin: 1, stone_path: 0, fence: 0, street_lamp: 0, warp_obelisk: 0, fish_trap: 0, wheat: 0 };
+                                // 7a. Shipping bin placed on bare grass must NOT create stone_path; removing deletes tile cleanly
+                                const binTestTile = [2, 2];
+                                const binTestKey = '2,2';
+                                app.tileGrid.tiles.delete(binTestKey);
+                                app.tileGrid.applyAction([binTestTile], 'shipping_bin', d1Inv);
+                                const binAfterPlace = app.tileGrid.getTile(2, 2);
+                                const binPlacedNoStonePath = Boolean(binAfterPlace && binAfterPlace.obj === 'shipping_bin' && binAfterPlace.floor === null);
+                                app.tileGrid.applyAction([binTestTile], 'scythe', d1Inv);
+                                const binAfterRemove = app.tileGrid.getTile(2, 2);
+                                const binRemovedClean = !binAfterRemove && d1Inv.stone_path === 0 && d1Inv.shipping_bin === 1;
+
+                                // 7b. Starter shipping bin removal yields zero free stone_path
+                                const starterBinKey = '-5,-2';
+                                const starterBinBefore = app.tileGrid.tiles.get(starterBinKey);
+                                let starterBinNoFreePath = true;
+                                if (starterBinBefore && starterBinBefore.obj === 'shipping_bin') {
+                                    starterBinNoFreePath = starterBinBefore.floor !== 'stone_path';
+                                }
+
+                                // 7c. Hoe on stone_path & wooden_pier must NOT overwrite/vaporize them
+                                app.tileGrid.tiles.set('3,2', { floor: 'stone_path', obj: null, stage: 0, watered: false, meta: null });
+                                app.tileGrid.tiles.set('4,2', { floor: 'wooden_pier', obj: null, stage: 0, watered: false, meta: null });
+                                const hoeOnPathEval = app.tileGrid.evaluateTileAction(3, 2, 'hoe', d1Inv);
+                                const hoeOnPierEval = app.tileGrid.evaluateTileAction(4, 2, 'hoe', d1Inv);
+                                app.tileGrid.applyAction([[3, 2], [4, 2]], 'hoe', d1Inv);
+                                const pathSurvivedHoe = app.tileGrid.getTile(3, 2)?.floor === 'stone_path';
+                                const pierSurvivedHoe = app.tileGrid.getTile(4, 2)?.floor === 'wooden_pier';
+
+                                // 7d. Area scythe (Lv.3 / 9 targets) must NEVER demolish non-ripe structures/floors/immature crops!
+                                const areaTargets = [
+                                    [3, 2], [4, 2], [5, 2],
+                                    [3, 3], [4, 3], [5, 3],
+                                    [3, 4], [4, 4], [5, 4],
+                                ];
+                                app.tileGrid.tiles.set('5,2', { floor: null, obj: 'fence', stage: 0, watered: false, meta: null });
+                                app.tileGrid.tiles.set('3,3', { floor: null, obj: 'street_lamp', stage: 0, watered: false, meta: null });
+                                app.tileGrid.tiles.set('4,3', { floor: null, obj: 'shipping_bin', stage: 0, watered: false, meta: null });
+                                app.tileGrid.tiles.set('5,3', { floor: null, obj: 'warp_obelisk', stage: 0, watered: false, meta: { name: 'T' } });
+                                app.tileGrid.tiles.set('3,4', { floor: 'wooden_pier', obj: 'fish_trap', stage: 0, watered: false, meta: null });
+                                app.tileGrid.tiles.set('4,4', { floor: 'tilled_soil', obj: 'wheat', stage: 0, watered: false, meta: null });
+                                app.tileGrid.tiles.set('5,4', { floor: 'tilled_soil', obj: null, stage: 0, watered: false, meta: null });
+
+                                const noRipeScytheTargets = app.tileGrid.getTargetTiles({ x: 11.25, z: 8.75 }, 0, 'scythe', 3, d1Inv, { tx: 4, tz: 3 });
+                                const areaScytheNoRipeRes = app.tileGrid.applyAction(areaTargets, 'scythe', d1Inv);
+                                const allProtectedWhenNoRipe =
+                                    areaScytheNoRipeRes.actedCount === 0 &&
+                                    app.tileGrid.getTile(3, 2)?.floor === 'stone_path' &&
+                                    app.tileGrid.getTile(5, 2)?.obj === 'fence' &&
+                                    app.tileGrid.getTile(3, 3)?.obj === 'street_lamp' &&
+                                    app.tileGrid.getTile(4, 3)?.obj === 'shipping_bin' &&
+                                    app.tileGrid.getTile(5, 3)?.obj === 'warp_obelisk' &&
+                                    app.tileGrid.getTile(3, 4)?.obj === 'fish_trap' &&
+                                    app.tileGrid.getTile(4, 4)?.obj === 'wheat' &&
+                                    app.tileGrid.getTile(5, 4)?.floor === 'tilled_soil';
+
+                                // Mix 1 ripe wheat into the 9 targets: ONLY that 1 ripe wheat may be harvested!
+                                app.tileGrid.tiles.set('5,4', { floor: 'tilled_soil', obj: 'wheat', stage: 2, watered: false, meta: null });
+                                const areaScytheMixedRes = app.tileGrid.applyAction(areaTargets, 'scythe', d1Inv);
+                                const mixedOnlyHarvestedRipe =
+                                    areaScytheMixedRes.actedCount === 1 &&
+                                    areaScytheMixedRes.harvestedWheat >= 2 &&
+                                    app.tileGrid.getTile(5, 4)?.obj === null &&
+                                    app.tileGrid.getTile(3, 2)?.floor === 'stone_path' &&
+                                    app.tileGrid.getTile(5, 2)?.obj === 'fence' &&
+                                    app.tileGrid.getTile(3, 3)?.obj === 'street_lamp' &&
+                                    app.tileGrid.getTile(4, 3)?.obj === 'shipping_bin' &&
+                                    app.tileGrid.getTile(5, 3)?.obj === 'warp_obelisk' &&
+                                    app.tileGrid.getTile(3, 4)?.obj === 'fish_trap' &&
+                                    app.tileGrid.getTile(4, 4)?.obj === 'wheat';
+
+                                // Clean up test tiles
+                                for (const [tx, tz] of areaTargets) app.tileGrid.tiles.delete(`${tx},${tz}`);
+                                app.tileGrid.rebuildVisuals();
+
+                                // 7e. Barehand mode hides all tool models & cursor cells
+                                app._selectSlot(-1, false);
+                                const barehandActive = app.activeSlotIdx === -1;
+                                const barehandToolsHidden = Object.values(app.player.toolModels).every((m) => !m.visible);
+                                const barehandBtnVisible = Boolean(document.getElementById('hotbar-barehand-btn'));
+                                app.tileGrid.updateCursor(app.player.position, app.player.yaw, 'hoe', 1, app.economy.inventory, false, null);
+                                const barehandCursorHidden = app.tileGrid.cursorCells.every((c) => !c.group.visible);
+                                app._selectSlot(0, false);
+
+                                // 7f. PC pointer-lock banner stays hidden
+                                const pointerBannerHidden = Boolean(
+                                    document.getElementById('pointer-lock-banner')?.classList.contains('hidden')
+                                );
+
+                                // 7g. Miyo bangs clear of hairCap/head (no z-fighting overlap) + F priority beats Miyo!
+                                const miyoBangsZ = app.miyo?._bangs?.position?.z || 0;
+                                const miyoHairCapZ = app.miyo?._hairCap?.position?.z || 0;
+                                const miyoBangsClear = miyoBangsZ - miyoHairCapZ >= 0.24;
+
+                                const savedPlayerPos = { x: app.player.position.x, z: app.player.position.z };
+                                const savedMiyoPos = { x: app.miyo.position.x, z: app.miyo.position.z };
+                                app.player.teleportTo(app.macro.bedSpot.x, app.macro.bedSpot.z);
+                                app.miyo.teleportTo(app.macro.bedSpot.x, app.macro.bedSpot.z);
+                                const bedBeatsMiyo = app._getNearestInteractable()?.kind === 'bed';
+                                app.player.teleportTo(app.npcManager.npcs[0].position.x, app.npcManager.npcs[0].position.z);
+                                app.miyo.teleportTo(app.npcManager.npcs[0].position.x, app.npcManager.npcs[0].position.z);
+                                const npcBeatsMiyo = app._getNearestInteractable()?.kind === 'npc';
+                                app.player.teleportTo(savedPlayerPos.x, savedPlayerPos.z);
+                                app.miyo.teleportTo(savedMiyoPos.x, savedMiyoPos.z);
+
                                 app._persistState();
                                 const rawSave = JSON.parse(localStorage.getItem('townlife_save_v1') || '{}');
                                 rawSave.dayNight = { day: savedLegacyDay, timeOfDay: 0.35 };
@@ -578,6 +686,21 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                         wheatDelta: wheatAfterMiyo - wheatBeforeMiyo,
                                         replanted: miyoReplanted,
                                         spawnedDrops: dropsAfter > dropsBefore,
+                                    },
+                                    d1Fixes: {
+                                        binPlacedNoStonePath,
+                                        binRemovedClean,
+                                        starterBinNoFreePath,
+                                        hoeOnPathBlocked: !hoeOnPathEval.valid && pathSurvivedHoe,
+                                        hoeOnPierBlocked: !hoeOnPierEval.valid && pierSurvivedHoe,
+                                        scytheCollapsesTo1x1: noRipeScytheTargets.length === 1,
+                                        allProtectedWhenNoRipe,
+                                        mixedOnlyHarvestedRipe,
+                                        barehandOk: barehandActive && barehandToolsHidden && barehandBtnVisible && barehandCursorHidden,
+                                        pointerBannerHidden,
+                                        miyoBangsClear,
+                                        bedBeatsMiyo,
+                                        npcBeatsMiyo,
                                     },
                                 };
                             }"""

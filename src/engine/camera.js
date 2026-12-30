@@ -106,6 +106,12 @@ export class AdventureCamera {
       if (this.isLocked) return;
 
       const isMouse = e.pointerType === 'mouse';
+      // Optional middle-click toggles pointer lock on PC for FPS-style mouse look users
+      if (isMouse && e.button === 1 && !this.touchMode) {
+        e.preventDefault();
+        this.requestLock();
+        return;
+      }
       if (isMouse && e.button !== 0 && e.button !== 2) return;
       if (isMouse && !this.touchMode) {
         this._updateHoverNDC(e.clientX, e.clientY);
@@ -228,6 +234,10 @@ export class AdventureCamera {
       if (this.activePointers.size < 2) this.lastPinchDist = null;
       if (this.activePointers.size === 0) this._wasPinching = false;
     };
+
+    this.domElement.addEventListener('auxclick', (e) => {
+      if (e.button === 1) e.preventDefault();
+    });
 
     this.domElement.addEventListener('pointerup', releasePointer);
     this.domElement.addEventListener('pointercancel', cancelPointer);

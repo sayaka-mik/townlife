@@ -36,6 +36,7 @@ export class MobileControls {
     this.optMouseInvY = document.getElementById('opt-mouse-inv-y');
     this.optTouchInvX = document.getElementById('opt-touch-inv-x');
     this.optTouchInvY = document.getElementById('opt-touch-inv-y');
+    this.pointerLockToggleBtn = document.getElementById('btn-toggle-pointer-lock');
     this.touchToggleBtn = document.getElementById('btn-touch-toggle');
     this.hudCollapseBtn = document.getElementById('btn-hud-collapse');
     this.hudExpandBtn = document.getElementById('btn-hud-expand');
@@ -218,6 +219,10 @@ export class MobileControls {
     bindInvert(this.optMouseInvY, 'mouseInvertY');
     bindInvert(this.optTouchInvX, 'touchInvertX');
     bindInvert(this.optTouchInvY, 'touchInvertY');
+    bindClick(this.pointerLockToggleBtn, () => {
+      this.closeCameraPopover();
+      this.callbacks.onTogglePointerLock?.();
+    });
   }
 
   syncCameraInvertSettings(cfg) {

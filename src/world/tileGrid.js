@@ -256,9 +256,15 @@ export class TileGridSystem {
     this.appleFruitInst.frustumCulled = false;
     this.appleFruitInst.count = 0;
 
-    // 7. Shipping Bin (sturdy wooden crate + gold rim)
-    const binGeom = new THREE.BoxGeometry(1.75, 1.12, 1.38);
-    binGeom.translate(0, 0.56, 0);
+    // 7. Shipping Bin (sturdy wooden crate + stone/timber base plinth + gold rim)
+    const binParts = [];
+    const binBase = new THREE.BoxGeometry(2.12, 0.14, 1.72);
+    binBase.translate(0, 0.07, 0);
+    binParts.push(binBase);
+    const binBox = new THREE.BoxGeometry(1.75, 1.12, 1.38);
+    binBox.translate(0, 0.68, 0);
+    binParts.push(binBox);
+    const binGeom = this._mergeGeometries(binParts);
     const binMat = new THREE.MeshStandardMaterial({
       color: 0x8f623c,
       map: tex.wood.map,
@@ -274,7 +280,7 @@ export class TileGridSystem {
     this.binInst.count = 0;
 
     const binLidGeom = new THREE.BoxGeometry(1.88, 0.16, 1.5);
-    binLidGeom.translate(0, 1.16, 0);
+    binLidGeom.translate(0, 1.28, 0);
     const binLidMat = new THREE.MeshStandardMaterial({
       color: 0xdcb45c,
       flatShading: true,
@@ -905,13 +911,14 @@ export class TileGridSystem {
   }
 
   seedStarterTiles() {
-    // Place 1 starter Shipping Bin beside the farm clearing + a small neat stone walkway from cottage!
+    // Place 1 starter Shipping Bin beside the farm clearing (no forced stone_path floor!)
     const binTile = worldToTile(-11, -3);
     this.tiles.set(tileKey(binTile[0], binTile[1]), {
-      floor: 'stone_path',
+      floor: null,
       obj: 'shipping_bin',
       stage: 0,
       watered: false,
+      meta: { hadStonePath: false },
     });
     // Small welcoming stone path strip in front of home cottage
     for (let tz = -4; tz <= -1; tz++) {
@@ -1610,7 +1617,14 @@ export class TileGridSystem {
       if (slope > WORLD_CONFIG.MAX_TILE_SLOPE_DEG) {
         return { valid: false, mode: 'invalid', reason: `경사 ${slope.toFixed(0)}° (15° 이하 평지만 개간 가능)` };
       }
-      if (existing && (existing.floor === 'tilled_soil' || existing.floor === 'wooden_pier' || existing.obj)) {
+      if (existing && (existing.floor === 'stone_path' || existing.floor === 'wooden_pier')) {
+        return {
+          valid: false,
+          mode: 'invalid',
+          reason: '포장된 타일 위는 개간 불가 — 먼저 1×1 낫으로 회수하세요',
+        };
+      }
+      if (existing && (existing.floor === 'tilled_soil' || existing.obj)) {
         return { valid: false, mode: 'invalid', reason: '이미 개간되었거나 설치물이 있습니다' };
       }
       return { valid: true, mode: 'valid', reason: '경작지 개간' };
@@ -1941,29 +1955,41 @@ export class TileGridSystem {
     if (!isAreaTool || toolLevel <= 1) {
       return [[cx, cz]];
     }
+    let area;
     if (toolLevel === 2) {
       // 1x3 perpendicular to facing direction
       if (Math.abs(fx) > Math.abs(fz)) {
-        return [
+        area = [
           [cx, cz - 1],
           [cx, cz],
           [cx, cz + 1],
         ];
+      } else {
+        area = [
+          [cx - 1, cz],
+          [cx, cz],
+          [cx + 1, cz],
+        ];
       }
-      return [
-        [cx - 1, cz],
-        [cx, cz],
-        [cx + 1, cz],
-      ];
-    }
-    // 3x3 square
-    const res = [];
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dz = -1; dz <= 1; dz++) {
-        res.push([cx + dx, cz + dz]);
+    } else {
+      // 3x3 square
+      area = [];
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -1; dz <= 1; dz++) {
+          area.push([cx + dx, cz + dz]);
+        }
       }
     }
-    return res;
+
+    // Safety rule: upgraded scythe NEVER previews/executes multi-tile demolition!
+    // When no ripe harvestable crop/trap is in the area, collapse strictly to 1x1 center tile.
+    if (slotId === 'scythe') {
+      const hasRipeInArea = area.some(([tx, tz]) => this._isRipeHarvestable(this.getTile(tx, tz)));
+      if (!hasRipeInArea) {
+        return [[cx, cz]];
+      }
+    }
+    return area;
   }
 
   /**
@@ -2179,11 +2205,9 @@ export class TileGridSystem {
     let lastReason = '';
     const changedCenters = [];
 
-    // Protect perennial vines/trees & growing crops during area scythe swings when ripe crops exist!
-    const hasRipeInArea =
-      slotId === 'scythe' &&
-      targets.length > 1 &&
-      targets.some(([tx, tz]) => this._isRipeHarvestable(this.getTile(tx, tz)));
+    // Ironclad safety rule: area scythe (targets.length > 1) ONLY harvests ripe crops & ready fish traps.
+    // Demolition/removal of floors, structures, immature crops, or empty traps is strictly 1x1 only!
+    const isAreaScythe = slotId === 'scythe' && targets.length > 1;
 
     for (const [tx, tz] of targets) {
       const ev = this.evaluateTileAction(tx, tz, slotId, inventory);
@@ -2196,16 +2220,18 @@ export class TileGridSystem {
       const existing = this.tiles.get(key);
       const [wx, wz] = tileToWorldCenter(tx, tz);
 
-      if (slotId === 'scythe' && targets.length > 1 && existing.obj === 'fish_trap' && existing.stage < 1) {
-        lastReason = '빈 통발은 1×1 낫으로만 회수할 수 있습니다';
-        continue;
-      }
-
-      if (slotId === 'scythe' && hasRipeInArea && !this._isRipeHarvestable(existing)) {
+      if (isAreaScythe && !this._isRipeHarvestable(existing)) {
+        if (!lastReason) {
+          lastReason = '광역 낫은 익은 작물·찬 통발만 수확합니다 (철거는 1×1 단칸 전용)';
+        }
         continue;
       }
 
       if (slotId === 'hoe') {
+        if (existing && (existing.floor === 'stone_path' || existing.floor === 'wooden_pier' || existing.obj)) {
+          lastReason = '포장된 타일 위는 개간 불가 — 먼저 1×1 낫으로 회수하세요';
+          continue;
+        }
         this.tiles.set(key, { floor: 'tilled_soil', obj: null, stage: 0, watered: false, meta: null });
         actedCount++;
         changedCenters.push([wx, wz]);
@@ -2252,12 +2278,13 @@ export class TileGridSystem {
       } else if (slotId === 'shipping_bin') {
         if ((inventory.shipping_bin || 0) <= 0) break;
         inventory.shipping_bin -= 1;
+        const hadStonePath = existing?.floor === 'stone_path';
         this.tiles.set(key, {
-          floor: existing?.floor || 'stone_path',
+          floor: existing?.floor || null,
           obj: 'shipping_bin',
           stage: 0,
           watered: false,
-          meta: null,
+          meta: { hadStonePath },
         });
         actedCount++;
         changedCenters.push([wx, wz]);
@@ -2410,7 +2437,14 @@ export class TileGridSystem {
           actedCount++;
           changedCenters.push([wx, wz]);
         } else if (existing.obj === 'shipping_bin') {
-          existing.obj = null;
+          const hadStonePath = existing.meta?.hadStonePath;
+          if (existing.floor && (hadStonePath !== false || existing.floor !== 'stone_path')) {
+            existing.obj = null;
+            existing.stage = 0;
+            existing.meta = null;
+          } else {
+            this.tiles.delete(key);
+          }
           inventory.shipping_bin = (inventory.shipping_bin || 0) + 1;
           refundedItem = '출하함';
           actedCount++;
@@ -2767,7 +2801,8 @@ export class TileGridSystem {
         }
         cApple++;
       } else if (t.obj === 'shipping_bin' && cBin < 128) {
-        d.position.set(wx, groundY + 0.1, wz);
+        const baseY = t.floor === 'stone_path' || t.floor === 'tilled_soil' ? groundY + 0.1 : groundY + 0.02;
+        d.position.set(wx, baseY, wz);
         d.rotation.set(0, 0, 0);
         d.scale.set(1, 1, 1);
         d.updateMatrix();

@@ -134,13 +134,19 @@
               <input type="checkbox" id="opt-touch-inv-y" />
             </label>
           </div>
+          <div class="cam-pop-group">
+            <div class="cam-pop-group-title">PC 선택 옵션 (기본: 우클릭 회전)</div>
+            <button class="secondary-btn cam-action-btn" id="btn-toggle-pointer-lock" type="button">포인터 잠금 시점 토글 (중클릭)</button>
+          </div>
         </div>
 
         <div class="hud-panel desktop-legend-chip">
           <div class="legend-keys">
             <span><span class="keycap">WASD</span> 이동</span>
+            <span><span class="keycap">우클릭</span> 회전</span>
             <span><span class="keycap">LMB/E</span> 사용·배치</span>
-            <span><span class="keycap">F</span> 대화·수면·출하</span>
+            <span><span class="keycap">F</span> 상호작용</span>
+            <span><span class="keycap">0/`</span> 맨손</span>
             <span><span class="keycap">1-8</span> 도구</span>
             <span><span class="keycap">Tab</span> 탭</span>
             <span><span class="keycap">H</span> 안내</span>
@@ -169,10 +175,10 @@
 
       <div class="toast-stack" id="toast-stack"></div>
 
-      <!-- Desktop Pointer Lock Guide Banner -->
-      <div class="pointer-lock-banner" id="pointer-lock-banner">
-        <div class="pl-title">화면 클릭으로 시작</div>
-        <div class="pl-sub">클릭: 시점 잠금/타일 지정 · 드래그: 회전 · 휠: 줌 · Tab: 탭</div>
+      <!-- Desktop Pointer Lock Guide Banner (kept hidden; optional via settings or middle-click) -->
+      <div class="pointer-lock-banner hidden" id="pointer-lock-banner">
+        <div class="pl-title">포인터 잠금 모드 (선택)</div>
+        <div class="pl-sub">우클릭 드래그: 회전 · 좌클릭: 타일/상호작용 · 휠: 줌 · 중클릭: 잠금 토글</div>
       </div>
 
       <!-- Bottom Center: Fishing Mini-Bar, Interact Prompt, Tile Status Hint & 10-Slot Hotbar -->

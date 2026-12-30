@@ -358,8 +358,14 @@ export class Player {
   }
 
   setEquippedTool(slotId) {
-    this.activeToolId = slotId;
+    this.activeToolId = slotId || 'barehand';
     if (this.isFishingPose) return;
+    if (!slotId || slotId === 'barehand' || slotId === 'none') {
+      for (const m of Object.values(this.toolModels)) {
+        m.visible = false;
+      }
+      return;
+    }
     const key =
       slotId === 'hoe' || slotId === 'scythe' || slotId === 'pickaxe' ? slotId : 'place';
     for (const [k, m] of Object.entries(this.toolModels)) {

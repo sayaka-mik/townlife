@@ -233,27 +233,31 @@ export class HelperMiyo {
 
     // Golden amber eyes + blush cheeks (facing +Z)
     const lEye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), eyeMat);
-    lEye.position.set(-0.085, 1.54, 0.21);
+    lEye.position.set(-0.085, 1.54, 0.218);
     lEye.scale.set(0.95, 1.15, 0.6);
     const rEye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), eyeMat);
-    rEye.position.set(0.085, 1.54, 0.21);
+    rEye.position.set(0.085, 1.54, 0.218);
     rEye.scale.set(0.95, 1.15, 0.6);
     const lBlush = new THREE.Mesh(new THREE.SphereGeometry(0.028, 5, 5), blushMat);
-    lBlush.position.set(-0.145, 1.49, 0.18);
+    lBlush.position.set(-0.145, 1.49, 0.192);
     lBlush.scale.set(1.2, 0.6, 0.4);
     const rBlush = new THREE.Mesh(new THREE.SphereGeometry(0.028, 5, 5), blushMat);
-    rBlush.position.set(0.145, 1.49, 0.18);
+    rBlush.position.set(0.145, 1.49, 0.192);
     rBlush.scale.set(1.2, 0.6, 0.4);
     this.bodyPivot.add(lEye, rEye, lBlush, rBlush);
 
-    // Lavender-blue hair cap + straight bangs + long back hair
-    const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.265, 12, 10), hairMat);
-    hairCap.position.set(0, 1.6, -0.04);
+    // Lavender-blue hair cap (recessed back so bangs never z-fight) + clean front bangs + long back hair
+    const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.258, 12, 10), hairMat);
+    hairCap.position.set(0, 1.605, -0.055);
     this.bodyPivot.add(hairCap);
+    this._hairCap = hairCap;
 
-    const bangs = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.13, 0.12), hairMat);
-    bangs.position.set(0, 1.66, 0.19);
+    const bangs = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.125, 0.085), hairMat);
+    bangs.position.set(0, 1.655, 0.218);
+    bangs.rotation.x = 0.08;
     this.bodyPivot.add(bangs);
+    this._bangs = bangs;
+    this._head = head;
 
     const hairBackUpper = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.56, 0.14), hairMat);
     hairBackUpper.position.set(0, 1.32, -0.2);
@@ -264,11 +268,11 @@ export class HelperMiyo {
     hairBackLower.castShadow = true;
     this.bodyPivot.add(hairBackUpper, hairBackLower);
 
-    // Side hair locks framing face
+    // Side hair locks framing face (clear of head sphere & bangs)
     const lockL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.48, 0.1), hairMat);
-    lockL.position.set(-0.22, 1.36, 0.07);
+    lockL.position.set(-0.235, 1.36, 0.088);
     const lockR = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.48, 0.1), hairMat);
-    lockR.position.set(0.22, 1.36, 0.07);
+    lockR.position.set(0.235, 1.36, 0.088);
     this.bodyPivot.add(lockL, lockR);
 
     // Tall upright bunny ears with indigo-lavender tips

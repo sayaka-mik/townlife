@@ -108,6 +108,7 @@ export class HUD {
 
     this.slotEls = [];
     this.tabBtnEl = null;
+    this.barehandBtnEl = null;
     this._activeToasts = [];
     this._buildHotbar(0);
   }
@@ -150,6 +151,26 @@ export class HUD {
     });
     this.hotbarEl.appendChild(tabBtn);
     this.tabBtnEl = tabBtn;
+
+    // Dedicated Barehand (unarmed / stroll) toggle button (key 0 or `)
+    const handBtn = document.createElement('button');
+    handBtn.type = 'button';
+    handBtn.className = 'hotbar-barehand-btn';
+    handBtn.id = 'hotbar-barehand-btn';
+    handBtn.title = '맨손 모드 (0 / `) — 도구·커서 숨김';
+    handBtn.setAttribute('aria-label', '맨손 모드 전환');
+    handBtn.innerHTML = `
+      <span class="hb-key">0</span>
+      <span class="hb-icon">${getIconSvg('barehand')}</span>
+      <span class="hb-label">맨손</span>
+    `;
+    handBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (this.onSelectSlot) this.onSelectSlot(-1);
+    });
+    this.hotbarEl.appendChild(handBtn);
+    this.barehandBtnEl = handBtn;
 
     const addDivider = () => {
       const div = document.createElement('div');
@@ -216,6 +237,10 @@ export class HUD {
       if (sep && sep.classList.contains('day-sep')) {
         sep.classList.toggle('hidden', ship.totalCount <= 0);
       }
+    }
+
+    if (this.barehandBtnEl) {
+      this.barehandBtnEl.classList.toggle('active', activeSlotIdx === -1);
     }
 
     for (let i = 0; i < this.slotEls.length; i++) {
@@ -361,6 +386,11 @@ export class HUD {
       this.cursorHintEl.className = `cursor-hint-pill mode-${contextTip.mode || 'tip'}`;
       return;
     }
+    if (!slot) {
+      this.cursorHintEl.textContent = '';
+      this.cursorHintEl.className = 'cursor-hint-pill';
+      return;
+    }
     if (!evalInfo) {
       this.cursorHintEl.textContent =
         slot?.id === 'pickaxe' ? '곡괭이 — 광석/바위 앞에서 클릭(사용)' : '';
@@ -443,11 +473,12 @@ export class HUD {
     }
   }
 
-  setPointerLocked(locked, modalOpen, touchMode) {
+  setPointerLocked(locked, _modalOpen, _touchMode) {
     if (locked) this.hasEverLocked = true;
-    if (!this.pointerBannerEl) return;
-    const show = !locked && !modalOpen && !touchMode && !this.hasEverLocked;
-    this.pointerBannerEl.classList.toggle('hidden', !show);
+    // Never show the intrusive pointer-lock banner; PC defaults to smooth unlocked right-drag + left-click!
+    if (this.pointerBannerEl) {
+      this.pointerBannerEl.classList.add('hidden');
+    }
   }
 
   setSleepOverlay(visible, title = '', sub = '') {

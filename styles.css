@@ -1019,6 +1019,43 @@ body.top-hud-collapsed .hud-collapsed-dock {
   transform: translateY(-2px);
 }
 
+.hotbar-barehand-btn {
+  position: relative;
+  width: 52px;
+  height: 60px;
+  border-radius: 10px;
+  background: rgba(245, 224, 198, 0.08);
+  border: 1.5px solid rgba(245, 224, 198, 0.28);
+  color: #f3e8da;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.1s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.hotbar-barehand-btn:hover {
+  background: rgba(245, 224, 198, 0.15);
+}
+
+.hotbar-barehand-btn.active {
+  background: rgba(242, 200, 100, 0.22);
+  border-color: var(--accent-gold);
+  transform: translateY(-3px);
+  box-shadow: 0 6px 14px rgba(242, 200, 100, 0.25);
+}
+
+.cam-action-btn {
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 8px;
+  font-size: 11.5px;
+  text-align: center;
+}
+
 .ht-badge {
   position: absolute;
   top: 2px;
@@ -2765,6 +2802,13 @@ body.modal-open .mobile-controls-layer {
   }
   .hotbar-slot {
     width: 44px;
+    height: 48px;
+    gap: 1px;
+    justify-content: flex-end;
+    padding-bottom: 3px;
+  }
+  .hotbar-barehand-btn {
+    width: 42px;
     height: 48px;
     gap: 1px;
     justify-content: flex-end;
