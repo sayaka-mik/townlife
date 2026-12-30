@@ -268,4 +268,14 @@ export class MobileControls {
       this.interactFloatLabel.textContent = promptText.split('—')[0].trim();
     }
   }
+
+  syncFishingMode(fishState) {
+    if (!this.useBtn) return;
+    const isBite = fishState?.state === 'bite';
+    this.useBtn.classList.toggle('fishing-bite', isBite);
+    const lbl = this.useBtn.querySelector('.m-btn-label');
+    if (lbl) {
+      lbl.textContent = isBite ? '당기기!' : fishState?.state === 'waiting' ? '거두기' : '사용·배치';
+    }
+  }
 }

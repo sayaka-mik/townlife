@@ -19,6 +19,7 @@ import { Player } from './gameplay/player.js';
 import { OreNodeManager } from './gameplay/oreManager.js';
 import { NpcManager } from './gameplay/npcManager.js';
 import { EconomySystem } from './gameplay/economy.js';
+import { FishingSystem } from './gameplay/fishingSystem.js';
 import { HUD } from './ui/hud.js';
 import { FloatingTextManager } from './ui/floatingNumbers.js';
 import { NpcShopModal } from './ui/npcShopModal.js';
@@ -102,6 +103,42 @@ class TownLifeApp {
     this.oreManager.loadMinedIds(saved?.minedOres);
 
     this.npcManager = new NpcManager(this.worldRoot, this.terrain, this.camera);
+    this.fishing = new FishingSystem(this.worldRoot, {
+      onCast: (spot) => {
+        this.audio.playCast();
+        this.player.yaw = Math.atan2(spot.dirX, spot.dirZ);
+        this.player.setFishingPose(true, false);
+        this.vfx.spawnBurst(spot.waterX, spot.waterY + 0.1, spot.waterZ, 0xcff6ff, 8, 3.0);
+      },
+      onBite: (spot) => {
+        this.audio.playBite();
+        this.player.setFishingPose(true, true);
+        this.vfx.spawnBurst(spot.waterX, spot.waterY + 0.15, spot.waterZ, 0x9ef0ff, 12, 4.2);
+        this.floatingText.spawn(spot.waterX, spot.waterY + 1.4, spot.waterZ, '입질!', 'gold');
+      },
+      onCatch: (fishId, spot) => {
+        this.player.setFishingPose(false, false);
+        this.economy.addItem(fishId, 1);
+        this.economy.stats.totalFished = (this.economy.stats.totalFished || 0) + 1;
+        this.audio.playHarvest();
+        const fishName = ITEMS[fishId]?.name || fishId;
+        this.vfx.spawnBurst(spot.waterX, spot.waterY + 0.2, spot.waterZ, fishId === 'silver_trout' ? 0xffe46b : 0x7ef2ff, 14, 4.4);
+        this.floatingText.spawn(spot.waterX, spot.waterY + 1.6, spot.waterZ, `+1 ${fishName}`, fishId === 'silver_trout' ? 'gold' : 'ore');
+        this.hud.showToast(`낚시 성공! ${fishName}을(를) 낚았습니다!`, fishId === 'silver_trout' ? 'gold' : 'gain');
+        this._persistState();
+      },
+      onMiss: (reason, spot) => {
+        this.player.setFishingPose(false, false);
+        this.audio.playError();
+        if (spot) this.vfx.spawnBurst(spot.waterX, spot.waterY + 0.1, spot.waterZ, 0xbde8f5, 6, 2.8);
+        this.hud.showToast(reason, 'warn');
+      },
+      onCancel: (reason) => {
+        this.player.setFishingPose(false, false);
+        this.audio.playUiClick();
+        if (reason) this.hud.showToast(reason);
+      },
+    });
     this._syncDynamicColliders();
 
     // 3. Camera & Low-Poly Female Player
@@ -152,7 +189,10 @@ class TownLifeApp {
     this.isSleeping = false;
     this.input = { forward: false, backward: false, left: false, right: false, analogX: 0, analogY: 0 };
 
-    this.hud = new HUD((idx) => this._selectSlot(idx));
+    this.hud = new HUD(
+      (idx) => this._selectSlot(idx),
+      () => this._handleFishingInput()
+    );
     this.npcModal = new NpcShopModal(this.economy, this.parcelSystem, {
       onOpenChange: () => this._syncModalState(),
       onTransaction: (msg, kind) => {
@@ -364,6 +404,7 @@ class TownLifeApp {
     const open = this._isAnyModalOpen();
     document.body.classList.toggle('modal-open', open);
     if (open) {
+      if (this.fishing.isActive) this.fishing.cancel('');
       this.mobileControls.resetJoystick();
       this.mobileControls.closeCameraPopover();
     }
@@ -387,8 +428,19 @@ class TownLifeApp {
     if (playSound) this.audio.playUiClick();
   }
 
+  _handleFishingInput() {
+    if (this._isAnyModalOpen() || this.isSleeping) return false;
+    if (!this.fishing.isActive) return false;
+    const res = this.fishing.handleInput();
+    return Boolean(res.handled);
+  }
+
   _useActiveHotbarSlot() {
     if (this._isAnyModalOpen() || this.isSleeping) return;
+    if (this.fishing.isActive) {
+      this.fishing.handleInput();
+      return;
+    }
     const slot = HOTBAR_SLOTS[this.activeSlotIdx];
     this.player.triggerToolSwing(slot.id);
 
@@ -396,6 +448,11 @@ class TownLifeApp {
     if (slot.id === 'pickaxe') {
       const res = this.oreManager.mineNearest(this.player.position, this.economy.toolLevel);
       if (!res.hit) {
+        const pierSpot = this.tileGrid.findPierFishingSpot(this.player.position, this.player.yaw);
+        if (pierSpot) {
+          this.fishing.start(pierSpot);
+          return;
+        }
         this.audio.playError();
         this.hud.showToast(res.reason, 'warn');
         return;
@@ -432,6 +489,12 @@ class TownLifeApp {
     const res = this.tileGrid.applyAction(targets, slot.id, this.economy.inventory);
 
     if (res.actedCount === 0) {
+      // Friendly mobile UX: tapping 사용·배치 at a pier edge with a non-applicable tool starts direct fishing
+      const pierSpot = this.tileGrid.findPierFishingSpot(this.player.position, this.player.yaw);
+      if (pierSpot && (slot.id === 'hoe' || slot.id === 'pickaxe')) {
+        this.fishing.start(pierSpot);
+        return;
+      }
       this.audio.playError();
       if (res.lastReason) this.hud.showToast(res.lastReason, 'warn');
       return;
@@ -505,7 +568,7 @@ class TownLifeApp {
           this.economy.addItem(fishId, qty);
           labels.push(`+${qty} ${ITEMS[fishId]?.name || fishId}`);
         }
-        if (totalHarvested > 0) this.economy.stats.totalHarvests += totalHarvested > 0 && totalFish === 0 ? res.actedCount : 1;
+        if (totalHarvested > 0) this.economy.stats.totalHarvests += totalHarvested;
         if (totalFish > 0) this.economy.stats.totalFished = (this.economy.stats.totalFished || 0) + totalFish;
         this.audio.playHarvest();
         this.floatingText.spawn(cx, Math.max(cy, -0.4) + 1.6, cz, labels.join(' · '), totalFish > 0 && totalHarvested === 0 ? 'ore' : 'gold');
@@ -568,11 +631,24 @@ class TownLifeApp {
       };
     }
 
+    const pierSpot = this.tileGrid.findPierFishingSpot(pos, this.player.yaw);
+    if (pierSpot) {
+      return {
+        kind: 'fishing',
+        target: pierSpot,
+        prompt: '잔교 끝 — 직접 낚시',
+      };
+    }
+
     return null;
   }
 
   _handleInteract() {
     if (this._isAnyModalOpen() || this.isSleeping) return;
+    if (this.fishing.isActive) {
+      this.fishing.handleInput();
+      return;
+    }
     const inter = this._getNearestInteractable();
     if (!inter) return;
 
@@ -618,11 +694,14 @@ class TownLifeApp {
         this.hud.showToast(`통발 어획물 수거: ${labels.join(' · ')}`, 'gain');
         this._persistState();
       }
+    } else if (inter.kind === 'fishing') {
+      this.fishing.start(inter.target);
     }
   }
 
   _sleepToNextMorning() {
     if (this.isSleeping) return;
+    if (this.fishing.isActive) this.fishing.cancel('');
     this.isSleeping = true;
     this.audio.playSleep();
     this.cameraController.unlockPointer();
@@ -789,6 +868,11 @@ class TownLifeApp {
 
     if (!this._isAnyModalOpen() && !this.isSleeping) {
       this.player.update(dt, this.input);
+      if (this.fishing.isActive) {
+        this._rodTipTmp = this._rodTipTmp || new THREE.Vector3();
+        this.player.getFishingRodTipLocal(this._rodTipTmp);
+        this.fishing.update(dt, this.elapsedTime, this.player.position, this.player.yaw, this._rodTipTmp);
+      }
       this.dayNight.update(dt);
     }
 
@@ -821,25 +905,35 @@ class TownLifeApp {
       this.camera.position.z
     );
 
-    // 2.5u Tile Cursor update
+    // 2.5u Tile Cursor update (hidden while actively fishing for a cleaner view)
     const activeSlot = HOTBAR_SLOTS[this.activeSlotIdx];
+    const fishHudState = this.fishing.getHudState();
     const cursorEval = this.tileGrid.updateCursor(
       this.player.position,
       this.player.yaw,
       activeSlot.id,
       this.economy.toolLevel,
       this.economy.inventory,
-      !this._isAnyModalOpen() && !this.isSleeping
+      !this._isAnyModalOpen() && !this.isSleeping && !this.fishing.isActive
     );
 
     // HUD & Interact prompts
     this.hud.syncState(this.economy, this.parcelSystem, this.activeSlotIdx, this.player);
     this.hud.updateDayNight(this.dayNight.getPhaseInfo());
-    this.hud.updateCursorHint(cursorEval, activeSlot);
+    this.hud.updateCursorHint(this.fishing.isActive ? null : cursorEval, activeSlot);
+    this.hud.updateFishing(fishHudState);
+    this.mobileControls.syncFishingMode(fishHudState);
 
-    const inter = !this._isAnyModalOpen() && !this.isSleeping ? this._getNearestInteractable() : null;
-    const prompt = inter ? inter.prompt : null;
-    this.hud.updateInteractPrompt(prompt);
+    let prompt = null;
+    if (!this._isAnyModalOpen() && !this.isSleeping) {
+      if (fishHudState) {
+        prompt = fishHudState.state === 'bite' ? '입질! — 당기기!' : '낚시 중 — 거두기';
+      } else {
+        const inter = this._getNearestInteractable();
+        prompt = inter ? inter.prompt : null;
+      }
+    }
+    this.hud.updateInteractPrompt(fishHudState ? null : prompt);
     this.mobileControls.syncInteractPrompt(prompt);
     this.floatingText.update(dt, this.camera, this.renderOrigin);
 

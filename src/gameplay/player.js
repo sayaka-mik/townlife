@@ -40,6 +40,8 @@ export class Player {
     this.onStonePath = false;
 
     this.activeToolId = 'hoe';
+    this.isFishingPose = false;
+    this.isFishingBite = false;
     this.isSwinging = false;
     this.swingTimer = 0;
     this.swingDuration = PLAYER_CONFIG.TOOL_SWING_DURATION;
@@ -317,15 +319,63 @@ export class Player {
     this.toolPivot.add(pouch);
     this.toolModels.place = pouch;
 
+    // 5. Fishing Rod (shown only while actively fishing at a pier)
+    const rod = new THREE.Group();
+    const rodGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.36, 6), flatMat(0x5c3e26));
+    rodGrip.position.y = 0.18;
+    rod.add(rodGrip);
+    const rodShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.028, 1.85, 6), flatMat(0xb5864c));
+    rodShaft.position.y = 1.2;
+    rod.add(rodShaft);
+    const reel = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 8), ironMat);
+    reel.rotation.z = Math.PI / 2;
+    reel.position.set(0, 0.34, 0.055);
+    rod.add(reel);
+    this.rodTipAnchor = new THREE.Object3D();
+    this.rodTipAnchor.position.set(0, 2.12, 0);
+    rod.add(this.rodTipAnchor);
+    rod.visible = false;
+    this.toolPivot.add(rod);
+    this.toolModels.fishing_rod = rod;
+
     this.scene.add(this.root);
+  }
+
+  /**
+   * Returns the fishing rod tip position in worldRoot-local coordinates so the fishing line
+   * attaches precisely to the wooden rod tip at every yaw & wobble frame.
+   */
+  getFishingRodTipLocal(target) {
+    if (!this.rodTipAnchor) {
+      return target.set(this.position.x, this.position.y + 1.9, this.position.z);
+    }
+    this.root.updateMatrixWorld(true);
+    this.rodTipAnchor.getWorldPosition(target);
+    if (this.scene) {
+      target.sub(this.scene.position);
+    }
+    return target;
   }
 
   setEquippedTool(slotId) {
     this.activeToolId = slotId;
+    if (this.isFishingPose) return;
     const key =
       slotId === 'hoe' || slotId === 'scythe' || slotId === 'pickaxe' ? slotId : 'place';
     for (const [k, m] of Object.entries(this.toolModels)) {
       m.visible = k === key;
+    }
+  }
+
+  setFishingPose(active, biting = false) {
+    this.isFishingPose = Boolean(active);
+    this.isFishingBite = Boolean(biting);
+    if (this.isFishingPose) {
+      for (const [k, m] of Object.entries(this.toolModels)) {
+        m.visible = k === 'fishing_rod';
+      }
+    } else {
+      this.setEquippedTool(this.activeToolId);
     }
   }
 
@@ -434,7 +484,11 @@ export class Player {
       this.cloak.rotation.x = 0.14;
     }
 
-    if (this.isSwinging) {
+    if (this.isFishingPose) {
+      const wobble = this.isFishingBite ? Math.sin(performance.now() * 0.032) * 0.18 : Math.sin(performance.now() * 0.004) * 0.04;
+      this.rightShoulderPivot.rotation.set(-0.92 + wobble, 0, -0.06);
+      this.bodyGroup.rotation.y = 0;
+    } else if (this.isSwinging) {
       this.swingTimer += dt;
       const p = Math.min(1, this.swingTimer / this.swingDuration);
       if (this.swingKind === 'scythe') {
@@ -509,7 +563,11 @@ export class Player {
     let targetX = 0.1 + Math.sin(this.ponytailTime * 2.2) * 0.035;
     let targetZ = Math.sin(this.ponytailTime * 1.45) * 0.04;
 
-    if (this.isSwinging) {
+    if (this.isFishingPose) {
+      const wobble = this.isFishingBite ? Math.sin(performance.now() * 0.032) * 0.18 : Math.sin(performance.now() * 0.004) * 0.04;
+      this.rightShoulderPivot.rotation.set(-0.92 + wobble, 0, -0.06);
+      this.bodyGroup.rotation.y = 0;
+    } else if (this.isSwinging) {
       targetX = 0.45;
       targetZ = Math.sin(this.ponytailTime * 14) * 0.18;
     } else if (moveMag > 0.01) {

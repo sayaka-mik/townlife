@@ -141,12 +141,24 @@
 
       <!-- Desktop Pointer Lock Guide Banner -->
       <div class="pointer-lock-banner" id="pointer-lock-banner">
-        <div class="pl-title">화면을 클릭해 개척 시작 (마우스 시점 고정)</div>
-        <div class="pl-sub">1~0 도구 선택 · LMB/E 개간·파종·설치 · F NPC 상점/침대 수면/출하함/통발 · 우상단 [패드]로 터치 전환</div>
+        <div class="pl-title">화면 클릭으로 시작</div>
+        <div class="pl-sub">WASD 이동 · LMB/E 사용 · F 상호작용 · 1~0 도구</div>
       </div>
 
-      <!-- Bottom Center: Interact Prompt, Tile Status Hint & 7-Slot Hotbar -->
+      <!-- Bottom Center: Fishing Mini-Bar, Interact Prompt, Tile Status Hint & 10-Slot Hotbar -->
       <div class="bottom-center">
+        <div class="fishing-panel hidden" id="fishing-panel" role="button" aria-label="낚시 타이밍 바">
+          <div class="fish-head">
+            <span class="fish-status" id="fish-status">입질 기다리는 중...</span>
+            <span class="fish-key-hint" id="fish-key-hint">F / 사용·배치</span>
+          </div>
+          <div class="fish-track" id="fish-track">
+            <div class="fish-wait-fill" id="fish-wait-fill"></div>
+            <div class="fish-sweet-spot hidden" id="fish-sweet-spot"></div>
+            <div class="fish-marker hidden" id="fish-marker"></div>
+          </div>
+        </div>
+
         <button class="interact-prompt hidden" id="interact-prompt" type="button">
           <span class="keycap">F</span>
           <span id="interact-prompt-text">상호작용</span>

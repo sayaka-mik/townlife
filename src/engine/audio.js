@@ -188,6 +188,18 @@ export class AudioManager {
     this._playTone(660, 520, 0.045, 'triangle', 0.12);
   }
 
+  playCast() {
+    this._playNoise(0.18, 'bandpass', 950, 260, 0.22, 1.5);
+    this._playTone(280, 520, 0.12, 'sine', 0.14);
+    this._playTone(420, 180, 0.16, 'sine', 0.16, 0.12);
+  }
+
+  playBite() {
+    this._playNoise(0.11, 'bandpass', 1500, 620, 0.25, 1.3);
+    this._playTone(740, 980, 0.11, 'triangle', 0.22);
+    this._playTone(980, 1180, 0.12, 'sine', 0.18, 0.08);
+  }
+
   // ===== Lazy-Loaded MP3 BGM Crossfade =====
   _ensureAudio(key) {
     const entry = this.tracks[key];

@@ -504,6 +504,104 @@ body.top-hud-collapsed .hud-collapsed-dock {
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
 }
 
+/* Pier Direct Fishing Mini-Bar (compact, non-overlapping on desktop & 844x390 mobile) */
+.fishing-panel {
+  width: min(300px, 56vw);
+  padding: 8px 12px 10px;
+  border-radius: 13px;
+  background: rgba(12, 24, 38, 0.92);
+  border: 1.5px solid rgba(114, 213, 245, 0.65);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.48);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.12s ease, transform 0.12s ease;
+}
+
+.fishing-panel.state-bite {
+  border-color: #ffe066;
+  background: rgba(24, 34, 18, 0.95);
+  box-shadow: 0 0 0 2px rgba(255, 224, 102, 0.28), 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.fish-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.fish-status {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #bfefff;
+}
+
+.fishing-panel.state-bite .fish-status {
+  color: #ffe878;
+}
+
+.fish-key-hint {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #eef6ff;
+  white-space: nowrap;
+}
+
+.fishing-panel.state-bite .fish-key-hint {
+  background: #ffe066;
+  color: #1c1608;
+}
+
+.fish-track {
+  position: relative;
+  height: 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+}
+
+.fish-wait-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  background: linear-gradient(90deg, #4cc3e8, #9befff);
+  opacity: 0.75;
+}
+
+.fish-sweet-spot {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, rgba(84, 232, 152, 0.7), rgba(255, 224, 102, 0.85), rgba(84, 232, 152, 0.7));
+  border-left: 2px solid #e6ffe8;
+  border-right: 2px solid #e6ffe8;
+}
+
+.fish-marker {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 8px;
+  transform: translateX(-50%);
+  border-radius: 4px;
+  background: #ffffff;
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.95);
+}
+
+.m-btn-use.fishing-bite {
+  background: rgba(255, 214, 70, 0.45);
+  border-color: #ffe878;
+  box-shadow: 0 0 18px rgba(255, 214, 70, 0.55);
+}
+
 .cursor-hint-pill {
   font-size: 11.5px;
   font-weight: 700;
@@ -640,7 +738,8 @@ body.touch-mode .mobile-controls-layer {
 }
 
 body.touch-mode .desktop-legend-chip,
-body.touch-mode .pointer-lock-banner {
+body.touch-mode .pointer-lock-banner,
+body.touch-mode .interact-prompt {
   display: none !important;
 }
 
@@ -1272,6 +1371,21 @@ body.modal-open .mobile-controls-layer {
   .bottom-center {
     bottom: max(6px, env(safe-area-inset-bottom));
     gap: 4px;
+  }
+  .fishing-panel {
+    width: min(260px, 50vw);
+    padding: 5px 9px 7px;
+    gap: 4px;
+  }
+  .fish-status {
+    font-size: 11px;
+  }
+  .fish-key-hint {
+    font-size: 9.5px;
+    padding: 1px 6px;
+  }
+  .fish-track {
+    height: 11px;
   }
   .mobile-joystick-zone {
     width: 132px;

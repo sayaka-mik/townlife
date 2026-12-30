@@ -762,10 +762,87 @@ export class TileGridSystem {
 
   _rollFishTrapCatch(tx, tz, day = 1) {
     const h = Math.abs(tx * 17 + tz * 31 + day * 13) % 100;
-    if (h < 32) return { river_fish: 1, silver_trout: 1 };
-    if (h < 55) return { silver_trout: 1 };
-    if (h < 80) return { river_fish: 2 };
+    if (h < 15) return { silver_trout: 1 };
+    if (h < 45) return { river_fish: 2 };
     return { river_fish: 1 };
+  }
+
+  /**
+   * Returns a direct fishing spot if the player stands on a wooden_pier tile bordering water.
+   */
+  findPierFishingSpot(playerPos, playerYaw = 0) {
+    const [ptx, ptz] = worldToTile(playerPos.x, playerPos.z);
+    // Prefer exact standing tile, fallback to slight edge tolerance
+    let pierTile = null;
+    const exact = this.getTile(ptx, ptz);
+    if (exact && exact.floor === 'wooden_pier') {
+      pierTile = [ptx, ptz];
+    } else {
+      let bestDist = 1.65;
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -1; dz <= 1; dz++) {
+          const n = this.getTile(ptx + dx, ptz + dz);
+          if (!n || n.floor !== 'wooden_pier') continue;
+          const [wx, wz] = tileToWorldCenter(ptx + dx, ptz + dz);
+          const d = Math.hypot(playerPos.x - wx, playerPos.z - wz);
+          if (d <= bestDist) {
+            bestDist = d;
+            pierTile = [ptx + dx, ptz + dz];
+          }
+        }
+      }
+    }
+    if (!pierTile) return null;
+
+    const [tx, tz] = pierTile;
+    const [wx, wz] = tileToWorldCenter(tx, tz);
+    const fx = Math.sin(playerYaw);
+    const fz = Math.cos(playerYaw);
+
+    let bestSpot = null;
+    let bestScore = -Infinity;
+    for (const [dx, dz] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]) {
+      const ntx = tx + dx;
+      const ntz = tz + dz;
+      const n = this.getTile(ntx, ntz);
+      if (n && n.floor === 'wooden_pier') continue;
+      const [nwx, nwz] = tileToWorldCenter(ntx, ntz);
+      const wInfo = this.terrain.getWaterInfo(nwx, nwz);
+      if (!wInfo.hasWater || wInfo.groundY > wInfo.waterLevel + 0.16) continue;
+
+      // Cast slightly further into the water tile for clear visual feedback
+      const waterX = wx + dx * (TILE_SIZE * 1.35);
+      const waterZ = wz + dz * (TILE_SIZE * 1.35);
+      const castInfo = this.terrain.getWaterInfo(waterX, waterZ);
+      const finalX = castInfo.hasWater ? waterX : nwx;
+      const finalZ = castInfo.hasWater ? waterZ : nwz;
+      const finalY = castInfo.hasWater ? castInfo.waterLevel : wInfo.waterLevel;
+
+      const dot = dx * fx + dz * fz;
+      if (dot > bestScore) {
+        bestScore = dot;
+        bestSpot = {
+          tx,
+          tz,
+          wx,
+          wz,
+          anchorX: playerPos.x,
+          anchorZ: playerPos.z,
+          waterX: finalX,
+          waterZ: finalZ,
+          waterY: finalY,
+          dirX: dx,
+          dirZ: dz,
+        };
+      }
+    }
+
+    return bestSpot;
   }
 
   _isBlockingHubStructure(wx, wz) {
@@ -1206,6 +1283,11 @@ export class TileGridSystem {
       const key = tileKey(tx, tz);
       const existing = this.tiles.get(key);
       const [wx, wz] = tileToWorldCenter(tx, tz);
+
+      if (slotId === 'scythe' && targets.length > 1 && existing.obj === 'fish_trap' && existing.stage < 1) {
+        lastReason = '빈 통발은 1×1 낫으로만 회수할 수 있습니다';
+        continue;
+      }
 
       if (slotId === 'scythe' && hasRipeInArea && !this._isRipeHarvestable(existing)) {
         continue;

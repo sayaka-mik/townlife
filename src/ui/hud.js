@@ -5,8 +5,10 @@ import { getIconSvg } from './icons.js';
  * Clean Pastoral HUD & 7-Slot Tool/Tile Hotbar Controller.
  */
 export class HUD {
-  constructor(onSelectSlot) {
+  constructor(onSelectSlot, onFishingTap = null) {
     this.onSelectSlot = onSelectSlot;
+    this.onFishingTap = onFishingTap;
+    this.hasEverLocked = false;
 
     this.goldEl = document.getElementById('hud-gold');
     this.parcelEl = document.getElementById('hud-parcels');
@@ -21,6 +23,12 @@ export class HUD {
 
     this.interactPromptEl = document.getElementById('interact-prompt');
     this.interactPromptTextEl = document.getElementById('interact-prompt-text');
+    this.fishingPanelEl = document.getElementById('fishing-panel');
+    this.fishStatusEl = document.getElementById('fish-status');
+    this.fishKeyHintEl = document.getElementById('fish-key-hint');
+    this.fishWaitFillEl = document.getElementById('fish-wait-fill');
+    this.fishSweetSpotEl = document.getElementById('fish-sweet-spot');
+    this.fishMarkerEl = document.getElementById('fish-marker');
     this.cursorHintEl = document.getElementById('cursor-hint-pill');
     this.toastStackEl = document.getElementById('toast-stack');
     this.pointerBannerEl = document.getElementById('pointer-lock-banner');
@@ -28,6 +36,14 @@ export class HUD {
     this.sleepOverlayEl = document.getElementById('sleep-overlay');
     this.sleepTitleEl = document.getElementById('sleep-title');
     this.sleepSubEl = document.getElementById('sleep-sub');
+
+    if (this.fishingPanelEl) {
+      this.fishingPanelEl.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.onFishingTap?.();
+      });
+    }
 
     this.slotEls = [];
     this._buildHotbar();
@@ -134,9 +150,45 @@ export class HUD {
     this.interactPromptEl.classList.remove('hidden');
   }
 
+  updateFishing(fishState) {
+    if (!this.fishingPanelEl) return;
+    if (!fishState) {
+      this.fishingPanelEl.classList.add('hidden');
+      this.fishingPanelEl.classList.remove('state-bite');
+      return;
+    }
+    this.fishingPanelEl.classList.remove('hidden');
+    if (fishState.state === 'waiting') {
+      this.fishingPanelEl.classList.remove('state-bite');
+      if (this.fishStatusEl) this.fishStatusEl.textContent = '찌를 지켜보는 중...';
+      if (this.fishKeyHintEl) this.fishKeyHintEl.textContent = '취소';
+      if (this.fishWaitFillEl) {
+        this.fishWaitFillEl.classList.remove('hidden');
+        this.fishWaitFillEl.style.width = `${Math.round(fishState.waitProgress * 100)}%`;
+      }
+      this.fishSweetSpotEl?.classList.add('hidden');
+      this.fishMarkerEl?.classList.add('hidden');
+    } else {
+      this.fishingPanelEl.classList.add('state-bite');
+      if (this.fishStatusEl) this.fishStatusEl.textContent = `입질! 지금 당기세요! (${fishState.remaining.toFixed(1)}s)`;
+      if (this.fishKeyHintEl) this.fishKeyHintEl.textContent = 'F / 사용·배치!';
+      this.fishWaitFillEl?.classList.add('hidden');
+      if (this.fishSweetSpotEl) {
+        this.fishSweetSpotEl.classList.remove('hidden');
+        this.fishSweetSpotEl.style.left = `${(fishState.zoneStart * 100).toFixed(1)}%`;
+        this.fishSweetSpotEl.style.width = `${((fishState.zoneEnd - fishState.zoneStart) * 100).toFixed(1)}%`;
+      }
+      if (this.fishMarkerEl) {
+        this.fishMarkerEl.classList.remove('hidden');
+        this.fishMarkerEl.style.left = `${(fishState.markerPos * 100).toFixed(1)}%`;
+      }
+    }
+  }
+
   setPointerLocked(locked, modalOpen, touchMode) {
+    if (locked) this.hasEverLocked = true;
     if (!this.pointerBannerEl) return;
-    const show = !locked && !modalOpen && !touchMode;
+    const show = !locked && !modalOpen && !touchMode && !this.hasEverLocked;
     this.pointerBannerEl.classList.toggle('hidden', !show);
   }
 
