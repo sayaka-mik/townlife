@@ -146,7 +146,7 @@ export class MorningReportModal {
               }
               ${
                 (settled.villageBonusGold || 0) > 0
-                  ? `<span class="mr-bonus-pill mr-village-pill">마을 꾸미기 +${Math.round((settled.villageShipPct || 0) * 100)}% (+${settled.villageBonusGold.toLocaleString()} G)</span>`
+                  ? `<span class="mr-bonus-pill mr-village-pill">출하함 한정 꾸미기 +${Math.round((settled.villageShipPct || 0) * 100)}% (+${settled.villageBonusGold.toLocaleString()} G)</span>`
                   : ''
               }
             </div>
@@ -165,7 +165,7 @@ export class MorningReportModal {
 
     const growthChips = [];
     if (cropGrowth.frozenByWinter) {
-      growthChips.push(`<span class="mr-chip chip-frost">❄ 혹한기: 노지 작물 신규 성장 정지 (광산 +1 · 광물 1.8×)</span>`);
+      growthChips.push(`<span class="mr-chip chip-frost">❄ 혹한기: 노지 작물 신규 성장 정지 (광산 +1 · 광물 1.5×)</span>`);
     }
     if ((cropGrowth.ripenedWheat || 0) > 0) {
       growthChips.push(`<span class="mr-chip chip-crop">황금 밀 수확 가능 ${cropGrowth.ripenedWheat}칸</span>`);

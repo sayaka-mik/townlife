@@ -103,7 +103,7 @@ export class NpcShopModal {
             <span>거래 등급 Lv.${tier.rank} · <strong>${tier.label}</strong></span>
             <span class="tier-score">${nextText}</span>
           </div>
-          <div class="tier-progress-track"><div class="tier-progress-fill rank-${tier.rank}" style="width:${pct}%"></div></div>
+          <div class="tier-progress-track"><div class="tier-progress-fill rank-${Math.min(4, tier.rank)}" style="width:${pct}%"></div></div>
           <div class="tier-perk-line">${tier.perkText}</div>
         `;
       }
@@ -174,7 +174,7 @@ export class NpcShopModal {
       const streakBadge =
         qSummary.streak > 0
           ? `<span class="quest-streak-pill">연속 달성 ${qSummary.streak}일</span>`
-          : `<span class="quest-bonus-note">2건 모두 완료 시 +${Math.min(Math.max(1, qSummary.streak + 1), 5) * 40}G 보너스</span>`;
+          : `<span class="quest-bonus-note">2건 모두 완료 시 +${Math.min(Math.max(1, qSummary.streak + 1), 5) * 20}G 보너스</span>`;
       questSec.innerHTML = `
         <div class="shop-sec-title quest-sec-head">
           <span><span class="inline-svg">${getIconSvg('quest')}</span> 오늘의 납품 의뢰 (${qSummary.completedCount}/${qSummary.totalCount})</span>
@@ -275,7 +275,12 @@ export class NpcShopModal {
     // Seed & sapling buy section
     const buySec = document.createElement('div');
     buySec.className = 'shop-section';
-    buySec.innerHTML = `<div class="shop-sec-title">씨앗 · 묘목 구매 · 출하 대기 (${ship.totalCount}개 / 예정 ${ship.estGold}G)</div>`;
+    const vShipPct = Math.round((this.economy.getVillageBonuses?.().shippingBonusPct || 0) * 100);
+    const shipNote =
+      vShipPct > 0
+        ? ` · 출하함 한정 보너스 +${vShipPct}% (${ship.villageBonusGold}G)`
+        : ' · 출하함 전용 보너스는 꾸미기로 해금';
+    buySec.innerHTML = `<div class="shop-sec-title">씨앗 · 묘목 구매 · 출하 대기 (${ship.totalCount}개 / 예정 ${ship.estGold}G${shipNote})</div>`;
     const buyList = document.createElement('div');
     buyList.className = 'shop-list';
 
@@ -604,7 +609,21 @@ export class NpcShopModal {
     const hs = this.callbacks.getHelperState?.();
     if (!hs) return;
 
-    // 1. Live stats & summon bar
+    // 1. Live stats & summon bar (or join prompt if still on standby)
+    if (hs.joined === false) {
+      const joinBanner = document.createElement('div');
+      joinBanner.className = 'shop-highlight-bar';
+      joinBanner.innerHTML = `
+        <span>미요는 대기 중입니다 (가이드 3단계 완료 시 자동 합류)</span>
+        <button class="accent-btn compact-btn" id="btn-miyo-join" type="button" style="white-space:nowrap;flex-shrink:0">합류 (무료)</button>
+      `;
+      joinBanner.querySelector('#btn-miyo-join')?.addEventListener('click', () => {
+        this.callbacks.onHelperJoin?.();
+        this.render();
+      });
+      this.contentEl.appendChild(joinBanner);
+    }
+
     const statsSec = document.createElement('div');
     statsSec.className = 'shop-highlight-bar miyo-status-bar';
     statsSec.innerHTML = `

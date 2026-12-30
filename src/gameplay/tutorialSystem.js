@@ -8,7 +8,7 @@ export const TUTORIAL_STEPS = [
     id: 'till_soil',
     short: '[1] 괭이로 땅 개간',
     detail: '강가 평지에서 [1] 괭이를 들고 E / 클릭 / 사용 버튼으로 경작지를 만드세요.',
-    rewardGold: 30,
+    rewardGold: 15,
     check: (flags) => Boolean(flags.tilledSoil),
     progressLabel: () => '',
   },
@@ -16,7 +16,7 @@ export const TUTORIAL_STEPS = [
     id: 'plant_and_sleep',
     short: '[4] 밀 파종 → 침대 수면(F)',
     detail: '경작지에 [4] 밀 씨앗을 심은 뒤, 집 앞 침대에서 F키로 수면해 아침을 맞이하세요.',
-    rewardGold: 40,
+    rewardGold: 15,
     check: (flags) => Boolean(flags.plantedWheat && flags.slept),
     progressLabel: (flags) => {
       const done = (flags.plantedWheat ? 1 : 0) + (flags.slept ? 1 : 0);
@@ -27,7 +27,7 @@ export const TUTORIAL_STEPS = [
     id: 'harvest_wheat',
     short: '[2] 낫으로 익은 밀 수확',
     detail: '다음 날 노랗게 익은 밀 앞에서 [2] 낫으로 수확해 3D 수확물을 모아보세요.',
-    rewardGold: 40,
+    rewardGold: 15,
     check: (flags) => Boolean(flags.harvestedWheat),
     progressLabel: () => '',
   },
@@ -35,7 +35,7 @@ export const TUTORIAL_STEPS = [
     id: 'sell_or_ship',
     short: '출하함·하나(F)에게 판매',
     detail: '집 앞 출하함(F)에 투입하거나 매입상 하나(F)에게 수확물을 판매해 골드를 벌어보세요.',
-    rewardGold: 45,
+    rewardGold: 20,
     check: (flags) => Boolean(flags.soldOrShipped),
     progressLabel: () => '',
   },
@@ -43,7 +43,7 @@ export const TUTORIAL_STEPS = [
     id: 'water_pier',
     short: '[7] 잔교 설치 → 낚시·통발',
     detail: '강가에 [7] 잔교를 놓고 끝에서 F로 낚시하거나 [8] 통발을 설치해 보세요.',
-    rewardGold: 50,
+    rewardGold: 20,
     check: (flags) => Boolean(flags.placedPier && flags.waterActivity),
     progressLabel: (flags) => {
       const done = (flags.placedPier ? 1 : 0) + (flags.waterActivity ? 1 : 0);
@@ -54,7 +54,7 @@ export const TUTORIAL_STEPS = [
     id: 'mine_ore',
     short: '광산 암석에서 [3] 곡괭이 채광',
     detail: '서쪽·북쪽 노천 암석 지대에서 [3] 곡괭이로 돌·철·수정 광맥을 캐보세요.',
-    rewardGold: 50,
+    rewardGold: 20,
     check: (flags) => Boolean(flags.minedOre),
     progressLabel: () => '',
   },
@@ -62,7 +62,7 @@ export const TUTORIAL_STEPS = [
     id: 'infra_and_broker',
     short: 'Tab 건축 탭 · 세라(F) 확인',
     detail: 'Tab으로 [건축] 탭 설비를 살펴보고, 토지 브로커 세라(F)에게 영토·꾸미기를 확인하세요.',
-    rewardGold: 60,
+    rewardGold: 25,
     check: (flags) => Boolean(flags.openedInfra && flags.visitedBroker),
     progressLabel: (flags) => {
       const done = (flags.openedInfra ? 1 : 0) + (flags.visitedBroker ? 1 : 0);

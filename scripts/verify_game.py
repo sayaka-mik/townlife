@@ -54,8 +54,9 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         return
 
 
-class ReusableTCPServer(socketserver.TCPServer):
+class ReusableTCPServer(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
+    daemon_threads = True
 
 
 def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
@@ -122,6 +123,18 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                             external_failed.append(entry)
 
                 def on_requestfailed(req: Any) -> None:
+                    failure = str(req.failure or "")
+                    # Chromium aborts in-flight streaming audio fetches on page.reload()/close();
+                    # real missing/broken audio files still fail via on_response (HTTP >= 400) or non-abort errors.
+                    if (
+                        "127.0.0.1" in req.url
+                        and failure == "net::ERR_ABORTED"
+                        and (
+                            req.resource_type == "media"
+                            or req.url.split("?", 1)[0].lower().endswith((".mp3", ".ogg", ".wav", ".m4a"))
+                        )
+                    ):
+                        return
                     entry = f"FAILED {req.url} ({req.failure})"
                     if "127.0.0.1" in req.url:
                         local_failed.append(entry)
@@ -420,7 +433,7 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 app._applyParcelClearToggle(0, -1, false, { name: '북쪽 구획 (0,-1)' });
 
                                 // 2. Village decor upgrade purchase + 3D visibility + passive bonus check
-                                app.economy.gold = 5000;
+                                app.economy.gold = 10000;
                                 const upgradeIds = ['market_awning', 'harvest_gazebo', 'river_lighthouse', 'forge_furnace', 'pioneer_monument'];
                                 const bought = [];
                                 for (const id of upgradeIds) {
@@ -434,7 +447,7 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 const visibleCount = [...app.villageDecor.slots.values()].filter((s) => s.group.visible).length;
                                 const bonuses = app.economy.getVillageBonuses();
 
-                                // 3. Shipping settlement bonus check (+15%)
+                                // 3. Shipping settlement bonus check (+20% shipping-bin only)
                                 app.economy.inventory.wheat = 10;
                                 app.economy.depositAllToShippingBin();
                                 const shipSummary = app.economy.getShippingSummary();
@@ -455,15 +468,15 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 );
                                 app.tileGrid.tiles.delete('0,0');
 
-                                // 5. C4 4-Season Week Calendar & 4 Festivals checks
+                                // 5. C4 4-Season Week Calendar & 4 Festivals checks (D2 rebalanced multipliers)
                                 // Spring W4 (day 4): pioneer_fair 20% discount
                                 app.economy.setCalendarDay(4);
                                 const fairSeedPrice = app.economy.getBuyUnitPrice('wheat_seed', 4);
                                 const normalSeedPrice = app.economy.getBuyUnitPrice('wheat_seed', 1);
-                                const fairParcelPrice = app.economy.getParcelDiscountedPrice(380, 4);
-                                const fairDecorPrice = app.economy.getDecorDiscountedCost(450, 4);
+                                const fairParcelPrice = app.economy.getParcelDiscountedPrice(550, 4);
+                                const fairDecorPrice = app.economy.getDecorDiscountedCost(750, 4);
 
-                                // Summer W4 (day 8): river_fish_fest 2.0x fish + 2x pier catches
+                                // Summer W4 (day 8): river_fish_fest 1.65x fish + 2x pier catches
                                 app.economy.setCalendarDay(8);
                                 const fishFestPrice = app.economy.getSellUnitPrice('river_fish', 8);
                                 app.fishing.setSeasonEffects(app.economy.getCalendarEffects(8));
@@ -474,7 +487,7 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 app.dayNight.day = 11;
                                 const frostWarnText = app.dayNight.getPhaseInfo().calendar?.frostWarning?.text || null;
 
-                                // Autumn W4 (day 12): grand_harvest 2.0x crop + special quest + festival-night shipping payout
+                                // Autumn W4 (day 12): grand_harvest 1.65x crop + special quest + festival-night shipping payout
                                 app.dayNight.day = 12;
                                 app.economy.setCalendarDay(12);
                                 const harvestWheatPrice = app.economy.getSellUnitPrice('wheat', 12);
@@ -483,7 +496,7 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 app.economy.shippingQueue = { wheat: 4 };
                                 const festivalSettled = app.economy.settleShippingBinOnSleep(12);
 
-                                // Winter W3 (day 15): deep_freeze crops frozen + ore 1.8x + snow weather
+                                // Winter W3 (day 15): deep_freeze crops frozen + ore 1.5x + snow weather
                                 app.dayNight.day = 15;
                                 app.dayNight.applyVisuals();
                                 app.economy.setCalendarDay(15);
@@ -491,22 +504,30 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 const freezeGrowth = app.tileGrid.advanceDay(15);
                                 const winterWeatherMode = app.seasonWeather?.mode || null;
 
-                                // Restore day 15 (Winter W3) for winter snow screenshot? Restore clean day 1 first,
-                                // then test reload persistence with legacy day: 7 (Summer W3)!
-                                app.dayNight.day = 15;
-                                app.dayNight.applyVisuals();
                                 const savedLegacyDay = 7;
 
-                                // 6. C5 Companion Helper NPC '미요' checks
+                                // 6. C5 Companion Helper NPC '미요' checks + D2 freeze replant guard
                                 const miyoExists = Boolean(app.miyo && app.miyo.group && app.miyo.group.parent);
-                                app.economy.gold = Math.max(app.economy.gold, 2500);
+                                app.economy.gold = Math.max(app.economy.gold, 4000);
                                 app.economy.inventory.wheat_seed = 5;
                                 const wheatBeforeMiyo = app.economy.inventory.wheat || 0;
                                 app.miyo.setMode('assist', app.player.position);
                                 const lv2Res = app.miyo.upgradeLevel();
                                 const lv3Res = app.miyo.upgradeLevel();
                                 app.miyo.setMode('zone', { x: 0, z: 0 });
-                                // Test Lv.2+ auto-harvest + auto-replant + 3D harvestDrops spawn on ripe wheat tile
+                                // 6a. On Winter W3 (day 15 Deep Freeze), Miyo Lv.2+ must NOT waste seeds replanting!
+                                app.tileGrid.tiles.set('0,0', { floor: 'tilled_soil', obj: 'wheat', stage: 2, watered: false, meta: {} });
+                                const seedsBeforeFreeze = app.economy.inventory.wheat_seed;
+                                app.miyo.performWorkAction(
+                                    { kind: 'crop', tx: 0, tz: 0, x: 1.25, z: 1.25 },
+                                    app.player.position
+                                );
+                                const seedsAfterFreeze = app.economy.inventory.wheat_seed;
+                                const freezeTile = app.tileGrid.getTile(0, 0);
+                                const miyoFreezeReplantBlocked = seedsAfterFreeze === seedsBeforeFreeze && (!freezeTile || !freezeTile.obj);
+                                // 6b. On Spring W1 (day 1), Miyo Lv.2+ auto-harvests + auto-replants + spawns 3D drops!
+                                app.dayNight.day = 1;
+                                app.economy.setCalendarDay(1);
                                 app.tileGrid.tiles.set('0,0', { floor: 'tilled_soil', obj: 'wheat', stage: 2, watered: false, meta: {} });
                                 const dropsBefore = app.harvestDrops.activeCount;
                                 const miyoActed = app.miyo.performWorkAction(
@@ -518,6 +539,8 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 const replantedTile = app.tileGrid.getTile(0, 0);
                                 const miyoReplanted = Boolean(replantedTile && replantedTile.obj === 'wheat' && replantedTile.stage === 0);
                                 app.tileGrid.tiles.delete('0,0');
+                                // Keep winter scene off for normal shot, restore day 1 visual
+                                app.dayNight.applyVisuals();
 
                                 // 7. D1 (v0.14) safety & UX checks: shipping bin no stone_path dupe,
                                 //    area scythe zero-demolition, hoe on paved tile blocked,
@@ -627,6 +650,72 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 app.player.teleportTo(savedPlayerPos.x, savedPlayerPos.z);
                                 app.miyo.teleportTo(savedMiyoPos.x, savedMiyoPos.z);
 
+                                // 8. D2 (v0.15) Economy rebalance, 4-tier VIP curve, 0.5x Miyo weight,
+                                //    4-week Spring income simulation & legacy save compatibility
+                                const econSim = new app.economy.constructor();
+                                const startGoldIs150 = econSim.gold === 150;
+                                const toolLv2Cost = econSim.getNextToolUpgrade()?.cost || 0;
+                                econSim.toolLevel = 2;
+                                const toolLv3Cost = econSim.getNextToolUpgrade()?.cost || 0;
+                                econSim.toolLevel = 1;
+
+                                // 4-week active Y1 Spring simulation
+                                const simWeeks = [
+                                    { wheat: 6, pumpkin: 1, apple: 3, stone: 9, river_fish: 2 },
+                                    { wheat: 12, pumpkin: 1, apple: 3, stone: 3, iron_ore: 1, river_fish: 2 },
+                                    { wheat: 12, pumpkin: 2, apple: 3, stone: 3, iron_ore: 2, river_fish: 2, silver_trout: 1 },
+                                    { wheat: 12, pumpkin: 2, apple: 3, stone: 2, iron_ore: 1, river_fish: 2 },
+                                ];
+                                for (let w = 0; w < simWeeks.length; w++) {
+                                    econSim.setCalendarDay(w + 1);
+                                    econSim.refreshDailyFeatured(w + 1, app.seed);
+                                    for (const [itemId, qty] of Object.entries(simWeeks[w])) {
+                                        econSim.addItem(itemId, qty);
+                                        econSim.sellItem(itemId, qty, w + 1);
+                                    }
+                                }
+                                // Include typical 7-step tutorial payout (130G)
+                                econSim.stats.totalEarned += 130;
+                                const spring4WeekIncome = econSim.stats.totalEarned;
+                                const spring4WeekInBand = spring4WeekIncome >= 900 && spring4WeekIncome <= 1600;
+                                const spring4WeekRank = econSim.getTradeTier().rank;
+
+                                // 0.5x Miyo score weight unit test
+                                const scoreEco = new app.economy.constructor();
+                                scoreEco.stats.totalHarvests = 10;
+                                const playerHarvestScore = scoreEco.getTradeScore(); // 120
+                                scoreEco.stats.totalHarvests = 0;
+                                scoreEco.stats.miyoHarvests = 10;
+                                const miyoHarvestScore = scoreEco.getTradeScore(); // 60
+                                const miyoHalfWeightOk = playerHarvestScore === 120 && miyoHarvestScore === 60;
+
+                                // 4-tier thresholds
+                                const tierEco = new app.economy.constructor();
+                                tierEco.stats.totalEarned = 0; const r1 = tierEco.getTradeTier().rank;
+                                tierEco.stats.totalEarned = 2800; const r2 = tierEco.getTradeTier().rank;
+                                tierEco.stats.totalEarned = 9000; const r3 = tierEco.getTradeTier().rank;
+                                tierEco.stats.totalEarned = 24000; const r4 = tierEco.getTradeTier().rank;
+                                const fourTiersOk = r1 === 1 && r2 === 2 && r3 === 3 && r4 === 4;
+
+                                // Parcel pricing curve sanity (ring1 550~750, diag 1100, ring2 1800~3200, corner 4200)
+                                const adjParcels = app.parcelSystem.getAdjacentPurchasableParcels();
+                                const adjParcelsOk = adjParcels.length > 0 && adjParcels.every((p) => {
+                                    const ring = Math.max(Math.abs(p.px), Math.abs(p.pz));
+                                    const dist = Math.abs(p.px) + Math.abs(p.pz);
+                                    if (ring === 1 && dist === 1) return p.price >= 550 && p.price <= 750;
+                                    if (ring === 1 && dist === 2) return p.price === 1100;
+                                    if (Math.abs(p.px) === 2 && Math.abs(p.pz) === 2) return p.price === 4200;
+                                    return p.price >= 1800 && p.price <= 3200;
+                                });
+
+                                // Legacy save compat: miyo block without `joined` defaults joined === true
+                                const legacyMiyoWasJoined = app.miyo.joined;
+                                app.miyo.loadState({ level: 1, mode: 'assist' });
+                                const legacyMiyoJoinedOk = app.miyo.joined === true;
+                                app.miyo.level = 3;
+                                app.miyo.mode = 'zone';
+                                app.miyo.joined = legacyMiyoWasJoined;
+
                                 app._persistState();
                                 const rawSave = JSON.parse(localStorage.getItem('townlife_save_v1') || '{}');
                                 rawSave.dayNight = { day: savedLegacyDay, timeOfDay: 0.35 };
@@ -685,7 +774,21 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                         acted: miyoActed,
                                         wheatDelta: wheatAfterMiyo - wheatBeforeMiyo,
                                         replanted: miyoReplanted,
+                                        freezeReplantBlocked: miyoFreezeReplantBlocked,
                                         spawnedDrops: dropsAfter > dropsBefore,
+                                    },
+                                    d2Economy: {
+                                        startGoldIs150,
+                                        toolLv2Cost,
+                                        toolLv3Cost,
+                                        spring4WeekIncome,
+                                        spring4WeekInBand,
+                                        spring4WeekRank,
+                                        miyoHalfWeightOk,
+                                        fourTiersOk,
+                                        adjParcelsOk,
+                                        legacyMiyoJoinedOk,
+                                        shippingBonusPctIs20: Math.abs(bonuses.shippingBonusPct - 0.2) < 0.001,
                                     },
                                     d1Fixes: {
                                         binPlacedNoStonePath,

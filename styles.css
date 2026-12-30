@@ -1517,6 +1517,10 @@ body.modal-open .mobile-controls-layer {
 }
 
 .tier-progress-fill.rank-3 {
+  background: linear-gradient(90deg, #9f8cff, #6cf0ff);
+}
+
+.tier-progress-fill.rank-4 {
   background: linear-gradient(90deg, #f2c864, #ff9ce3);
 }
 

@@ -18,7 +18,7 @@ export class EconomySystem {
   }
 
   reset() {
-    this.gold = 180;
+    this.gold = 150;
     this.toolLevel = 1; // 1: 1x1, 2: 1x3, 3: 3x3
     this.inventory = {
       wheat_seed: 12,
@@ -51,6 +51,9 @@ export class EconomySystem {
       totalHarvests: 0,
       totalMined: 0,
       totalFished: 0,
+      miyoHarvests: 0,
+      miyoMined: 0,
+      miyoFished: 0,
       totalShipped: 0,
       totalQuests: 0,
       questStreak: 0,
@@ -90,8 +93,8 @@ export class EconomySystem {
           itemId: q.itemId,
           qty: Math.max(1, Math.floor(q.qty)),
           baseGold: Math.max(0, Math.floor(Number(q.baseGold) || ITEMS[q.itemId].sellPrice * q.qty)),
-          rewardGold: Math.max(10, Math.floor(Number(q.rewardGold) || Math.round(ITEMS[q.itemId].sellPrice * q.qty * 1.55))),
-          bonusScore: Math.max(40, Math.floor(Number(q.bonusScore) || 75)),
+          rewardGold: Math.max(10, Math.floor(Number(q.rewardGold) || Math.round(ITEMS[q.itemId].sellPrice * q.qty * 1.3))),
+          bonusScore: Math.max(25, Math.floor(Number(q.bonusScore) || 45)),
           isSpecialFestival: Boolean(q.isSpecialFestival),
           completed: Boolean(q.completed),
         }));
@@ -124,12 +127,18 @@ export class EconomySystem {
   }
 
   getTradeScore() {
-    return (
-      this.stats.totalEarned +
-      this.stats.totalHarvests * 12 +
-      this.stats.totalMined * 15 +
-      (this.stats.totalFished || 0) * 16 +
-      (this.stats.questScore || 0)
+    const playerHarvests = this.stats.totalHarvests || 0;
+    const playerMined = this.stats.totalMined || 0;
+    const playerFished = this.stats.totalFished || 0;
+    const miyoHarvests = this.stats.miyoHarvests || 0;
+    const miyoMined = this.stats.miyoMined || 0;
+    const miyoFished = this.stats.miyoFished || 0;
+    return Math.floor(
+      (this.stats.totalEarned || 0) +
+        (playerHarvests + miyoHarvests * 0.5) * 12 +
+        (playerMined + miyoMined * 0.5) * 15 +
+        (playerFished + miyoFished * 0.5) * 16 +
+        (this.stats.questScore || 0)
     );
   }
 
@@ -301,9 +310,9 @@ export class EconomySystem {
       }
 
       const baseGold = (ITEMS[pick.itemId]?.sellPrice || 20) * qty;
-      const rewardMult = isSpecialFestival ? 2.15 : 1.55;
-      const rewardGold = Math.max(45, Math.round((baseGold * rewardMult) / 5) * 5);
-      const bonusScore = (isSpecialFestival ? 120 : 65) + Math.min(80, Math.round(baseGold * 0.2));
+      const rewardMult = isSpecialFestival ? 1.65 : 1.3;
+      const rewardGold = Math.max(25, Math.round((baseGold * rewardMult) / 5) * 5);
+      const bonusScore = (isSpecialFestival ? 80 : 40) + Math.min(60, Math.round(baseGold * 0.2));
 
       return {
         id: `q_${safeDay}_${idx}`,
@@ -377,8 +386,8 @@ export class EconomySystem {
         this.stats.questStreak = 1;
       }
       this.stats.lastAllQuestsDay = currentDay;
-      streakBonus = Math.min(this.stats.questStreak, 5) * 40;
-      earnedScore += 35;
+      streakBonus = Math.min(this.stats.questStreak, 5) * 20;
+      earnedScore += 25;
     }
 
     const totalGold = payout + streakBonus;
@@ -412,7 +421,7 @@ export class EconomySystem {
     const isFeatured = itemId === this.featuredItemId;
     const featMult = isFeatured ? 1.5 : 1.0;
     const evMult = getEventSellMultiplier(def.category, day);
-    // Use the highest multiplier (event 2.0x/1.8x overrides 1.5x featured) to avoid runaway inflation
+    // Use the highest multiplier (event 1.65x/1.5x overrides 1.5x featured) to avoid runaway inflation
     if (evMult >= featMult && evMult > 1.01) {
       const ev = getCalendarInfo(day).activeEvent;
       return {

@@ -67,8 +67,41 @@ export function getParcelMeta(px, pz) {
   if (px < 0) dir += '서';
   else if (px > 0) dir += '동';
 
-  // First adjacent parcels (dist===1) tuned for Day 1.5~2 unlock pace
-  const price = dist === 1 ? 380 : dist === 2 && ring === 1 ? 680 : ring === 2 ? 1100 : 1500;
+  // Progressive ring & biome pricing (Y1~Y2 pacing):
+  // Ring 1 cardinal: 550~750G | Ring 1 diagonal: 1,100G | Ring 2: 1,800~3,200G | Outer corners: 4,200G
+  let price;
+  if (ring === 1 && dist === 1) {
+    const r1Map = {
+      open_plains: 550,
+      pond_forest: 620,
+      fertile_meadow: 680,
+      highland_mine: 750,
+      outer_plateau: 720,
+    };
+    price = r1Map[bonus.id] || 600;
+  } else if (ring === 1 && dist === 2) {
+    price = 1100;
+  } else if (Math.abs(px) === 2 && Math.abs(pz) === 2) {
+    price = 4200;
+  } else if (dist === 2 && ring === 2) {
+    const r2CardMap = {
+      open_plains: 1800,
+      pond_forest: 2000,
+      outer_plateau: 2100,
+      fertile_meadow: 2200,
+      highland_mine: 2400,
+    };
+    price = r2CardMap[bonus.id] || 2000;
+  } else {
+    const r2MidMap = {
+      open_plains: 2600,
+      pond_forest: 2800,
+      fertile_meadow: 3000,
+      outer_plateau: 3100,
+      highland_mine: 3200,
+    };
+    price = r2MidMap[bonus.id] || 2800;
+  }
   return {
     name: `${dir}쪽 구획 (${px},${pz})`,
     biome: bonus.name,

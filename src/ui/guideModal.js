@@ -97,8 +97,8 @@ export class GuideModal {
             <div class="gd-sec-title">도구 범위 업그레이드 (대장장이 니나)</div>
             <div class="gd-grid-3">
               <div class="gd-card"><strong>기본 도구</strong><div class="gd-badge">1×1</div><div class="gd-sub">시작 장비 · 정밀 작업</div></div>
-              <div class="gd-card"><strong>강화 도구</strong><div class="gd-badge gold">1×3 (320G)</div><div class="gd-sub">가로 3칸 일괄 개간·파종·수확</div></div>
-              <div class="gd-card"><strong>장인 도구</strong><div class="gd-badge cyan">3×3 (980G)</div><div class="gd-sub">9칸 광역 작업 · 쾌속 개척</div></div>
+              <div class="gd-card"><strong>강화 도구</strong><div class="gd-badge gold">1×3 (650G)</div><div class="gd-sub">가로 3칸 일괄 개간·파종·수확</div></div>
+              <div class="gd-card"><strong>장인 도구</strong><div class="gd-badge cyan">3×3 (2,800G)</div><div class="gd-sub">9칸 광역 작업 · 쾌속 개척</div></div>
             </div>
             <div class="gd-note">※ TownLife에는 행동력/스태미나 고갈 페널티가 없습니다. 원하는 만큼 여유롭게 개척하세요!</div>
           </div>
@@ -198,7 +198,7 @@ export class GuideModal {
             <div class="gd-sec-title">하루 루프 & 거래 등급</div>
             <div class="gd-list">
               <div class="gd-row"><strong>수면 정산 (집 앞 침대 F)</strong><span>다음 날 07:55 이동 → 작물 성장 · 통발 어획 · 광맥 재생성 · 출하함 정산 · 의뢰 갱신</span></div>
-              <div class="gd-row"><strong>거래 등급 (Lv.1 → Lv.3)</strong><span>누적 거래·수확·낚시·채광으로 상승 → 워프 비석 해금, 상점 할인, 의뢰 보상 증가</span></div>
+              <div class="gd-row"><strong>거래 등급 (Lv.1 → Lv.4 VIP)</strong><span>누적 거래·직접 행동(미요 0.5×)으로 상승 → 단골(2,800) · 숙련(9,000) · VIP(24,000)</span></div>
             </div>
           </div>
         `,

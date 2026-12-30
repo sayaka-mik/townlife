@@ -67,6 +67,7 @@ export class HelperMiyo {
     this.def = MIYO_NPC_DEF;
     this.level = 1;
     this.mode = 'assist'; // 'assist' | 'zone' | 'stroll'
+    this.joined = false; // Joins automatically after tutorial step 3 or manual opt-in (legacy saves default true)
     this.anchor = null; // { x, z } for zone mode
     this.stats = {
       harvested: 0,
@@ -314,11 +315,12 @@ export class HelperMiyo {
 
   _refreshNameplate() {
     const modeDef = MIYO_MODES.find((m) => m.id === this.mode) || MIYO_MODES[0];
-    const key = `${this.mode}:${this.level}`;
+    const labelMode = this.joined ? modeDef.short : '대기';
+    const key = `${labelMode}:${this.level}:${this.joined ? 1 : 0}`;
     if (key === this._labelKey) return;
     this._labelKey = key;
     if (this.labelMat.map) this.labelMat.map.dispose();
-    this.labelMat.map = createMiyoNameplateTexture(modeDef.short, this.level);
+    this.labelMat.map = createMiyoNameplateTexture(labelMode, this.level);
     this.labelMat.needsUpdate = true;
   }
 
@@ -339,6 +341,8 @@ export class HelperMiyo {
       this.level = Math.max(1, Math.min(3, Math.floor(Number(saved.level) || 1)));
       const validModes = new Set(MIYO_MODES.map((m) => m.id));
       this.mode = validModes.has(saved.mode) ? saved.mode : 'assist';
+      // Backward compatibility: legacy saves with a miyo block already had her active.
+      this.joined = saved.joined !== undefined ? Boolean(saved.joined) : true;
       if (saved.anchor && Number.isFinite(saved.anchor.x) && Number.isFinite(saved.anchor.z)) {
         this.anchor = { x: Number(saved.anchor.x), z: Number(saved.anchor.z) };
       } else {
@@ -357,6 +361,7 @@ export class HelperMiyo {
     } else {
       this.level = 1;
       this.mode = 'assist';
+      this.joined = false;
       this.anchor = null;
       this.teleportTo(fallbackPos.x, fallbackPos.z);
     }
@@ -367,10 +372,19 @@ export class HelperMiyo {
     return {
       level: this.level,
       mode: this.mode,
+      joined: this.joined,
       anchor: this.anchor ? { x: Number(this.anchor.x.toFixed(1)), z: Number(this.anchor.z.toFixed(1)) } : null,
       pos: { x: Number(this.position.x.toFixed(2)), z: Number(this.position.z.toFixed(2)) },
       stats: { ...this.stats },
     };
+  }
+
+  join() {
+    if (this.joined) return false;
+    this.joined = true;
+    this.workTimer = 0.6;
+    this._refreshNameplate();
+    return true;
   }
 
   getTierDef() {
@@ -393,6 +407,7 @@ export class HelperMiyo {
   setMode(modeId, currentPlayerPos = null) {
     const valid = MIYO_MODES.find((m) => m.id === modeId);
     if (!valid) return { ok: false };
+    this.joined = true;
     this.mode = valid.id;
     this.pendingTarget = null;
     if (this.mode === 'zone') {
@@ -420,6 +435,7 @@ export class HelperMiyo {
     }
     this.economy.gold -= next.cost;
     this.level = next.level;
+    this.joined = true;
     this._refreshNameplate();
     return { ok: true, upgrade: next };
   }
@@ -470,7 +486,8 @@ export class HelperMiyo {
       const res = this.oreManager.mineSpecificNode(target.node, this.level >= 3 ? 2 : 1);
       if (res.hit && res.broken) {
         this.economy.addItem(res.itemId, res.count);
-        this.economy.stats.totalMined = (this.economy.stats.totalMined || 0) + 1;
+        // Miyo-delegated actions count at 0.5x weight in trade tier score.
+        this.economy.stats.miyoMined = (this.economy.stats.miyoMined || 0) + 1;
         this.stats.mined += 1;
         this.lastActionLabel = `광맥 채광 (+${res.count})`;
         this.callbacks.onHarvestDrop?.(
@@ -488,7 +505,10 @@ export class HelperMiyo {
       return res.hit;
     }
 
-    const canReplant = this.level >= 2;
+    const isFrozen = Boolean(
+      this.callbacks.isCropsFrozen?.() ?? this.economy?.getCalendarEffects?.().freezeCrops
+    );
+    const canReplant = this.level >= 2 && !isFrozen;
     const res = this.tileGrid.harvestTileForHelper(
       target.tx,
       target.tz,
@@ -499,11 +519,12 @@ export class HelperMiyo {
 
     for (const ev of res.events) {
       this.economy.addItem(ev.itemId, ev.count);
+      // Miyo-delegated actions count at 0.5x weight in trade tier score.
       if (ev.isFish) {
-        this.economy.stats.totalFished = (this.economy.stats.totalFished || 0) + ev.count;
+        this.economy.stats.miyoFished = (this.economy.stats.miyoFished || 0) + ev.count;
         this.stats.trapped += ev.count;
       } else {
-        this.economy.stats.totalHarvests = (this.economy.stats.totalHarvests || 0) + ev.count;
+        this.economy.stats.miyoHarvests = (this.economy.stats.miyoHarvests || 0) + ev.count;
         this.stats.harvested += ev.count;
       }
       const dropY = Math.max(this._sampleGroundY(res.wx, res.wz), -0.45) + (ev.itemId === 'apple' ? 1.8 : 0.35);
@@ -513,6 +534,8 @@ export class HelperMiyo {
     if (res.replanted) {
       this.stats.replanted += 1;
       this.lastActionLabel = '수확 · 재파종';
+    } else if (this.level >= 2 && isFrozen && res.kind === 'crop') {
+      this.lastActionLabel = '수확 (혹한기 파종 보류)';
     } else if (res.kind === 'fish_trap') {
       this.lastActionLabel = '통발 수거';
     } else {
@@ -555,7 +578,7 @@ export class HelperMiyo {
     let goalZ = this.position.z;
     let stopDist = 0.2;
 
-    if (this.mode !== 'stroll') {
+    if (this.joined && this.mode !== 'stroll') {
       const workCenter = this._getWorkCenter(playerPos);
       if (!this.pendingTarget && this.scanCooldown <= 0) {
         this.scanCooldown = 0.35;

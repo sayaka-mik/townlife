@@ -257,6 +257,7 @@ class TownLifeApp {
       this.oreManager,
       this.economy,
       {
+        isCropsFrozen: () => Boolean(getCalendarInfo(this.dayNight?.day || 1).effects?.freezeCrops),
         onHarvestDrop: (wx, wy, wz, itemId, count, targetGetter) => {
           this.harvestDrops.spawnDrop(wx, wy, wz, itemId, count, {
             spread: 2.2,
@@ -408,12 +409,21 @@ class TownLifeApp {
         return {
           level: this.miyo.level,
           mode: this.miyo.mode,
+          joined: this.miyo.joined,
           anchor: this.miyo.anchor,
           tierName: tier.name,
           perk: tier.perk,
           radius: this.miyo.getWorkRadius(),
           stats: { ...this.miyo.stats },
         };
+      },
+      onHelperJoin: () => {
+        if (this.miyo.join()) {
+          this.audio.playPerfectCatch();
+          this.vfx.spawnBurst(this.miyo.position.x, this.miyo.position.y + 1.4, this.miyo.position.z, 0x9ed4ff, 14, 4.2);
+          this.hud.showToast('미요가 개척 조수로 합류했습니다!', 'gold');
+          this._persistState();
+        }
       },
       onHelperModeChange: (modeId) => {
         const res = this.miyo.setMode(modeId, this.player.position);
@@ -777,7 +787,7 @@ class TownLifeApp {
             <div class="gd-list">
               <div class="gd-row"><strong>상단 캘린더 칩 클릭</strong><span>언제든 16주 연간 일정표와 다음 행사 D-N주를 확인할 수 있습니다.</span></div>
               <div class="gd-row"><strong>출하함 행사 정산 보장</strong><span>행사 주간 밤에 출하함에 투입한 품목은 다음 날 아침에도 행사 배율이 적용됩니다.</span></div>
-              <div class="gd-row"><strong>혹한기 사전 예고</strong><span>가을 W3~겨울 W2부터 미리 예고됩니다. 겨울 W3~W4에는 노지 작물 대신 광산(채광+1, 시세 1.8×)과 낚시를 즐기세요!</span></div>
+              <div class="gd-row"><strong>혹한기 사전 예고</strong><span>가을 W3~겨울 W2부터 미리 예고됩니다. 겨울 W3~W4에는 노지 작물 대신 광산(채광+1, 시세 1.5×)과 낚시를 즐기세요!</span></div>
             </div>
           </div>
         `;
@@ -809,9 +819,9 @@ class TownLifeApp {
           <div class="gd-section">
             <div class="gd-sec-title">조수 레벨 업그레이드</div>
             <div class="gd-list">
-              <div class="gd-row"><strong>Lv.1 견습 조수 (기본)</strong><span>익은 작물 자동 수확 · 찬 통발 수거 (3D 수확물이 미요에게 빨려듦!)</span></div>
-              <div class="gd-row"><strong>Lv.2 숙련 조수 (480G)</strong><span>수확한 밀 자리에 보유 씨앗 자동 재파종 + 이동/작업 속도 UP</span></div>
-              <div class="gd-row"><strong>Lv.3 수석 조수 (1,200G)</strong><span>인접 광맥 채광 보조 + 동행 모드 출하함 자동 투입 + 반경 확대</span></div>
+              <div class="gd-row"><strong>Lv.1 견습 조수 (기본)</strong><span>가이드 3단계 완료 또는 수동 합류 시 동행! 익은 작물 수확 · 찬 통발 수거 (거래 점수 0.5×)</span></div>
+              <div class="gd-row"><strong>Lv.2 숙련 조수 (850G)</strong><span>수확한 밀 자리에 보유 씨앗 자동 재파종(혹한기엔 씨앗 보호) + 속도 UP</span></div>
+              <div class="gd-row"><strong>Lv.3 수석 조수 (2,400G)</strong><span>인접 광맥 채광 보조 + 동행 모드 출하함 자동 투입 + 반경 확대</span></div>
             </div>
           </div>
         `;
@@ -875,6 +885,12 @@ class TownLifeApp {
   _recordTutorialFlag(flagName) {
     if (!this.tutorial) return;
     const completed = this.tutorial.recordFlag(flagName);
+    if (flagName === 'harvestedWheat' && this.miyo && !this.miyo.joined) {
+      if (this.miyo.join()) {
+        this.vfx.spawnBurst(this.miyo.position.x, this.miyo.position.y + 1.4, this.miyo.position.z, 0x9ed4ff, 14, 4.2);
+        this.hud.showToast('미요가 개척 조수로 합류했습니다! (F로 지시·모드 변경)', 'gain');
+      }
+    }
     if (!completed || completed.length === 0) return;
 
     let totalReward = 0;
