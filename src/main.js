@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FIXED_TOOL_SLOTS, HOTBAR_TABS, ITEMS, PLAYER_CONFIG, WORLD_CONFIG } from './config/constants.js';
+import { FIXED_TOOL_SLOTS, HOTBAR_TABS, ITEMS, OUTPOST_HUB_DEF, PARCEL_BUILDINGS, PLAYER_CONFIG, WORLD_CONFIG } from './config/constants.js';
 import { getPalette } from './config/palettes.js';
 import { TerrainEngine } from './engine/terrain.js';
 import { CollisionSystem } from './engine/collision.js';
@@ -17,6 +17,7 @@ import { ParcelSystem } from './world/parcelSystem.js';
 import { TileGridSystem, tileToWorldCenter, worldToTile } from './world/tileGrid.js';
 import { PropFactory } from './world/propFactory.js';
 import { VillageDecorManager } from './world/villageDecorManager.js';
+import { ParcelBuildingManager } from './world/parcelBuildingManager.js';
 import { buildSkylineMountainRing } from './world/skylineRing.js';
 import { Player } from './gameplay/player.js';
 import { OreNodeManager } from './gameplay/oreManager.js';
@@ -118,6 +119,14 @@ class TownLifeApp {
     this.villageDecor = new VillageDecorManager(this.worldRoot, this.terrain);
     this.villageDecor.syncOwned(this.economy.villageUpgrades);
 
+    // Per-Parcel Outpost Hubs ('개척 지부') & Specialized Buildings (Barn, Mill, Monument)
+    this.parcelBuildings = new ParcelBuildingManager(this.worldRoot, this.terrain, this.parcelSystem);
+    this.parcelBuildings.loadState(saved?.parcelBuildings);
+    this.economy.setParcelBuildingBonusProvider(() => this.parcelBuildings.getGlobalMonumentBonus());
+    this.tileGrid.setParcelBuildingBonusProvider((x, z) =>
+      this.parcelBuildings.getParcelBonusesAtWorld(x, z)
+    );
+
     // Cozy Home Bed under cottage porch
     const bed = this.macro.bedSpot;
     this.bedMesh = this.propFactory.buildCozyBed(bed, this.terrain.getGroundHeight(bed.x, bed.z));
@@ -127,6 +136,9 @@ class TownLifeApp {
     this.oreManager = new OreNodeManager(this.worldRoot, this.terrain, this.parcelSystem, this.macro);
     this.oreManager.setVillageBonusProvider(() => this.economy.getVillageBonuses());
     this.oreManager.setSeasonBonusProvider(() => getCalendarInfo(this.dayNight?.day || 1).effects);
+    this.oreManager.setParcelBuildingBonusProvider((x, z) =>
+      this.parcelBuildings.getParcelBonusesAtWorld(x, z)
+    );
     this.oreManager.loadMinedIds(saved?.minedOres);
 
     this.npcManager = new NpcManager(this.worldRoot, this.terrain, this.camera);
@@ -262,6 +274,7 @@ class TownLifeApp {
       this.parcelSystem,
       {
         isCropsFrozen: () => Boolean(getCalendarInfo(this.dayNight?.day || 1).effects?.freezeCrops),
+        getParcelBonusesAtWorld: (x, z) => this.parcelBuildings?.getParcelBonusesAtWorld?.(x, z),
         findChoppableTreeForHelper: (centerPos, maxRadius, sortFromPos) => {
           const trees = this.regionManager.getActiveTreesNear(centerPos, maxRadius);
           let best = null;
@@ -281,7 +294,8 @@ class TownLifeApp {
         },
         isTreeChopped: (tree) => Boolean(!tree || this.regionManager.biomePcg.choppedTrees.has(tree.key)),
         chopTreeForHelper: (tree, toolLevel) => {
-          const res = this.regionManager.biomePcg.chopTree(tree, toolLevel, this.parcelSystem);
+          const extraWood = this.parcelBuildings?.getParcelBonusesAtWorld?.(tree.x, tree.z)?.woodBonus || 0;
+          const res = this.regionManager.biomePcg.chopTree(tree, toolLevel, this.parcelSystem, extraWood);
           if (res.felled) {
             this.regionManager.spawnFallingTree(tree, this.player.position);
             this.regionManager.refreshChunkAtWorldPos(tree.x, tree.z);
@@ -294,7 +308,8 @@ class TownLifeApp {
           const meta = this.parcelSystem.getForestProject(px, pz);
           const isReserve = this.parcelSystem.getForestRebuildSpec(px, pz).isReserve;
           if (!isReserve && !meta?.regrownBoost) return { trees: 0, woodCount: 0 };
-          const perTree = isReserve ? (meta?.regrownBoost ? 4 : 3) : 2;
+          const millBonus = this.parcelBuildings?.getParcelBonuses?.(px, pz)?.woodBonus || 0;
+          const perTree = (isReserve ? (meta?.regrownBoost ? 4 : 3) : 2) + millBonus;
           return { trees, woodCount: trees * perTree };
         },
         onHarvestDrop: (wx, wy, wz, itemId, count, targetGetter) => {
@@ -359,6 +374,7 @@ class TownLifeApp {
         this.propFactory.setNightGlow(nf);
         this.tileGrid?.setNightGlow(nf);
         this.villageDecor?.setNightGlow(nf);
+        this.parcelBuildings?.setNightGlow(nf);
       },
       onSeasonChange: (seasonDef, calInfo) => {
         this._applySeasonEnvironment(seasonDef, calInfo);
@@ -436,6 +452,21 @@ class TownLifeApp {
       onStartForestProject: (px, pz, parcel) => {
         this._startForestRebuildProject(px, pz, parcel);
       },
+      getParcelBuildingState: (px, pz) => {
+        const slot = this.parcelBuildings.getTotalSlotCount(px, pz);
+        return {
+          outpost: this.parcelBuildings.getOutpost(px, pz),
+          buildings: this.parcelBuildings.getParcelBuildings(px, pz),
+          slotUsed: slot.used,
+          slotMax: slot.maxSlots,
+        };
+      },
+      onBuildOutpost: (px, pz, parcel) => {
+        this._buildOutpostAtParcel(px, pz, parcel);
+      },
+      onBuildParcelBuilding: (px, pz, buildingId, parcel) => {
+        this._buildParcelBuildingAtParcel(px, pz, buildingId, parcel);
+      },
       onVillageUpgradeBought: (upgrade) => {
         this.villageDecor.syncOwned(this.economy.villageUpgrades);
         this._syncDynamicColliders();
@@ -471,6 +502,7 @@ class TownLifeApp {
           stats: { ...target.stats },
           woodHave: this.economy.inventory.wood || 0,
           ownedParcels: this.parcelSystem.getOwnedParcels(),
+          outposts: this.parcelBuildings?.getOutposts?.() || [],
           roster: this.miyoManager.getRosterState(),
         };
       },
@@ -520,6 +552,9 @@ class TownLifeApp {
       onHelperModeChange: (modeId, miyoId = null) => {
         const target = (miyoId ? this.miyoManager.getById(miyoId) : null) || this.miyoManager.getSelected();
         if (!target) return;
+        if (modeId !== 'staff') {
+          this.parcelBuildings?.unassignStaffMiyo?.(target.id);
+        }
         const res = target.setMode(modeId, this.player.position);
         if (res.ok) {
           this.audio.playUiClick();
@@ -527,11 +562,14 @@ class TownLifeApp {
             modeId === 'zone'
               ? `${target.displayName}: [구획 전담] 지정 완료 (반경 ${target.getWorkRadius()}u)`
               : modeId === 'staff'
-                ? `${target.displayName}: [지부 관리인] 예약 상태`
+                ? `${target.displayName}: [지부 관리인] 모드 (개척 지부에서 4탭 상점 대행)`
                 : `${target.displayName} 모드 변경: [${res.mode.label}]`;
           this.hud.showToast(msg, 'gain');
           this._persistState();
         }
+      },
+      onHelperAssignStaff: (miyoId, px, pz) => {
+        this._assignMiyoAsOutpostStaff(miyoId, px, pz);
       },
       onHelperAssignParcel: (miyoId, px, pz) => {
         const target = this.miyoManager.getById(miyoId) || this.miyoManager.getSelected();
@@ -541,6 +579,7 @@ class TownLifeApp {
           this.hud.showToast('소유한 구획에만 배치할 수 있습니다.', 'warn');
           return;
         }
+        this.parcelBuildings?.unassignStaffMiyo?.(target.id);
         const res = target.assignToParcel(px, pz, 'zone', true);
         if (res.ok) {
           const pName = this.parcelSystem.getOwnedParcels().find((p) => p.px === px && p.pz === pz)?.name || `(${px},${pz})`;
@@ -597,11 +636,27 @@ class TownLifeApp {
       {
         onOpenChange: () => this._syncModalState(),
         getParcelPrice: (basePrice) => this.economy.getParcelDiscountedPrice(basePrice),
+        getParcelBuildings: (px, pz) => this.parcelBuildings?.getParcelBuildings?.(px, pz) || [],
         onToggleParcelClear: (px, pz, cleared, parcel) => {
           this._applyParcelClearToggle(px, pz, cleared, parcel);
         },
         onStartForestProject: (px, pz, parcel) => {
           this._startForestRebuildProject(px, pz, parcel);
+        },
+        onWarpToOutpost: (op) => {
+          if (!op) return;
+          this.audio.playCoin();
+          const wx = op.warpX ?? op.x;
+          const wz = op.warpZ ?? op.z + 6.4;
+          this._snapFloatingOrigin(wx, wz);
+          this.regionManager.updateStreaming(wx, wz, true);
+          this.player.teleportTo(wx, wz);
+          this.miyoManager?.summonFollowing(this.player.position, this.player.yaw);
+          const wy = this.terrain.getHeight(wx, wz);
+          this.vfx.spawnBurst(wx, wy + 1.0, wz, 0xffd27a, 16, 4.6);
+          this.floatingText.spawn(wx, wy + 1.9, wz, `${op.name} 도착`, 'gold');
+          this.hud.showToast(`[${op.name}] 앞으로 워프했습니다!`, 'gain');
+          this._persistState();
         },
         onUnlockParcel: (parcel) => {
           const finalPrice = this.economy.getParcelDiscountedPrice(parcel.price);
@@ -842,6 +897,7 @@ class TownLifeApp {
       ...this.tileGrid.getTreeColliders(),
       ...this.tileGrid.getInfraColliders(),
       ...(this.villageDecor ? this.villageDecor.getActiveColliders() : []),
+      ...(this.parcelBuildings ? this.parcelBuildings.getActiveColliders() : []),
       ...this.oreManager.getActiveColliders(),
       ...this.npcManager.getColliders(),
       { type: 'box', x: this.macro.bedSpot.x, z: this.macro.bedSpot.z, halfW: 0.85, halfD: 1.25, yaw: 0 },
@@ -915,30 +971,33 @@ class TownLifeApp {
   _registerMiyoGuideTab() {
     this.guideModal?.registerTab({
       id: 'miyo',
-      label: '미요 · 조수',
+      label: '미요 · 지부',
       icon: 'wheat_seed',
       render: () => {
         const tier = this.miyo?.getTierDef?.() || { name: 'Lv.1 견습 조수', perk: '' };
         const mode = this.miyo?.getModeDef?.() || { label: '동행 보조' };
+        const count = this.miyoManager?.getCount?.() || 1;
         return `
           <div class="gd-section">
-            <div class="gd-sec-title">동행 조수 '미요' (현재: ${tier.name} · ${mode.label})</div>
-            <div class="gd-note">미요는 플레이어 곁을 따라다니며 농사·수변·채광을 보조하는 귀여운 파트너입니다. 가까이 가서 <strong>F</strong>(또는 직접 탭/클릭)로 지시와 업그레이드를 열 수 있습니다.</div>
+            <div class="gd-sec-title">동행·복제 조수 '미요 A~Z' (현재 ${count}/26명 · ${tier.name} · ${mode.label})</div>
+            <div class="gd-note">골드와 목재를 투자해 최대 26명(<strong>미요 A~Z</strong>)까지 복제 영입할 수 있습니다! 가까이 가서 <strong>F</strong>(또는 탭/클릭)로 모드 전환·구획 배치·강화·복제를 관리하세요.</div>
           </div>
           <div class="gd-section">
-            <div class="gd-sec-title">3가지 행동 모드</div>
-            <div class="gd-grid-3">
+            <div class="gd-sec-title">4가지 행동 모드</div>
+            <div class="gd-grid-2">
               <div class="gd-card"><strong>동행 보조</strong><div class="gd-badge cyan">기본</div><div class="gd-sub">반경 16u(Lv.3: 22u) 내 익은 작물·찬 통발을 자동 수거합니다.</div></div>
-              <div class="gd-card"><strong>구획 전담</strong><div class="gd-badge gold">자동 출하</div><div class="gd-sub">지정 지점 반경 24u(Lv.3: 30u)에 상주하며 근처 출하함에도 자동 투입!</div></div>
+              <div class="gd-card"><strong>구획 전담</strong><div class="gd-badge gold">자동 정산</div><div class="gd-sub">지정 구획 반경 28~42u에 상주하며 원격 수면 정산 + 출하 투입!</div></div>
+              <div class="gd-card"><strong>지부 관리인</strong><div class="gd-badge">4탭 통합</div><div class="gd-sub">외곽 개척 지부에 배치하면 매입·대장간·토지·미요 4탭 통합 상점을 대행!</div></div>
               <div class="gd-card"><strong>산책 동행</strong><div class="gd-badge">휴식</div><div class="gd-sub">작업하지 않고 곁에서 조용히 마을 풍경을 함께 감상합니다.</div></div>
             </div>
           </div>
           <div class="gd-section">
-            <div class="gd-sec-title">조수 레벨 업그레이드</div>
+            <div class="gd-sec-title">조수 레벨 & 외곽 개척 지부 연동</div>
             <div class="gd-list">
-              <div class="gd-row"><strong>Lv.1 견습 조수 (기본)</strong><span>가이드 3단계 완료 또는 수동 합류 시 동행! 익은 작물 수확 · 찬 통발 수거 (거래 점수 0.5×)</span></div>
-              <div class="gd-row"><strong>Lv.2 숙련 조수 (850G)</strong><span>수확한 밀 자리에 보유 씨앗 자동 재파종(혹한기엔 씨앗 보호) + 속도 UP</span></div>
-              <div class="gd-row"><strong>Lv.3 수석 조수 (2,400G)</strong><span>인접 광맥 채광 보조 + 동행 모드 출하함 자동 투입 + 반경 확대</span></div>
+              <div class="gd-row"><strong>Lv.1 견습 조수 (기본)</strong><span>가이드 3단계 완료 또는 수동 합류! 작물 수확 · 통발 수거 (거래 점수 0.5×)</span></div>
+              <div class="gd-row"><strong>Lv.2 숙련 조수 (850G)</strong><span>수확 자리 자동 재파종(혹한기 제외) · 이동/작업 속도 UP</span></div>
+              <div class="gd-row"><strong>Lv.3 수석 조수 (2,400G)</strong><span>광맥 채광 · 벌목(목재) 보조 · 출하함 자동 투입 · 반경 확대</span></div>
+              <div class="gd-row"><strong>개척 기념비 시너지</strong><span>구획에 <strong>개척 기념비</strong>를 세우면 소속 구획 미요 작업속도 +30% & 전역 출하 +2% (최대 +20%)!</span></div>
             </div>
           </div>
         `;
@@ -977,6 +1036,7 @@ class TownLifeApp {
       playerPos: this.player.position,
       playerYaw: this.player.yaw,
       miyos: this.miyoManager?.getMapMarkers?.() || [],
+      outposts: this.parcelBuildings?.getOutposts?.() || [],
     });
   }
 
@@ -1359,6 +1419,11 @@ class TownLifeApp {
       this._sleepToNextMorning();
       return true;
     }
+    const opBed = this.parcelBuildings?.getNearestOutpostBed?.(pPos, 3.8);
+    if (opBed && Math.hypot(opBed.bedX - wx, opBed.bedZ - wz) <= 2.4) {
+      this._sleepToNextMorning();
+      return true;
+    }
     const bin = this.tileGrid.findNearestShippingBin(pPos, 3.6);
     if (bin && Math.hypot(bin.x - wx, bin.z - wz) <= 2.2) {
       this._handleInteract();
@@ -1373,7 +1438,12 @@ class TownLifeApp {
     if (nearMiyo && Math.hypot(nearMiyo.position.x - wx, nearMiyo.position.z - wz) <= 2.2) {
       this.audio.playUiClick();
       this.miyoManager.setSelectedId(nearMiyo.id);
-      this.npcModal.open(nearMiyo.def);
+      const staffedOutpost = this.parcelBuildings?.getStaffedOutpostByMiyoId?.(nearMiyo.id);
+      if (nearMiyo.mode === 'staff' && staffedOutpost) {
+        this.npcModal.openOutpostHub(nearMiyo.def, staffedOutpost);
+      } else {
+        this.npcModal.open(nearMiyo.def);
+      }
       return true;
     }
     return false;
@@ -1518,10 +1588,12 @@ class TownLifeApp {
         this.hud.showToast('근처에 벌목할 나무가 없습니다 (소유 구획 숲 확인)', 'warn');
         return;
       }
+      const extraWood = this.parcelBuildings?.getParcelBonusesAtWorld?.(targetTree.x, targetTree.z)?.woodBonus || 0;
       const res = this.regionManager.biomePcg.chopTree(
         targetTree,
         this.economy.toolLevel,
-        this.parcelSystem
+        this.parcelSystem,
+        extraWood
       );
       if (!res.hit) {
         this.audio.playError();
@@ -1730,6 +1802,15 @@ class TownLifeApp {
       };
     }
 
+    const opBed = this.parcelBuildings?.getNearestOutpostBed?.(pos, 3.6);
+    if (opBed) {
+      return {
+        kind: 'bed',
+        target: { x: opBed.bedX, z: opBed.bedZ, outpost: opBed },
+        prompt: `${opBed.name} 침대 — 수면 (다음 날 07:55 · 작물 성장 · 출하 정산)`,
+      };
+    }
+
     const bin = this.tileGrid.findNearestShippingBin(pos, 3.3);
     if (bin) {
       return {
@@ -1764,10 +1845,17 @@ class TownLifeApp {
     const nearMiyo = this.miyoManager?.getNearest(pos, PLAYER_CONFIG.INTERACT_RANGE + 0.2);
     if (nearMiyo) {
       const mDef = nearMiyo.getModeDef();
+      const staffedOutpost =
+        nearMiyo.mode === 'staff'
+          ? this.parcelBuildings?.getStaffedOutpostByMiyoId?.(nearMiyo.id)
+          : null;
       return {
         kind: 'miyo',
         target: nearMiyo,
-        prompt: `${nearMiyo.displayName} (Lv.${nearMiyo.level} · ${mDef.short}) — 지시 · 복제 · 관리`,
+        outpost: staffedOutpost,
+        prompt: staffedOutpost
+          ? `${nearMiyo.displayName} (${staffedOutpost.parcelName} 지부) — 통합 상점 (매입·대장간·토지·미요)`
+          : `${nearMiyo.displayName} (Lv.${nearMiyo.level} · ${mDef.short}) — 지시 · 복제 · 관리`,
       };
     }
 
@@ -1793,7 +1881,9 @@ class TownLifeApp {
     } else if (inter.kind === 'bed') {
       this._sleepToNextMorning();
     } else if (inter.kind === 'shipping_bin') {
-      const res = this.economy.depositAllToShippingBin();
+      const barnBonus =
+        this.parcelBuildings?.getParcelBonusesAtWorld?.(inter.target.x, inter.target.z)?.shippingBonus || 0;
+      const res = this.economy.depositAllToShippingBin(barnBonus);
       if (res.count > 0) {
         this.audio.playBuild();
         this.vfx.spawnBurst(inter.target.x, this.terrain.getHeight(inter.target.x, inter.target.z) + 1.1, inter.target.z, 0xffe066, 10);
@@ -1804,7 +1894,8 @@ class TownLifeApp {
           `출하 투입 +${res.estGold}G 예정`,
           'gold'
         );
-        this.hud.showToast(`출하함에 ${res.count}개 투입! 침대에서 자면 ${res.estGold} G 정산됩니다.`, 'gold');
+        const barnNote = res.hasBarnBonus ? ' (구획 창고 +10% 적용!)' : '';
+        this.hud.showToast(`출하함에 ${res.count}개 투입! 침대에서 자면 ${res.estGold} G 정산됩니다.${barnNote}`, 'gold');
         this._recordTutorialFlag('soldOrShipped');
         this._persistState();
       } else {
@@ -1839,7 +1930,11 @@ class TownLifeApp {
     } else if (inter.kind === 'miyo') {
       this.audio.playUiClick();
       if (inter.target?.id) this.miyoManager.setSelectedId(inter.target.id);
-      this.npcModal.open(inter.target.def);
+      if (inter.outpost) {
+        this.npcModal.openOutpostHub(inter.target.def, inter.outpost);
+      } else {
+        this.npcModal.open(inter.target.def);
+      }
     }
   }
 
@@ -1979,6 +2074,7 @@ class TownLifeApp {
     this.regionManager.reloadAllAround(this.player.position.x, this.player.position.z);
     this.oreManager.syncHeightsToTerrain();
     this.tileGrid.rebuildVisuals();
+    this.parcelBuildings?.syncHeightsToTerrain?.();
     this.parcelSystem.rebuildBorderVisuals();
     this.worldMapModal.invalidateBase();
 
@@ -2044,6 +2140,123 @@ class TownLifeApp {
     return { ok: true, restoredCount, spec, project: res.project };
   }
 
+  _buildOutpostAtParcel(px, pz, parcelMeta = null) {
+    if (px === 0 && pz === 0) {
+      this.audio.playError();
+      this.hud.showToast('중앙 강변 마을(0,0)은 이미 본 거점입니다.', 'warn');
+      return { ok: false, reason: '본 거점' };
+    }
+    if (!this.parcelSystem.isParcelOwned(px, pz)) {
+      this.audio.playError();
+      this.hud.showToast('소유한 구획에만 개척 지부를 건설할 수 있습니다.', 'warn');
+      return { ok: false, reason: '미소유 구획' };
+    }
+    if (this.parcelBuildings.hasOutpost(px, pz)) {
+      this.audio.playError();
+      this.hud.showToast('이미 개척 지부가 완공되어 있습니다.', 'warn');
+      return { ok: false, reason: '이미 완공' };
+    }
+    const costCheck = this.economy.canAffordCost(OUTPOST_HUB_DEF.cost);
+    if (!costCheck.ok) {
+      this.audio.playError();
+      this.hud.showToast(`재료 부족 (${costCheck.missing.join(', ')})`, 'warn');
+      return { ok: false, reason: '재료 부족' };
+    }
+    this.economy.payCost(OUTPOST_HUB_DEF.cost);
+    const res = this.parcelBuildings.buildOutpost(px, pz);
+    if (!res.ok) {
+      this.audio.playError();
+      this.hud.showToast(res.reason, 'warn');
+      return res;
+    }
+    this._syncDynamicColliders();
+    this.audio.playPerfectCatch();
+    this.hud.showToast(
+      `[${parcelMeta?.name || `구획 (${px},${pz})`}] 개척 지부 완공! 지도 워프·침대 수면·직원 미요 배치 가능`,
+      'gold'
+    );
+    this._persistState();
+    return res;
+  }
+
+  _buildParcelBuildingAtParcel(px, pz, buildingId, parcelMeta = null) {
+    const def = PARCEL_BUILDINGS.find((b) => b.id === buildingId);
+    if (!def) return { ok: false, reason: '알 수 없는 건물' };
+    if (!this.parcelSystem.isParcelOwned(px, pz)) {
+      this.audio.playError();
+      this.hud.showToast('소유한 구획에만 건설할 수 있습니다.', 'warn');
+      return { ok: false, reason: '미소유 구획' };
+    }
+    if (this.parcelBuildings.hasParcelBuilding(px, pz, buildingId)) {
+      this.audio.playError();
+      this.hud.showToast(`이미 [${def.name}]이(가) 완공되어 있습니다.`, 'warn');
+      return { ok: false, reason: '이미 완공' };
+    }
+    const costCheck = this.economy.canAffordCost(def.cost);
+    if (!costCheck.ok) {
+      this.audio.playError();
+      this.hud.showToast(`재료 부족 (${costCheck.missing.join(', ')})`, 'warn');
+      return { ok: false, reason: '재료 부족' };
+    }
+    this.economy.payCost(def.cost);
+    const res = this.parcelBuildings.buildParcelBuilding(px, pz, buildingId);
+    if (!res.ok) {
+      this.audio.playError();
+      this.hud.showToast(res.reason, 'warn');
+      return res;
+    }
+    this._syncDynamicColliders();
+    this.audio.playPerfectCatch();
+    const monSuffix =
+      buildingId === 'parcel_monument'
+        ? ` (전역 출하 +${Math.round(this.parcelBuildings.getGlobalMonumentBonus().pct * 100)}%)`
+        : '';
+    this.hud.showToast(
+      `[${parcelMeta?.name || `구획 (${px},${pz})`}] ${def.name} 완공! · ${def.effectTag}${monSuffix}`,
+      'gold'
+    );
+    this._persistState();
+    return res;
+  }
+
+  _assignMiyoAsOutpostStaff(miyoId, px, pz) {
+    const target = this.miyoManager.getById(miyoId) || this.miyoManager.getSelected();
+    if (!target) return { ok: false, reason: '미요 없음' };
+    const outpost = this.parcelBuildings.getOutpost(px, pz);
+    if (!outpost) {
+      this.audio.playError();
+      this.hud.showToast('먼저 해당 구획에 개척 지부를 건설하세요.', 'warn');
+      return { ok: false, reason: '지부 없음' };
+    }
+    const assignRes = this.parcelBuildings.assignStaffMiyo(px, pz, target.id);
+    if (!assignRes.ok) {
+      this.audio.playError();
+      this.hud.showToast(assignRes.reason, 'warn');
+      return assignRes;
+    }
+    // If another Miyo previously staffed this outpost, return them to assist mode cleanly
+    if (assignRes.prevStaffId && assignRes.prevStaffId !== target.id) {
+      const prev = this.miyoManager.getById(assignRes.prevStaffId);
+      if (prev && prev.mode === 'staff') {
+        prev.setMode('assist', this.player.position);
+      }
+    }
+    target.joined = true;
+    target.mode = 'staff';
+    target.assignedParcel = outpost.key;
+    target.anchor = { x: outpost.staffX, z: outpost.staffZ };
+    target.pendingTarget = null;
+    target.teleportTo(outpost.staffX, outpost.staffZ);
+    target._refreshNameplate();
+    this.audio.playBuild();
+    this.hud.showToast(
+      `${target.displayName} → [${outpost.name}] 관리인 배치 완료! (대화 시 4탭 통합 상점)`,
+      'gold'
+    );
+    this._persistState();
+    return { ok: true, outpost: assignRes.outpost, clone: target };
+  }
+
   _regenerateWithNewSeed() {
     const nextSeed = ((this.seed * 1664525 + 1013904223) >>> 0) % 899999 + 100000;
     this.saveSystem.clear();
@@ -2059,6 +2272,7 @@ class TownLifeApp {
       ownedParcels: this.parcelSystem.serialize(),
       clearedParcels: this.parcelSystem.serializeCleared(),
       forestProjects: this.parcelSystem.serializeForestProjects(),
+      parcelBuildings: this.parcelBuildings ? this.parcelBuildings.serialize() : {},
       choppedTrees: this.regionManager.biomePcg.serializeChoppedTrees(),
       modifiedTiles: this.tileGrid.serialize(),
       minedOres: this.oreManager.serializeMinedIds(),
@@ -2197,6 +2411,7 @@ class TownLifeApp {
     this.tileGrid.updateAnimations(this.elapsedTime);
     this.tileGrid.updateLights(this.player.position);
     this.villageDecor?.update(this.elapsedTime);
+    this.parcelBuildings?.update(this.elapsedTime);
     this.oreManager.update(dt);
     this.npcManager.update(this.elapsedTime);
     this.miyoManager?.update(

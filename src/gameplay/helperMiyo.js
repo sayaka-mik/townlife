@@ -576,11 +576,17 @@ export class HelperMiyo {
   /**
    * Executes one work action on `target`. Public so automated tests or scripts can trigger reliably.
    */
+  getSpeedMultiplier() {
+    const mult = this.callbacks.getParcelBonusesAtWorld?.(this.position.x, this.position.z)?.miyoSpeedMult || 1.0;
+    return mult > 0 ? mult : 1.0;
+  }
+
   performWorkAction(target, playerPos = null, opts = {}) {
     if (!target) return false;
     const quiet = Boolean(opts.quiet);
+    const speedMult = this.getSpeedMultiplier();
     this.workTimer = quiet ? 0 : 0.55;
-    this.actionCooldown = this.getTierDef().actionCooldown;
+    this.actionCooldown = this.getTierDef().actionCooldown / speedMult;
 
     if (target.kind === 'tree' && target.tree && this.callbacks.chopTreeForHelper) {
       const res = this.callbacks.chopTreeForHelper(target.tree, this.level >= 3 ? 2 : 1);
@@ -684,7 +690,8 @@ export class HelperMiyo {
     const center = this._getWorkCenter(playerPos || this.position);
     const bin = this.tileGrid?.findNearestShippingBin?.(center, this.getWorkRadius() + 6);
     if (!bin) return;
-    const res = this.economy.depositAllToShippingBin();
+    const barnBonus = this.callbacks.getParcelBonusesAtWorld?.(bin.x, bin.z)?.shippingBonus || 0;
+    const res = this.economy.depositAllToShippingBin(barnBonus);
     if (res.count > 0) {
       this.stats.shipped += res.count;
       this.lastActionLabel = `출하 투입 (${res.count}개)`;
@@ -809,7 +816,9 @@ export class HelperMiyo {
 
     if (dist > stopDist) {
       this.isMoving = true;
-      const moveSpeed = dist > 10 ? tier.speed * 1.4 : tier.speed;
+      const speedMult = this.getSpeedMultiplier();
+      const baseSpeed = dist > 10 ? tier.speed * 1.4 : tier.speed;
+      const moveSpeed = baseSpeed * speedMult;
       const step = Math.min(dist - stopDist * 0.45, moveSpeed * dt);
       this.position.x += (dx / dist) * step;
       this.position.z += (dz / dist) * step;

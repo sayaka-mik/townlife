@@ -166,7 +166,7 @@ export const MIYO_MODES = [
     id: 'staff',
     label: '지부 관리인',
     short: '지부',
-    desc: '외곽 보조 거점 상주 예약 모드(D5 지부 완공 시 3인 상점 대행).',
+    desc: '외곽 개척 지부에 상주하며 매입·대장간·토지·미요 4탭 통합 상점을 대행합니다.',
     color: '#f29ce6',
   },
   {

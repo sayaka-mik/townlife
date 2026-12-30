@@ -147,8 +147,18 @@ export class MorningReportModal {
                   : ''
               }
               ${
+                (settled.barnBonusGold || 0) > 0
+                  ? `<span class="mr-bonus-pill mr-village-pill">구획 창고 +10% (+${settled.barnBonusGold.toLocaleString()} G)</span>`
+                  : ''
+              }
+              ${
                 (settled.villageBonusGold || 0) > 0
                   ? `<span class="mr-bonus-pill mr-village-pill">출하함 한정 꾸미기 +${Math.round((settled.villageShipPct || 0) * 100)}% (+${settled.villageBonusGold.toLocaleString()} G)</span>`
+                  : ''
+              }
+              ${
+                (settled.monumentBonusGold || 0) > 0
+                  ? `<span class="mr-bonus-pill mr-village-pill">개척 기념비(${settled.monumentCount || 1}) +${Math.round((settled.monumentShipPct || 0) * 100)}% (+${settled.monumentBonusGold.toLocaleString()} G)</span>`
                   : ''
               }
             </div>

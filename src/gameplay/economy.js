@@ -2,6 +2,8 @@ import {
   ITEM_UNLOCK_RANKS,
   ITEM_WOOD_RECIPES,
   ITEMS,
+  OUTPOST_HUB_DEF,
+  PARCEL_BUILDINGS,
   QUEST_POOL,
   SELLABLE_ITEM_IDS,
   TOOL_UPGRADES,
@@ -43,6 +45,8 @@ export class EconomySystem {
       warp_obelisk: 0,
     };
     this.shippingQueue = {}; // itemId -> count waiting for morning settlement
+    this.shippingBarnBonusByItem = {}; // itemId -> qty deposited at a bin with parcel_barn (+10%)
+    this.parcelBuildingBonusProvider = null;
     this.featuredItemId = 'wheat';
     this.dailyQuests = [];
     this.questDay = 1;
@@ -83,6 +87,9 @@ export class EconomySystem {
     if (saved.shippingQueue && typeof saved.shippingQueue === 'object') {
       this.shippingQueue = { ...saved.shippingQueue };
     }
+    if (saved.shippingBarnBonusByItem && typeof saved.shippingBarnBonusByItem === 'object') {
+      this.shippingBarnBonusByItem = { ...saved.shippingBarnBonusByItem };
+    }
     if (saved.featuredItemId && ITEMS[saved.featuredItemId]) {
       this.featuredItemId = saved.featuredItemId;
     }
@@ -122,6 +129,7 @@ export class EconomySystem {
       toolLevel: this.toolLevel,
       inventory: { ...this.inventory },
       shippingQueue: { ...this.shippingQueue },
+      shippingBarnBonusByItem: { ...this.shippingBarnBonusByItem },
       featuredItemId: this.featuredItemId,
       dailyQuests: this.dailyQuests.map((q) => ({ ...q })),
       questDay: this.questDay,
@@ -183,6 +191,68 @@ export class EconomySystem {
 
   hasVillageUpgrade(id) {
     return this.villageUpgrades.includes(id);
+  }
+
+  setParcelBuildingBonusProvider(fn) {
+    this.parcelBuildingBonusProvider = fn;
+  }
+
+  getGlobalMonumentBonus() {
+    if (!this.parcelBuildingBonusProvider) return { count: 0, pct: 0, cap: 0.2 };
+    const info = this.parcelBuildingBonusProvider();
+    return {
+      count: info?.count || 0,
+      pct: Math.min(0.2, Math.max(0, info?.pct || 0)),
+      cap: info?.cap ?? 0.2,
+    };
+  }
+
+  canAffordCost(costObj = {}) {
+    const missing = [];
+    for (const [k, req] of Object.entries(costObj || {})) {
+      const need = Math.max(0, Math.floor(Number(req) || 0));
+      if (need <= 0) continue;
+      if (k === 'gold') {
+        if ((this.gold || 0) < need) missing.push(`골드 ${need - (this.gold || 0)}G`);
+      } else {
+        const have = this.inventory[k] || 0;
+        if (have < need) missing.push(`${ITEMS[k]?.short || k} ${need - have}개`);
+      }
+    }
+    return { ok: missing.length === 0, missing };
+  }
+
+  payCost(costObj = {}) {
+    const check = this.canAffordCost(costObj);
+    if (!check.ok) {
+      return { ok: false, reason: `재료 부족 (${check.missing.join(', ')})` };
+    }
+    for (const [k, req] of Object.entries(costObj || {})) {
+      const need = Math.max(0, Math.floor(Number(req) || 0));
+      if (need <= 0) continue;
+      if (k === 'gold') this.gold -= need;
+      else this.inventory[k] = (this.inventory[k] || 0) - need;
+    }
+    return { ok: true };
+  }
+
+  formatCost(costObj = {}) {
+    const parts = [];
+    for (const [k, req] of Object.entries(costObj || {})) {
+      const need = Math.max(0, Math.floor(Number(req) || 0));
+      if (need <= 0) continue;
+      if (k === 'gold') parts.push(`${need.toLocaleString()}G`);
+      else parts.push(`${ITEMS[k]?.short || k}${need}`);
+    }
+    return parts.join(' · ');
+  }
+
+  getOutpostCost() {
+    return { ...OUTPOST_HUB_DEF.cost };
+  }
+
+  getParcelBuildingDef(buildingId) {
+    return PARCEL_BUILDINGS.find((b) => b.id === buildingId) || null;
   }
 
   setCalendarDay(day = 1) {
@@ -526,38 +596,61 @@ export class EconomySystem {
 
   /**
    * Deposits all sellable crops & ores into the shipping bin queue for morning settlement!
+   * When deposited in a parcel with `parcel_barn`, records those items for local +10% bonus.
    */
-  depositAllToShippingBin() {
+  depositAllToShippingBin(parcelShipBonusPct = 0) {
     let count = 0;
     let estGold = 0;
+    const hasBarnBonus = parcelShipBonusPct > 0;
     for (const id of SELLABLE_ITEM_IDS) {
       const qty = this.inventory[id] || 0;
       if (qty <= 0) continue;
       this.inventory[id] = 0;
       this.shippingQueue[id] = (this.shippingQueue[id] || 0) + qty;
+      if (hasBarnBonus) {
+        this.shippingBarnBonusByItem[id] = (this.shippingBarnBonusByItem[id] || 0) + qty;
+      }
       count += qty;
-      estGold += qty * this.getSellUnitPrice(id);
+      estGold += qty * this.getSellUnitPrice(id) * (hasBarnBonus ? 1 + parcelShipBonusPct : 1);
     }
-    return { count, estGold };
+    return { count, estGold: Math.round(estGold), hasBarnBonus };
   }
 
   getShippingSummary() {
     let totalCount = 0;
     let baseEstGold = 0;
+    let barnBonusGold = 0;
     for (const [id, qty] of Object.entries(this.shippingQueue)) {
       if (qty <= 0) continue;
       totalCount += qty;
-      baseEstGold += qty * this.getSellUnitPrice(id);
+      const unit = this.getSellUnitPrice(id);
+      baseEstGold += qty * unit;
+      const barnQty = Math.min(qty, this.shippingBarnBonusByItem[id] || 0);
+      if (barnQty > 0) barnBonusGold += barnQty * unit * 0.1;
     }
+    barnBonusGold = Math.round(barnBonusGold);
     const villageShipPct = this.getVillageBonuses().shippingBonusPct;
+    const monumentInfo = this.getGlobalMonumentBonus();
+    const monumentShipPct = monumentInfo.pct || 0;
     const villageBonusGold = villageShipPct > 0 ? Math.round(baseEstGold * villageShipPct) : 0;
-    return { totalCount, estGold: baseEstGold + villageBonusGold, villageBonusGold, villageShipPct };
+    const monumentBonusGold = monumentShipPct > 0 ? Math.round(baseEstGold * monumentShipPct) : 0;
+    return {
+      totalCount,
+      estGold: baseEstGold + barnBonusGold + villageBonusGold + monumentBonusGold,
+      barnBonusGold,
+      villageBonusGold,
+      villageShipPct,
+      monumentBonusGold,
+      monumentShipPct,
+      monumentCount: monumentInfo.count,
+    };
   }
 
   settleShippingBinOnSleep(settlementDay = this.currentDay) {
     let totalGold = 0;
     let totalBaseGold = 0;
     let totalBonusGold = 0;
+    let barnBonusGoldRaw = 0;
     let totalItems = 0;
     const items = [];
     const breakdown = [];
@@ -571,6 +664,8 @@ export class EconomySystem {
       const baseTotal = baseUnit * qty;
       const earned = unitPrice * qty;
       const bonusTotal = earned - baseTotal;
+      const barnQty = Math.min(qty, this.shippingBarnBonusByItem[id] || 0);
+      if (barnQty > 0) barnBonusGoldRaw += barnQty * unitPrice * 0.1;
       totalGold += earned;
       totalBaseGold += baseTotal;
       totalBonusGold += bonusTotal;
@@ -591,12 +686,17 @@ export class EconomySystem {
       });
       breakdown.push(`${def?.short || id} ×${qty} (${earned}G)`);
     }
+    const barnBonusGold = Math.round(barnBonusGoldRaw);
     const villageShipPct = this.getVillageBonuses().shippingBonusPct;
+    const monumentInfo = this.getGlobalMonumentBonus();
+    const monumentShipPct = monumentInfo.pct || 0;
     const villageBonusGold = totalGold > 0 && villageShipPct > 0 ? Math.round(totalGold * villageShipPct) : 0;
-    totalGold += villageBonusGold;
+    const monumentBonusGold = totalGold > 0 && monumentShipPct > 0 ? Math.round(totalGold * monumentShipPct) : 0;
+    totalGold += barnBonusGold + villageBonusGold + monumentBonusGold;
     const settledFeaturedId = this.featuredItemId;
     const settledEvent = getCalendarInfo(settlementDay).activeEvent;
     this.shippingQueue = {};
+    this.shippingBarnBonusByItem = {};
     if (totalGold > 0) {
       this.gold += totalGold;
       this.stats.totalEarned += totalGold;
@@ -606,8 +706,12 @@ export class EconomySystem {
       totalGold,
       totalBaseGold,
       totalBonusGold,
+      barnBonusGold,
       villageBonusGold,
       villageShipPct,
+      monumentBonusGold,
+      monumentShipPct,
+      monumentCount: monumentInfo.count,
       totalItems,
       featuredItemId: settledFeaturedId,
       settledEvent,

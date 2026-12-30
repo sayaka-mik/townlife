@@ -3629,3 +3629,188 @@ body.modal-open .mobile-controls-layer {
     font-size: 10.5px;
   }
 }
+
+/* ────────────────────────────────────────────────────────────
+ * D5 (v0.18): Outpost Hub 4-Tab Unified Modal, Parcel Buildings & Map Inspector Chips
+ * ──────────────────────────────────────────────────────────── */
+.npc-hub-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 0 0 8px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  margin-bottom: 8px;
+  flex-shrink: 0;
+}
+
+.npc-hub-tabs.hidden {
+  display: none;
+}
+
+.npc-hub-tab-btn {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(18, 26, 40, 0.72);
+  color: rgba(230, 236, 248, 0.85);
+  border-radius: 10px;
+  padding: 7px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.npc-hub-tab-btn:hover {
+  border-color: rgba(126, 178, 245, 0.65);
+  color: #fff;
+}
+
+.npc-hub-tab-btn.active {
+  background: rgba(242, 156, 230, 0.22);
+  border-color: #f29ce6;
+  color: #ffe8fb;
+  box-shadow: 0 0 0 1px rgba(242, 156, 230, 0.25);
+}
+
+.pb-parcel-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pb-parcel-card {
+  background: rgba(16, 24, 36, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 12px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pb-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.pb-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.pb-row > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.pb-row .ui-svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+
+.pb-row.pb-done {
+  background: rgba(98, 199, 128, 0.1);
+  border: 1px solid rgba(115, 224, 146, 0.22);
+}
+
+.pb-row.pb-hub-note {
+  background: rgba(242, 200, 100, 0.08);
+}
+
+.miyo-staff-row {
+  border-color: rgba(242, 156, 230, 0.42);
+  background: rgba(242, 156, 230, 0.1);
+  color: #ffe3fb;
+}
+
+.mpp-extra {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.mpp-extra.hidden {
+  display: none;
+}
+
+.mpp-chip {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(16, 22, 34, 0.72);
+  color: #eef4ff;
+  white-space: nowrap;
+}
+
+.mpp-chip.chip-outpost {
+  border-color: #f0926e;
+  color: #ffdfcc;
+  background: rgba(224, 114, 80, 0.18);
+}
+
+.mpp-chip.chip-bldg {
+  border-color: #f2c86b;
+  color: #fff0be;
+  background: rgba(242, 200, 107, 0.15);
+}
+
+.mpp-chip.chip-miyo {
+  background: rgba(126, 178, 245, 0.14);
+}
+
+.map-outpost-item .ob-dot-outpost {
+  background: #e07250;
+  box-shadow: 0 0 6px rgba(240, 146, 110, 0.8);
+}
+
+.dot-outpost {
+  background: #e07250;
+}
+
+.dot-miyo {
+  background: #7eb2f5;
+}
+
+@media (max-width: 960px) and (orientation: landscape) {
+  .npc-hub-tabs {
+    gap: 4px;
+    padding-bottom: 6px;
+    margin-bottom: 6px;
+  }
+  .npc-hub-tab-btn {
+    padding: 5px 4px;
+    font-size: 10.5px;
+    border-radius: 8px;
+  }
+  .pb-parcel-card {
+    padding: 7px 8px;
+    gap: 4px;
+  }
+  .pb-row {
+    font-size: 10.5px;
+    padding: 3px 5px;
+  }
+  .mpp-chip {
+    font-size: 9.5px;
+    padding: 1px 5px;
+  }
+}

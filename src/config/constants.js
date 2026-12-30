@@ -261,6 +261,65 @@ export const FOREST_REBUILD_CONFIG = {
   reserveYieldMult: 1.8,
 };
 
+export const OUTPOST_HUB_DEF = {
+  id: 'outpost_hub',
+  name: '개척 지부 (보조 거점)',
+  short: '개척 지부',
+  cost: { gold: 1200, wood: 24, stone: 16, iron_ore: 6 },
+  desc: '지도 즉시 워프 · 지부 침대 수면 · 직원 미요 배치 시 4탭 통합 상점(매입/대장간/토지/미요) 대행',
+};
+
+export const PARCEL_MONUMENT_GLOBAL_BONUS = 0.02;
+export const PARCEL_MONUMENT_GLOBAL_CAP = 0.2;
+
+export const PARCEL_BUILDINGS = [
+  {
+    id: 'parcel_barn',
+    name: '구획 수확 창고',
+    short: '수확 창고',
+    badge: '창고',
+    cost: { gold: 650, wood: 14, stone: 10 },
+    effectTag: '구획 수확+25% · 출하+10%',
+    desc: '소속 구획의 작물·과수 수확 시 +25% 추가 수확 & 이 구획 출하함 정산액 +10%',
+    cropYieldBonus: 0.25,
+    shippingBonus: 0.1,
+    woodBonus: 0,
+    mineBonusChance: 0,
+    miyoSpeedMult: 1.0,
+    globalShippingBonus: 0,
+  },
+  {
+    id: 'parcel_mill',
+    name: '구획 제재·가공소',
+    short: '제재·가공소',
+    badge: '가공',
+    cost: { gold: 780, wood: 18, stone: 12, iron_ore: 4 },
+    effectTag: '구획 목재+1 · 채광+25%',
+    desc: '소속 구획의 도끼 벌목 목재 +1개 & 광맥 채광 추가 획득 확률 +25%',
+    cropYieldBonus: 0,
+    shippingBonus: 0,
+    woodBonus: 1,
+    mineBonusChance: 0.25,
+    miyoSpeedMult: 1.0,
+    globalShippingBonus: 0,
+  },
+  {
+    id: 'parcel_monument',
+    name: '구획 개척 기념비',
+    short: '개척 기념비',
+    badge: '기념',
+    cost: { gold: 1100, wood: 12, stone: 16, iron_ore: 6, crystal: 3 },
+    effectTag: '구획 미요+30% · 전역 출하+2%',
+    desc: '소속 구획 미요 작업·이동속도 +30% & 전역 출하 보너스 +2% (최대 +20% 중첩)',
+    cropYieldBonus: 0,
+    shippingBonus: 0,
+    woodBonus: 0,
+    mineBonusChance: 0,
+    miyoSpeedMult: 1.3,
+    globalShippingBonus: PARCEL_MONUMENT_GLOBAL_BONUS,
+  },
+];
+
 export const SELLABLE_ITEM_IDS = [
   'wheat',
   'pumpkin',

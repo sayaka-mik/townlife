@@ -394,9 +394,11 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                     }"""
                 )
 
-                # Check Miyo standing modal open/close & mobile layout on mobile viewport
+                # Check Miyo standing modal + 4-tab Outpost Hub modal on mobile viewport
                 mobile_miyo_modal_ok = None
                 mobile_miyo_screenshot = None
+                mobile_outpost_modal_ok = None
+                mobile_outpost_screenshot = None
                 if mode_name == "mobile":
                     try:
                         page.evaluate("() => { const app = window.__GAME__; if (app?.miyo) app.npcModal.open(app.miyo.def); }")
@@ -419,8 +421,45 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                         mobile_miyo_screenshot = str(m_shot.relative_to(PROJECT_ROOT))
                         page.locator("#npc-close-btn").click(timeout=2000)
                         page.wait_for_timeout(160)
+
+                        # Test 4-tab Outpost Unified Hub modal on mobile landscape
+                        page.evaluate(
+                            """() => {
+                                const app = window.__GAME__;
+                                if (!app) return;
+                                app.parcelSystem.unlockParcel(-1, -1);
+                                app.economy.gold = 9999;
+                                app.economy.inventory.wood = 99;
+                                app.economy.inventory.stone = 99;
+                                app.economy.inventory.iron_ore = 99;
+                                app.economy.inventory.crystal = 99;
+                                app._buildOutpostAtParcel(-1, -1, { name: '북서 구획 (-1,-1)' });
+                                const op = app.parcelBuildings.getOutpost(-1, -1);
+                                app.npcModal.openOutpostHub(app.miyo.def, op, 'broker');
+                            }"""
+                        )
+                        page.wait_for_selector("#npc-modal:not(.hidden)", timeout=3000)
+                        page.wait_for_timeout(300)
+                        mobile_outpost_modal_ok = page.evaluate(
+                            """() => {
+                                const tabs = document.querySelectorAll('#npc-hub-tabs .npc-hub-tab-btn');
+                                const pb = document.querySelectorAll('.pb-parcel-card');
+                                return Boolean(
+                                    tabs.length === 4 &&
+                                    pb.length >= 2 &&
+                                    document.documentElement.scrollWidth <= window.innerWidth + 2
+                                );
+                            }"""
+                        )
+                        mo_shot = SCREENSHOT_DIR / f"{label}_mobile_outpost_modal.png"
+                        page.screenshot(path=str(mo_shot))
+                        mobile_outpost_screenshot = str(mo_shot.relative_to(PROJECT_ROOT))
+                        page.locator("#npc-close-btn").click(timeout=2000)
+                        page.evaluate("() => localStorage.removeItem('townlife_save_v1')")
+                        page.wait_for_timeout(160)
                     except Exception:
                         mobile_miyo_modal_ok = False
+                        mobile_outpost_modal_ok = False
 
                 # Functional checks on desktop: Highland flatten protection + Village Decor 5-slot upgrade + Miyo + Save/Reload persistence
                 functional_checks = None
@@ -903,6 +942,86 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 const mapMarkersCount = app.miyoManager.getMapMarkers().length;
                                 app.miyoManager.setSelectedId('B');
 
+                                // ── D5 (v0.18): Outpost Hub + Staff Miyo 4-Tab Modal + Parcel Buildings 3종 + Monument Global Cap ──
+                                app.economy.gold = 25000;
+                                app.economy.inventory.wood = 200;
+                                app.economy.inventory.stone = 200;
+                                app.economy.inventory.iron_ore = 100;
+                                app.economy.inventory.crystal = 50;
+
+                                const opHubBlockedOnCenter = !app._buildOutpostAtParcel(0, 0, { name: '거점' }).ok;
+                                const opBuiltRes = app._buildOutpostAtParcel(-1, -1, { name: '북서 구획 (-1,-1)' });
+                                const opBuilt = Boolean(opBuiltRes?.ok && app.parcelBuildings.hasOutpost(-1, -1));
+                                const builtOutpost = app.parcelBuildings.getOutpost(-1, -1);
+
+                                // Build all 3 specialized buildings on (-1, -1)
+                                const bBarnRes = app._buildParcelBuildingAtParcel(-1, -1, 'parcel_barn', { name: '북서' });
+                                const bMillRes = app._buildParcelBuildingAtParcel(-1, -1, 'parcel_mill', { name: '북서' });
+                                const bMonRes = app._buildParcelBuildingAtParcel(-1, -1, 'parcel_monument', { name: '북서' });
+                                const all3Built = Boolean(bBarnRes?.ok && bMillRes?.ok && bMonRes?.ok);
+
+                                const pbHere = app.parcelBuildings.getParcelBonuses(-1, -1);
+                                const pbCenter = app.parcelBuildings.getParcelBonuses(0, 0);
+                                const localOnlyOk = (
+                                    Math.abs(pbHere.cropYieldBonus - 0.25) < 0.001 &&
+                                    Math.abs(pbHere.shippingBonus - 0.1) < 0.001 &&
+                                    pbHere.woodBonus === 1 &&
+                                    Math.abs(pbHere.mineBonusChance - 0.25) < 0.001 &&
+                                    Math.abs(pbHere.miyoSpeedMult - 1.3) < 0.001 &&
+                                    pbCenter.cropYieldBonus === 0 &&
+                                    pbCenter.woodBonus === 0 &&
+                                    pbCenter.mineBonusChance === 0 &&
+                                    pbCenter.miyoSpeedMult === 1.0
+                                );
+
+                                // Test global monument bonus (+2% per monument, capped at +20%)
+                                const mon1 = app.parcelBuildings.getGlobalMonumentBonus();
+                                const savedMapSnap = app.parcelBuildings.serialize();
+                                const fakeCapState = {};
+                                for (let fi = 0; fi < 12; fi++) {
+                                    const fx = (fi % 5) - 2;
+                                    const fz = Math.floor(fi / 5) - 2;
+                                    fakeCapState[`${fx},${fz}`] = { outpost: null, buildings: ['parcel_monument'] };
+                                }
+                                app.parcelBuildings.loadState(fakeCapState);
+                                const monCap = app.parcelBuildings.getGlobalMonumentBonus();
+                                app.parcelBuildings.loadState(savedMapSnap);
+                                const monumentCapOk = (
+                                    mon1.count === 1 && Math.abs(mon1.pct - 0.02) < 0.001 &&
+                                    monCap.count === 12 && Math.abs(monCap.pct - 0.2) < 0.001
+                                );
+
+                                // Assign Miyo C as outpost staff & verify bed + staff F interaction
+                                const staffRes = app._assignMiyoAsOutpostStaff('C', -1, -1);
+                                const miyoC = app.miyoManager.getById('C');
+                                const staffAssignedOk = Boolean(
+                                    staffRes?.ok &&
+                                    miyoC?.mode === 'staff' &&
+                                    app.parcelBuildings.getOutpost(-1, -1)?.staffMiyoId === 'C'
+                                );
+                                app.player.teleportTo(builtOutpost.bedX, builtOutpost.bedZ + 0.8);
+                                const opBedInter = app._getNearestInteractable();
+                                const opBedOk = Boolean(opBedInter?.kind === 'bed' && opBedInter?.target?.outpost?.key === '-1,-1');
+
+                                app.player.teleportTo(builtOutpost.staffX, builtOutpost.staffZ + 1.0);
+                                const opStaffInter = app._getNearestInteractable();
+                                const opStaffInteractOk = Boolean(
+                                    opStaffInter?.kind === 'miyo' &&
+                                    opStaffInter?.outpost?.key === '-1,-1'
+                                );
+
+                                // Test shipping settlement includes barn (+10%) + village (+20%) + monument (+2%)
+                                app.economy.shippingQueue = {};
+                                app.economy.shippingBarnBonusByItem = {};
+                                app.economy.inventory.wheat = 10;
+                                app.economy.depositAllToShippingBin(0.1);
+                                const settledD5 = app.economy.settleShippingBinOnSleep(app.dayNight.day);
+                                const shipBonusesAppliedOk = Boolean(
+                                    settledD5.barnBonusGold > 0 &&
+                                    settledD5.villageBonusGold > 0 &&
+                                    settledD5.monumentBonusGold > 0
+                                );
+
                                 app.regionManager.updateStreaming(-12, -19, true);
 
                                 app._persistState();
@@ -1007,6 +1126,19 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                         mapMarkersCount,
                                         sleepReportsCount: sleepReports.length,
                                     },
+                                    d5OutpostBuildings: {
+                                        opHubBlockedOnCenter,
+                                        opBuilt,
+                                        all3Built,
+                                        localOnlyOk,
+                                        monumentCapOk,
+                                        staffAssignedOk,
+                                        opBedOk,
+                                        opStaffInteractOk,
+                                        shipBonusesAppliedOk,
+                                        settledBarnBonusGold: settledD5.barnBonusGold,
+                                        settledMonumentBonusGold: settledD5.monumentBonusGold,
+                                    },
                                     d1Fixes: {
                                         binPlacedNoStonePath,
                                         binRemovedClean,
@@ -1051,6 +1183,30 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                         page.screenshot(path=str(miyo_shot))
                         page.keyboard.press("Escape")
                         page.wait_for_timeout(220)
+
+                        # Open 4-tab Outpost Unified Hub modal on desktop & click all 4 tabs
+                        page.evaluate(
+                            """() => {
+                                const app = window.__GAME__;
+                                const op = app?.parcelBuildings?.getOutpost(-1, -1);
+                                const mC = app?.miyoManager?.getById('C');
+                                if (op && mC) app.npcModal.openOutpostHub(mC.def, op, 'broker');
+                            }"""
+                        )
+                        page.wait_for_selector("#npc-modal:not(.hidden)", timeout=3000)
+                        page.wait_for_timeout(280)
+                        outpost_tabs_ok = page.evaluate(
+                            "() => document.querySelectorAll('#npc-hub-tabs .npc-hub-tab-btn').length === 4"
+                        )
+                        if outpost_tabs_ok:
+                            for tid in ["merchant", "blacksmith", "helper", "broker"]:
+                                page.locator(f"[data-hub-tab='{tid}']").click(timeout=5000)
+                                page.wait_for_timeout(160)
+                        outpost_shot = SCREENSHOT_DIR / f"{label}_outpost_hub.png"
+                        page.screenshot(path=str(outpost_shot))
+                        page.keyboard.press("Escape")
+                        page.wait_for_timeout(200)
+
                         village_shot = SCREENSHOT_DIR / f"{label}_village_upgraded.png"
                         page.screenshot(path=str(village_shot))
 
@@ -1073,7 +1229,11 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                     miyoCloneCount: app.miyoManager?.getCount?.() || 0,
                                     miyoBParcel: app.miyoManager?.getById?.('B')?.assignedParcel || null,
                                     miyoBLevel: app.miyoManager?.getById?.('B')?.level || 0,
+                                    miyoCMode: app.miyoManager?.getById?.('C')?.mode || null,
                                     miyoSelectedId: app.miyoManager?.selectedId || null,
+                                    outpostStaffMiyo: app.parcelBuildings?.getOutpost?.(-1, -1)?.staffMiyoId || null,
+                                    parcelBuildingsNeg1: app.parcelBuildings?.getParcelBuildings?.(-1, -1) || [],
+                                    monumentBonusPct: app.parcelBuildings?.getGlobalMonumentBonus?.()?.pct || 0,
                                     choppedTrees: app.regionManager?.biomePcg?.serializeChoppedTrees?.() || [],
                                     forestProjects: app.parcelSystem?.serializeForestProjects?.() || {},
                                 };
@@ -1083,6 +1243,8 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                         functional_checks = {
                             **fc,
                             "miyo_modal_ok": miyo_modal_ok,
+                            "outpost_tabs_ok": outpost_tabs_ok,
+                            "outpost_hub_screenshot": str(outpost_shot.relative_to(PROJECT_ROOT)),
                             "miyo_modal_screenshot": str(miyo_shot.relative_to(PROJECT_ROOT)),
                             "sera_shop_screenshot": str(sera_shot.relative_to(PROJECT_ROOT)),
                             "village_upgraded_screenshot": str(village_shot.relative_to(PROJECT_ROOT)),
@@ -1098,7 +1260,11 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 and persisted.get("miyoCloneCount") == 3
                                 and persisted.get("miyoBParcel") == "-1,-1"
                                 and persisted.get("miyoBLevel") == 3
+                                and persisted.get("miyoCMode") == "staff"
                                 and persisted.get("miyoSelectedId") == "B"
+                                and persisted.get("outpostStaffMiyo") == "C"
+                                and set(persisted.get("parcelBuildingsNeg1") or []) == {"parcel_barn", "parcel_mill", "parcel_monument"}
+                                and abs((persisted.get("monumentBonusPct") or 0) - 0.02) < 0.001
                                 and bool(fc.get("d3BiomeWood", {}).get("persistChopKey") in (persisted.get("choppedTrees") or []))
                                 and "-1,-1" in (persisted.get("forestProjects") or {})
                             ),
@@ -1138,6 +1304,8 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                     "guide_miyo_tab_ok": guide_miyo_tab_ok,
                     "mobile_miyo_modal_ok": mobile_miyo_modal_ok,
                     "mobile_miyo_screenshot": mobile_miyo_screenshot,
+                    "mobile_outpost_modal_ok": mobile_outpost_modal_ok,
+                    "mobile_outpost_screenshot": mobile_outpost_screenshot,
                     "calendar_modal_opened": calendar_modal_opened,
                     "calendar_modal_screenshot": calendar_modal_screenshot,
                     "day_chip_overlap": day_chip_overlap,

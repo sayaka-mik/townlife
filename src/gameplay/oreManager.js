@@ -67,6 +67,7 @@ export class OreNodeManager {
     this.parcelSystem = parcelSystem;
     this.villageBonusProvider = null;
     this.seasonBonusProvider = null;
+    this.parcelBuildingProvider = null;
     this.nodes = [];
     this.outcrops = [];
     this.ledges = [];
@@ -357,6 +358,10 @@ export class OreNodeManager {
     this.seasonBonusProvider = fn;
   }
 
+  setParcelBuildingBonusProvider(fn) {
+    this.parcelBuildingProvider = fn;
+  }
+
   getActiveColliders() {
     const out = [];
     for (const oc of this.outcrops) {
@@ -464,8 +469,12 @@ export class OreNodeManager {
       const biomeBonus = this.parcelSystem?.getBiomeBonusAt?.(node.x, node.z);
       const villageBonus = this.villageBonusProvider ? this.villageBonusProvider() : null;
       const seasonBonus = this.seasonBonusProvider ? this.seasonBonusProvider() : null;
+      const pbBonus = this.parcelBuildingProvider ? this.parcelBuildingProvider(node.x, node.z) : null;
       const seasonExtra = Math.max(0, Math.floor(Number(seasonBonus?.extraOreDrop) || 0));
-      const mineChance = (biomeBonus?.mineBonusChance || 0) + (villageBonus?.mineBonusChance || 0);
+      const mineChance =
+        (biomeBonus?.mineBonusChance || 0) +
+        (villageBonus?.mineBonusChance || 0) +
+        (pbBonus?.mineBonusChance || 0);
       const bonusDropped = mineChance > 0 && Math.random() < mineChance;
       const count = cfg.dropCount + seasonExtra + (bonusDropped ? 1 : 0);
       return {
@@ -501,8 +510,12 @@ export class OreNodeManager {
       const biomeBonus = this.parcelSystem?.getBiomeBonusAt?.(node.x, node.z);
       const villageBonus = this.villageBonusProvider ? this.villageBonusProvider() : null;
       const seasonBonus = this.seasonBonusProvider ? this.seasonBonusProvider() : null;
+      const pbBonus = this.parcelBuildingProvider ? this.parcelBuildingProvider(node.x, node.z) : null;
       const seasonExtra = Math.max(0, Math.floor(Number(seasonBonus?.extraOreDrop) || 0));
-      const mineChance = (biomeBonus?.mineBonusChance || 0) + (villageBonus?.mineBonusChance || 0);
+      const mineChance =
+        (biomeBonus?.mineBonusChance || 0) +
+        (villageBonus?.mineBonusChance || 0) +
+        (pbBonus?.mineBonusChance || 0);
       const bonusDropped = mineChance > 0 && Math.random() < mineChance;
       const count = cfg.dropCount + seasonExtra + (bonusDropped ? 1 : 0);
       return {
@@ -516,9 +529,11 @@ export class OreNodeManager {
         biomeName: seasonExtra > 0
           ? '혹한기 채광'
           : bonusDropped
-            ? (biomeBonus?.mineBonusChance || 0) > 0
-              ? biomeBonus.name
-              : '대장간 화로'
+            ? (pbBonus?.mineBonusChance || 0) > 0
+              ? '제재·가공소'
+              : (biomeBonus?.mineBonusChance || 0) > 0
+                ? biomeBonus.name
+                : '대장간 화로'
             : null,
         label: cfg.label,
       };

@@ -1,4 +1,11 @@
-import { ITEMS, SELLABLE_ITEM_IDS, TRADE_TIERS, VILLAGE_DECOR_UPGRADES } from '../config/constants.js';
+import {
+  ITEMS,
+  OUTPOST_HUB_DEF,
+  PARCEL_BUILDINGS,
+  SELLABLE_ITEM_IDS,
+  TRADE_TIERS,
+  VILLAGE_DECOR_UPGRADES,
+} from '../config/constants.js';
 import { MIYO_MODES, MIYO_UPGRADES } from '../config/npcAssets.js';
 import { getCalendarInfo } from '../gameplay/calendar.js';
 import { getIconSvg } from './icons.js';
@@ -16,6 +23,9 @@ export class NpcShopModal {
 
     this.isOpen = false;
     this.currentNpc = null;
+    this.isOutpostHub = false;
+    this.outpostContext = null;
+    this.activeHubTab = 'merchant'; // 'merchant' | 'blacksmith' | 'broker' | 'helper'
 
     this.backdrop = document.getElementById('npc-modal');
     this.closeBtn = document.getElementById('npc-close-btn');
@@ -26,6 +36,7 @@ export class NpcShopModal {
     this.tierEl = document.getElementById('npc-tier');
     this.speechEl = document.getElementById('npc-speech');
     this.goldEl = document.getElementById('npc-modal-gold');
+    this.hubTabsEl = document.getElementById('npc-hub-tabs');
     this.contentEl = document.getElementById('npc-shop-content');
 
     if (this.closeBtn) {
@@ -53,6 +64,9 @@ export class NpcShopModal {
       this.callbacks.onHelperSelect?.(npcDef.miyoId);
     }
     this.currentNpc = npcDef;
+    this.isOutpostHub = false;
+    this.outpostContext = null;
+    this.activeHubTab = npcDef?.shopType || 'merchant';
     this.isOpen = true;
     this.backdrop.classList.remove('hidden');
 
@@ -67,26 +81,92 @@ export class NpcShopModal {
     if (this.callbacks.onOpenChange) this.callbacks.onOpenChange(true);
   }
 
+  openOutpostHub(miyoDef, outpost, initialTab = 'merchant') {
+    if (miyoDef?.miyoId) {
+      this.callbacks.onHelperSelect?.(miyoDef.miyoId);
+    }
+    this.currentNpc = miyoDef;
+    this.isOutpostHub = true;
+    this.outpostContext = outpost || null;
+    this.activeHubTab = ['merchant', 'blacksmith', 'broker', 'helper'].includes(initialTab)
+      ? initialTab
+      : 'merchant';
+    this.isOpen = true;
+    this.backdrop.classList.remove('hidden');
+
+    if (this.portraitImg) {
+      this.portraitImg.classList.remove('hidden');
+      if (this.portraitFallback) this.portraitFallback.classList.add('hidden');
+      this.portraitImg.src = miyoDef?.portrait || './assets/char/miyo.webp';
+      this.portraitImg.alt = `${miyoDef?.name || '미요'} 개척 지부 관리인`;
+    }
+
+    this.render();
+    if (this.callbacks.onOpenChange) this.callbacks.onOpenChange(true);
+  }
+
   close() {
     if (!this.isOpen) return;
     this.isOpen = false;
+    this.isOutpostHub = false;
+    this.outpostContext = null;
+    this.hubTabsEl?.classList.add('hidden');
     this.backdrop.classList.add('hidden');
     if (this.callbacks.onOpenChange) this.callbacks.onOpenChange(false);
+  }
+
+  _renderHubTabs() {
+    if (!this.hubTabsEl) return;
+    if (!this.isOutpostHub) {
+      this.hubTabsEl.classList.add('hidden');
+      this.hubTabsEl.innerHTML = '';
+      return;
+    }
+    const tabs = [
+      { id: 'merchant', label: '매입상' },
+      { id: 'blacksmith', label: '대장간' },
+      { id: 'broker', label: '토지·건축' },
+      { id: 'helper', label: '미요 관리' },
+    ];
+    this.hubTabsEl.classList.remove('hidden');
+    this.hubTabsEl.innerHTML = '';
+    for (const t of tabs) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.role = 'tab';
+      btn.className = `npc-hub-tab-btn ${this.activeHubTab === t.id ? 'active' : ''}`;
+      btn.dataset.hubTab = t.id;
+      btn.textContent = t.label;
+      btn.addEventListener('click', () => {
+        this.activeHubTab = t.id;
+        this.render();
+      });
+      this.hubTabsEl.appendChild(btn);
+    }
   }
 
   render() {
     if (!this.currentNpc) return;
     const npc = this.currentNpc;
     const tier = this.economy.getTradeTier();
+    const effectiveType = this.isOutpostHub ? this.activeHubTab : npc.shopType;
 
-    if (this.nameEl) this.nameEl.textContent = npc.name;
+    this._renderHubTabs();
+
+    if (this.nameEl) {
+      this.nameEl.textContent = this.isOutpostHub
+        ? `${npc.name} (${this.outpostContext?.parcelName || '지부'})`
+        : npc.name;
+    }
     if (this.roleEl) {
-      this.roleEl.textContent = npc.role;
+      this.roleEl.textContent = this.isOutpostHub ? '지부 통합 관리인' : npc.role;
       this.roleEl.style.borderColor = npc.accentColor;
       this.roleEl.style.color = npc.accentColor;
+      this.roleEl.style.whiteSpace = 'nowrap';
+      this.roleEl.style.flexShrink = '0';
     }
     if (this.tierEl) {
-      if (npc.shopType === 'helper' && this.callbacks.getHelperState) {
+      if (effectiveType === 'helper' && this.callbacks.getHelperState) {
         const hs = this.callbacks.getHelperState();
         this.tierEl.innerHTML = `
           <div class="tier-row">
@@ -112,27 +192,37 @@ export class NpcShopModal {
       }
     }
     if (this.speechEl) {
-      const list = Array.isArray(npc.greetings) ? npc.greetings : null;
-      if (npc.shopType === 'helper' && list && this.callbacks.getHelperState) {
-        const hs = this.callbacks.getHelperState();
-        this.speechEl.textContent = list[Math.min(list.length - 1, Math.max(0, hs.level - 1))];
-      } else if (list && list.length > 0) {
-        this.speechEl.textContent = list[Math.min(list.length - 1, Math.max(0, tier.rank - 1))];
+      if (this.isOutpostHub) {
+        const tabSpeech = {
+          merchant: '지부 매입 창구를 열었어요! 수확물 판매, 일일 납품 의뢰, 씨앗 구매 모두 여기서 바로 처리해 드릴게요.',
+          blacksmith: '니나 씨 대장간 주문서도 제 장부에 연결돼 있어요! 도구 강화와 인프라 제작을 바로 진행하세요.',
+          broker: '세라 씨 영토·건축 도면도 준비됐어요! 인접 구획 구매, 숲 재건, 구획 건물 건설까지 한 번에!',
+          helper: '복제된 미요 동료들의 배치·레벨·지부 관리인 발령까지 한눈에 관리하실 수 있어요!',
+        };
+        this.speechEl.textContent = tabSpeech[this.activeHubTab] || tabSpeech.merchant;
       } else {
-        this.speechEl.textContent = tier.rank >= 2 ? npc.friendlyGreeting : npc.greeting;
+        const list = Array.isArray(npc.greetings) ? npc.greetings : null;
+        if (npc.shopType === 'helper' && list && this.callbacks.getHelperState) {
+          const hs = this.callbacks.getHelperState();
+          this.speechEl.textContent = list[Math.min(list.length - 1, Math.max(0, hs.level - 1))];
+        } else if (list && list.length > 0) {
+          this.speechEl.textContent = list[Math.min(list.length - 1, Math.max(0, tier.rank - 1))];
+        } else {
+          this.speechEl.textContent = tier.rank >= 2 ? npc.friendlyGreeting : npc.greeting;
+        }
       }
     }
     if (this.goldEl) this.goldEl.textContent = `${this.economy.gold.toLocaleString()} G`;
 
     this.contentEl.innerHTML = '';
 
-    if (npc.shopType === 'merchant') {
+    if (effectiveType === 'merchant') {
       this._renderMerchant();
-    } else if (npc.shopType === 'blacksmith') {
+    } else if (effectiveType === 'blacksmith') {
       this._renderBlacksmith();
-    } else if (npc.shopType === 'broker') {
+    } else if (effectiveType === 'broker') {
       this._renderBroker();
-    } else if (npc.shopType === 'helper') {
+    } else if (effectiveType === 'helper') {
       this._renderHelper();
     }
   }
@@ -279,10 +369,12 @@ export class NpcShopModal {
     const buySec = document.createElement('div');
     buySec.className = 'shop-section';
     const vShipPct = Math.round((this.economy.getVillageBonuses?.().shippingBonusPct || 0) * 100);
-    const shipNote =
-      vShipPct > 0
-        ? ` · 출하함 한정 보너스 +${vShipPct}% (${ship.villageBonusGold}G)`
-        : ' · 출하함 전용 보너스는 꾸미기로 해금';
+    const monPct = Math.round((ship.monumentShipPct || 0) * 100);
+    const shipNotes = [];
+    if (vShipPct > 0) shipNotes.push(`꾸미기 +${vShipPct}%`);
+    if (monPct > 0) shipNotes.push(`기념비 +${monPct}%`);
+    if ((ship.barnBonusGold || 0) > 0) shipNotes.push(`구획창고 +${ship.barnBonusGold}G`);
+    const shipNote = shipNotes.length > 0 ? ` · ${shipNotes.join(' · ')}` : ' · 출하함 전용 보너스는 꾸미기·기념비로 해금';
     buySec.innerHTML = `<div class="shop-sec-title">씨앗 · 묘목 구매 · 출하 대기 (${ship.totalCount}개 / 예정 ${ship.estGold}G${shipNote})</div>`;
     const buyList = document.createElement('div');
     buyList.className = 'shop-list';
@@ -504,6 +596,63 @@ export class NpcShopModal {
     }
     decorSec.appendChild(decorList);
     this.contentEl.appendChild(decorSec);
+
+    // 1.5. Outpost Hub ('개척 지부') & Per-Parcel Specialized Buildings 3종
+    if (this.callbacks.getParcelBuildingState) {
+      const monGlobal = this.economy.getGlobalMonumentBonus?.() || { count: 0, pct: 0, cap: 0.2 };
+      const pbSec = document.createElement('div');
+      pbSec.className = 'shop-section parcel-building-section';
+      const haveMats = `보유: 목재 ${this.economy.inventory.wood || 0} · 돌 ${this.economy.inventory.stone || 0} · 철 ${this.economy.inventory.iron_ore || 0} · 수정 ${this.economy.inventory.crystal || 0}`;
+      pbSec.innerHTML = `
+        <div class="shop-sec-title miyo-sec-head">
+          <span>개척 지부(보조 거점) · 구획 특화 건물 <span class="decor-effect-pill">기념비 전역 +${Math.round(monGlobal.pct * 100)}% / +20%</span></span>
+          <span class="miyo-anchor-note">${haveMats}</span>
+        </div>
+        <div class="pb-parcel-cards" id="pb-parcel-cards"></div>
+      `;
+      const cardsWrap = pbSec.querySelector('#pb-parcel-cards');
+      for (const p of ownedParcels) {
+        const st = this.callbacks.getParcelBuildingState(p.px, p.pz);
+        const card = document.createElement('div');
+        card.className = 'pb-parcel-card';
+        const outpostCostText = this.economy.formatCost(OUTPOST_HUB_DEF.cost);
+        const canAffordOutpost = this.economy.canAffordCost(OUTPOST_HUB_DEF.cost).ok;
+        const staffName = st.outpost?.staffMiyoId ? `미요 ${st.outpost.staffMiyoId}` : '미배치';
+        const outpostRowHtml = p.isHub
+          ? `<div class="pb-row pb-hub-note"><span>중앙 본 거점</span><span class="done-badge">본 거점</span></div>`
+          : st.outpost
+            ? `<div class="pb-row pb-done"><span>${getIconSvg('outpost_hub')} <strong>개척 지부</strong> · 직원: ${staffName}</span><span class="done-badge">완공 ✓</span></div>`
+            : `<div class="pb-row"><span>${getIconSvg('outpost_hub')} <strong>개척 지부</strong> <span class="sr-sub">(${outpostCostText})</span></span><button class="accent-btn compact-btn" data-build-outpost="${p.px},${p.pz}" type="button" ${canAffordOutpost ? '' : 'title="재료 부족"'}>건설</button></div>`;
+        const bRowsHtml = PARCEL_BUILDINGS.map((bDef) => {
+          const built = st.buildings?.includes(bDef.id);
+          const cText = this.economy.formatCost(bDef.cost);
+          const canAff = this.economy.canAffordCost(bDef.cost).ok;
+          return built
+            ? `<div class="pb-row pb-done"><span>${getIconSvg(bDef.id)} <strong>${bDef.short}</strong> <span class="decor-effect-pill">${bDef.effectTag}</span></span><span class="done-badge">완공 ✓</span></div>`
+            : `<div class="pb-row"><span>${getIconSvg(bDef.id)} <strong>${bDef.short}</strong> <span class="decor-effect-pill">${bDef.effectTag}</span> <span class="sr-sub">(${cText})</span></span><button class="secondary-btn compact-btn" data-build-kind="${bDef.id}" data-build-parcel="${p.px},${p.pz}" type="button" ${canAff ? '' : 'title="재료 부족"'}>건설</button></div>`;
+        }).join('');
+        card.innerHTML = `
+          <div class="pb-card-head">
+            <span><strong>${p.name}</strong> <span class="biome-pill" style="border-color:${p.bonusColor};color:${p.bonusColor}">${p.shortBadge}</span></span>
+            <span class="sr-have">슬롯 ${st.slotUsed}/${st.slotMax}</span>
+          </div>
+          ${outpostRowHtml}
+          ${bRowsHtml}
+        `;
+        card.querySelector('[data-build-outpost]')?.addEventListener('click', () => {
+          this.callbacks.onBuildOutpost?.(p.px, p.pz, p);
+          this.render();
+        });
+        card.querySelectorAll('[data-build-kind]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            this.callbacks.onBuildParcelBuilding?.(p.px, p.pz, btn.dataset.buildKind, p);
+            this.render();
+          });
+        });
+        cardsWrap.appendChild(card);
+      }
+      this.contentEl.appendChild(pbSec);
+    }
 
     // 2. Owned Parcel Terrain Clear / Gentle Flatten & Forest Rebuild Project Management
     const manageSec = document.createElement('div');
@@ -794,6 +943,35 @@ export class NpcShopModal {
       this.render();
     });
     modeSec.appendChild(assignRow);
+
+    // Outpost Staff Assignment Row (assign this Miyo to staff any built 개척 지부)
+    const outposts = Array.isArray(hs.outposts) ? hs.outposts : [];
+    if (outposts.length > 0 && this.callbacks.onHelperAssignStaff) {
+      const staffRow = document.createElement('div');
+      staffRow.className = 'miyo-pin-row miyo-staff-row';
+      const opOpts = outposts
+        .map(
+          (op) =>
+            `<option value="${op.px},${op.pz}" ${hs.mode === 'staff' && hs.assignedParcel === op.key ? 'selected' : ''}>${op.name}${op.staffMiyoId ? ` (현: 미요 ${op.staffMiyoId})` : ''}</option>`
+        )
+        .join('');
+      staffRow.innerHTML = `
+        <span>개척 지부 관리인 배치 (4탭 통합 상점 대행):</span>
+        <div class="miyo-assign-controls">
+          <select class="miyo-parcel-select" id="miyo-staff-select">${opOpts}</select>
+          <button class="accent-btn compact-btn" id="btn-miyo-assign-staff" type="button">지부 배치</button>
+        </div>
+      `;
+      staffRow.querySelector('#btn-miyo-assign-staff')?.addEventListener('click', () => {
+        const val = staffRow.querySelector('#miyo-staff-select')?.value || '';
+        const [px, pz] = val.split(',').map(Number);
+        if (Number.isFinite(px) && Number.isFinite(pz)) {
+          this.callbacks.onHelperAssignStaff?.(hs.id, px, pz);
+          this.render();
+        }
+      });
+      modeSec.appendChild(staffRow);
+    }
     this.contentEl.appendChild(modeSec);
 
     // 3. 3-Tier Helper Level Upgrades (per Miyo)

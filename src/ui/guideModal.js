@@ -54,8 +54,8 @@ export class GuideModal {
               <div class="gd-card"><span class="keycap">Space</span> <strong>점프</strong><div class="gd-sub">낮은 턱과 잔교 위를 가볍게 이동</div></div>
               <div class="gd-card"><span class="keycap">LMB / E</span> <strong>도구 사용 · 배치</strong><div class="gd-sub">지정한 타일/광맥에 즉시 실행</div></div>
               <div class="gd-card"><span class="keycap">F</span> <strong>상호작용</strong><div class="gd-sub">NPC 대화 · 침대 수면 · 출하함 · 낚시/통발</div></div>
-              <div class="gd-card"><span class="keycap">1 ~ 8</span> <strong>핫바 선택</strong><div class="gd-sub">1~3 고정 도구, 4~8 탭별 아이템</div></div>
-              <div class="gd-card"><span class="keycap">Tab</span> <strong>핫바 탭 전환</strong><div class="gd-sub">[농사·수변] ⇄ [건축·인프라] 전환</div></div>
+              <div class="gd-card"><span class="keycap">1 ~ 8</span> <strong>핫바 선택</strong><div class="gd-sub">1~4 고정 도구(도끼 포함), 5~8 탭별 아이템 · 0/\` 맨손</div></div>
+              <div class="gd-card"><span class="keycap">Tab</span> <strong>핫바 탭 전환</strong><div class="gd-sub">[농사·과수] ⇄ [건축·인프라] ⇄ [수변·설비] 전환</div></div>
               <div class="gd-card"><span class="keycap">M</span> <strong>영토 지도</strong><div class="gd-sub">구획 현황 확인 · 워프 비석 이동</div></div>
               <div class="gd-card"><span class="keycap">H</span> <strong>개척 안내서</strong><div class="gd-sub">언제든 이 안내서를 열고 닫기</div></div>
             </div>
@@ -182,9 +182,10 @@ export class GuideModal {
           <div class="gd-section">
             <div class="gd-sec-title">25개 영토 구획 & 거점 꾸미기</div>
             <div class="gd-list">
-              <div class="gd-row"><strong>200×200u 인접 구획 구매</strong><span>세라(F)에게 해금. 비옥 초원(작물+), 고원 광산(채광+), 연못 숲(송어+ 연못 보장), 목재림(목재+1)!</span></div>
-              <div class="gd-row"><strong>지형 평탄화 · 숲 재건 프로젝트</strong><span>평탄화는 경사만 정리(광맥·강 보호), 벌목 후에는 숲 재건으로 목재 보너스 숲을 다시 키울 수 있습니다.</span></div>
-              <div class="gd-row"><strong>거점 꾸미기 5종</strong><span>천막·창고·등대·화로·기념비를 완공하면 마을 외관 강화 + 영구 패시브 보너스!</span></div>
+              <div class="gd-row"><strong>200×200u 인접 구획 구매</strong><span>세라(F) 또는 지부 미요에게 해금. 비옥 초원(작물+), 고원 광산(채광+), 연못 숲(송어+ 연못 보장), 목재림(목재+1)!</span></div>
+              <div class="gd-row"><strong>개척 지부 (외곽 보조 거점)</strong><span>외곽 소유 구획에 지부를 건설하면 지도 [M] 즉시 워프 · 지부 침대 수면 · 직원 미요 4탭 통합 상점(매입·대장간·토지·미요) 이용 가능!</span></div>
+              <div class="gd-row"><strong>구획 특화 건물 3종</strong><span><strong>수확 창고</strong>(구획 수확+25%·출하+10%) · <strong>제재·가공소</strong>(구획 목재+1·채광+25%) · <strong>개척 기념비</strong>(구획 미요+30%·전역 출하+2%, 최대+20%).</span></div>
+              <div class="gd-row"><strong>지형 평탄화 · 숲 재건 · 꾸미기 5종</strong><span>평탄화는 경사만 정리(광맥·강 보호), 숲 재건은 목재 보너스 숲을 복원하며, 거점 꾸미기 5종은 영구 패시브 보너스를 제공합니다.</span></div>
             </div>
           </div>
         `,

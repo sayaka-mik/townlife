@@ -24,13 +24,16 @@ export class WorldMapModal {
     this.parcelNameEl = document.getElementById('map-parcel-name');
     this.parcelStatusEl = document.getElementById('map-parcel-status');
     this.parcelBiomeEl = document.getElementById('map-parcel-biome');
+    this.parcelExtraEl = document.getElementById('map-parcel-extra');
     this.parcelToggleBtn = document.getElementById('map-parcel-toggle-btn');
     this.parcelForestBtn = document.getElementById('map-parcel-forest-btn');
+    this.parcelOutpostBtn = document.getElementById('map-parcel-outpost-btn');
     this.obeliskListEl = document.getElementById('map-obelisk-list');
     this.obeliskCountEl = document.getElementById('map-obelisk-count');
     this.homeWarpBtn = document.getElementById('map-home-warp-btn');
     this.newSeedBtn = document.getElementById('map-new-seed-btn');
     this._renderedObelisks = [];
+    this._renderedOutposts = [];
     this.selectedParcel = [0, 0];
     this._lastRenderState = null;
 
@@ -75,6 +78,18 @@ export class WorldMapModal {
         if (this._lastRenderState) this.render(this._lastRenderState);
       });
     }
+    if (this.parcelOutpostBtn) {
+      this.parcelOutpostBtn.addEventListener('click', () => {
+        if (!this.isOpen) return;
+        const [px, pz] = this.selectedParcel;
+        const outposts = this._renderedOutposts || [];
+        const target = outposts.find((o) => o.px === px && o.pz === pz);
+        if (target) {
+          this.close();
+          this.callbacks.onWarpToOutpost?.(target);
+        }
+      });
+    }
     if (this.homeWarpBtn) {
       this.homeWarpBtn.addEventListener('click', () => {
         this.close();
@@ -90,17 +105,28 @@ export class WorldMapModal {
         const mx = (e.clientX - rect.left) * scaleX;
         const my = (e.clientY - rect.top) * scaleY;
         let hit = null;
+        let hitKind = null;
         let bestDist = 16;
+        for (const op of this._renderedOutposts || []) {
+          const d = Math.hypot(mx - op.cx, my - op.cy);
+          if (d <= bestDist) {
+            bestDist = d;
+            hit = op;
+            hitKind = 'outpost';
+          }
+        }
         for (const ob of this._renderedObelisks) {
           const d = Math.hypot(mx - ob.cx, my - ob.cy);
           if (d <= bestDist) {
             bestDist = d;
             hit = ob;
+            hitKind = 'obelisk';
           }
         }
         if (hit) {
           this.close();
-          this.callbacks.onWarpToObelisk?.(hit);
+          if (hitKind === 'outpost') this.callbacks.onWarpToOutpost?.(hit);
+          else this.callbacks.onWarpToObelisk?.(hit);
           return;
         }
         // Otherwise select the clicked 5x5 parcel to inspect biome bonus & clear/flatten
@@ -280,7 +306,15 @@ export class WorldMapModal {
             ctx.fillStyle = 'rgba(255,238,180,0.9)';
             ctx.fillText(`${meta.price}G`, x0 + pSizePx * 0.5, y0 + pSizePx - 8);
           } else if (owned) {
+            const pb = this.callbacks.getParcelBuildings?.(px, pz) || [];
             const fp = this.parcelSystem.getForestProject?.(px, pz);
+            if (pb.length > 0) {
+              const tagMap = { parcel_barn: '창', parcel_mill: '가', parcel_monument: '기' };
+              const tagStr = pb.map((id) => tagMap[id] || '').filter(Boolean).join('·');
+              ctx.font = '700 9px sans-serif';
+              ctx.fillStyle = '#ffe599';
+              ctx.fillText(`[${tagStr}]`, x0 + pSizePx * 0.5, y0 + 28);
+            }
             if (fp && fp.stage === 1 && fp.weeksLeft > 0) {
               ctx.font = '700 9.5px sans-serif';
               ctx.fillStyle = '#a4ff9e';
@@ -304,8 +338,15 @@ export class WorldMapModal {
       }
     }
 
+    // Prepare Outpost Hub markers before inspector panel so button state is synced
+    const outposts = Array.isArray(state?.outposts) ? state.outposts : [];
+    this._renderedOutposts = outposts.map((op) => {
+      const [cx, cy] = this.worldToCanvas(op.x, op.z);
+      return { ...op, cx, cy };
+    });
+
     // Update Selected Parcel Inspector Panel
-    this._renderSelectedParcelPanel(selX, selZ, adjSet);
+    this._renderSelectedParcelPanel(selX, selZ, adjSet, state);
 
     // Draw player-modified tiles (tiny colored pixels!)
     for (const [k, t] of this.tileGrid.tiles.entries()) {
@@ -369,17 +410,58 @@ export class WorldMapModal {
       ctx.fillText(ob.name.replace('워프 ', ''), ob.cx, ob.cy - 11);
     }
 
+    // Draw Built Outpost Hub Markers (warm coral-gold cottage icons)
+    for (const op of this._renderedOutposts) {
+      ctx.save();
+      ctx.translate(op.cx, op.cy);
+      ctx.fillStyle = '#e07250';
+      ctx.strokeStyle = '#fff0c2';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -8);
+      ctx.lineTo(8, -1);
+      ctx.lineTo(6, -1);
+      ctx.lineTo(6, 7);
+      ctx.lineTo(-6, 7);
+      ctx.lineTo(-6, -1);
+      ctx.lineTo(-8, -1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      ctx.font = '700 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffe3b3';
+      ctx.fillText('지부', op.cx, op.cy - 11);
+    }
+
     if (this.obeliskCountEl) {
-      this.obeliskCountEl.textContent = String(obelisks.length);
+      this.obeliskCountEl.textContent = String(obelisks.length + outposts.length);
     }
     if (this.obeliskListEl) {
       this.obeliskListEl.innerHTML = '';
-      if (obelisks.length === 0) {
+      if (obelisks.length === 0 && outposts.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'map-obelisk-empty';
-        empty.textContent = '설치된 비석 없음 · [단골 등급] 달성 후 니나에게 구매';
+        empty.textContent = '설치된 지부·비석 없음 · 세라에게 지부 건설 또는 비석 구매';
         this.obeliskListEl.appendChild(empty);
       } else {
+        for (const op of outposts) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'map-obelisk-item map-outpost-item';
+          const staffTag = op.staffMiyoId ? `직원 ${op.staffMiyoId}` : '직원 없음';
+          btn.innerHTML = `
+            <span class="ob-dot ob-dot-outpost"></span>
+            <span class="ob-name">${op.name}</span>
+            <span class="ob-coord">${staffTag}</span>
+          `;
+          btn.addEventListener('click', () => {
+            this.close();
+            this.callbacks.onWarpToOutpost?.(op);
+          });
+          this.obeliskListEl.appendChild(btn);
+        }
         for (const ob of obelisks) {
           const btn = document.createElement('button');
           btn.type = 'button';
@@ -459,7 +541,7 @@ export class WorldMapModal {
     }
   }
 
-  _renderSelectedParcelPanel(px, pz, adjSet) {
+  _renderSelectedParcelPanel(px, pz, adjSet, state = null) {
     if (!this.parcelNameEl || !this.parcelStatusEl || !this.parcelBiomeEl || !this.parcelToggleBtn) {
       return;
     }
@@ -470,6 +552,47 @@ export class WorldMapModal {
     const isAdj = adjSet.has(key);
 
     this.parcelNameEl.textContent = meta.name;
+    const miyosHere = (Array.isArray(state?.miyos) ? state.miyos : []).filter(
+      (m) => m.assignedParcel === key
+    );
+    const outpostHere = (this._renderedOutposts || []).find((o) => o.px === px && o.pz === pz) || null;
+    const builtIds = this.callbacks.getParcelBuildings?.(px, pz) || [];
+    const bLabelMap = {
+      parcel_barn: '창고',
+      parcel_mill: '가공소',
+      parcel_monument: '기념비',
+    };
+
+    if (this.parcelExtraEl) {
+      const chips = [];
+      if (outpostHere) {
+        chips.push(
+          `<span class="mpp-chip chip-outpost">지부${outpostHere.staffMiyoId ? `(직원 ${outpostHere.staffMiyoId})` : ''}</span>`
+        );
+      }
+      for (const id of builtIds) {
+        chips.push(`<span class="mpp-chip chip-bldg">${bLabelMap[id] || id}</span>`);
+      }
+      if (miyosHere.length > 0) {
+        for (const m of miyosHere) {
+          chips.push(
+            `<span class="mpp-chip chip-miyo" style="border-color:${m.color || '#7eb2f5'}">${m.name}(${m.modeShort})</span>`
+          );
+        }
+      }
+      if (chips.length > 0) {
+        this.parcelExtraEl.innerHTML = chips.join('');
+        this.parcelExtraEl.classList.remove('hidden');
+      } else {
+        this.parcelExtraEl.innerHTML = '';
+        this.parcelExtraEl.classList.add('hidden');
+      }
+    }
+
+    if (this.parcelOutpostBtn) {
+      if (owned && outpostHere) this.parcelOutpostBtn.classList.remove('hidden');
+      else this.parcelOutpostBtn.classList.add('hidden');
+    }
     if (owned) {
       const isMineBiome = meta.biomeId === 'highland_mine' || meta.biomeId === 'outer_plateau';
       this.parcelStatusEl.textContent = cleared ? '소유 · 평탄화' : '소유 · 원형';

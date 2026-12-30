@@ -89,7 +89,7 @@ export class BiomePCG {
     return { hp: cur, maxHp };
   }
 
-  chopTree(tree, toolLevel = 1, parcelSystem = null) {
+  chopTree(tree, toolLevel = 1, parcelSystem = null, extraWoodBonus = 0) {
     if (!tree || this.choppedTrees.has(tree.key)) {
       return { hit: false, reason: '이미 벌목된 나무입니다.' };
     }
@@ -125,6 +125,10 @@ export class BiomePCG {
       const mult = isReserve ? 1.8 : 1.4;
       woodCount = Math.max(woodCount + 1, Math.round(baseWood * mult + (isReserve ? 1 : 0)));
       bonusLabel = isReserve ? '재건 목재×1.8!' : '재건 목재+!';
+    }
+    if (extraWoodBonus > 0) {
+      woodCount += Math.floor(extraWoodBonus);
+      bonusLabel = bonusLabel ? `${bonusLabel} · 가공+${Math.floor(extraWoodBonus)}` : `제재소 목재+${Math.floor(extraWoodBonus)}`;
     }
     return {
       hit: true,
