@@ -66,5 +66,85 @@ export const HUB_NPC_DEFS = [
 ];
 
 export function getNpcDefById(id) {
-  return HUB_NPC_DEFS.find((n) => n.id === id) || null;
+  return HUB_NPC_DEFS.find((n) => n.id === id) || (id === MIYO_NPC_DEF.id ? MIYO_NPC_DEF : null);
+}
+
+/**
+ * Companion Helper NPC '미요' (Miyo) portrait & metadata.
+ * Kept separate from HUB_NPC_DEFS so NpcManager only builds the 3 stationary hub NPCs.
+ */
+export const MIYO_NPC_DEF = {
+  id: 'npc_miyo',
+  name: '미요',
+  role: '동행 개척 조수',
+  shopType: 'helper',
+  portrait: './assets/char/miyo.webp',
+  accentColor: '#7eb2f5',
+  greetings: [
+    '개척자님, 오늘도 곁에서 부지런히 도울게요! 익은 작물과 통발은 제게 맡겨 주세요.',
+    '장부가 점점 두꺼워지고 있어요! 이제 수확한 자리에 씨앗도 척척 다시 심을 수 있답니다.',
+    '어떤 구획이든 믿고 맡겨 주세요! 광맥 채광부터 출하함 정리까지 완벽하게 보조할게요!',
+  ],
+};
+
+export const MIYO_MODES = [
+  {
+    id: 'assist',
+    label: '동행 보조',
+    short: '보조',
+    desc: '곁을 따라다니며 반경 내 익은 작물·통발을 자동 수거합니다.',
+    color: '#6ec6ff',
+  },
+  {
+    id: 'zone',
+    label: '구획 전담',
+    short: '전담',
+    desc: '지정한 지점에 상주하며 수확·통발 수거·근처 출하함 자동 투입을 합니다.',
+    color: '#ffd166',
+  },
+  {
+    id: 'stroll',
+    label: '산책 동행',
+    short: '산책',
+    desc: '작업하지 않고 곁에서 조용히 마을 산책을 함께합니다.',
+    color: '#c7a4ff',
+  },
+];
+
+export const MIYO_UPGRADES = [
+  {
+    level: 1,
+    name: 'Lv.1 견습 조수',
+    cost: 0,
+    assistRadius: 16,
+    zoneRadius: 24,
+    speed: 4.5,
+    actionCooldown: 1.05,
+    perk: '익은 작물 자동 수확 · 찬 통발 수거',
+  },
+  {
+    level: 2,
+    name: 'Lv.2 숙련 조수',
+    cost: 480,
+    assistRadius: 16,
+    zoneRadius: 24,
+    speed: 6.2,
+    actionCooldown: 0.68,
+    perk: '보유 씨앗 자동 재파종 · 이동/작업 속도 UP',
+  },
+  {
+    level: 3,
+    name: 'Lv.3 수석 조수',
+    cost: 1200,
+    assistRadius: 22,
+    zoneRadius: 30,
+    speed: 7.4,
+    actionCooldown: 0.5,
+    perk: '인접 광맥 채광 보조 · 출하함 자동 투입 · 반경 확대',
+  },
+];
+
+export function getMiyoTierDef(level = 1) {
+  const safe = Math.max(1, Math.min(3, Math.floor(Number(level) || 1)));
+  return MIYO_UPGRADES[safe - 1] || MIYO_UPGRADES[0];
 }

@@ -1,4 +1,5 @@
 import { ITEMS, SELLABLE_ITEM_IDS, TRADE_TIERS, VILLAGE_DECOR_UPGRADES } from '../config/constants.js';
+import { MIYO_MODES, MIYO_UPGRADES } from '../config/npcAssets.js';
 import { getCalendarInfo } from '../gameplay/calendar.js';
 import { getIconSvg } from './icons.js';
 
@@ -82,22 +83,37 @@ export class NpcShopModal {
       this.roleEl.style.color = npc.accentColor;
     }
     if (this.tierEl) {
-      const pct = Math.round((tier.progress || 0) * 100);
-      const nextText = tier.nextThreshold
-        ? `${tier.score.toLocaleString()} / ${tier.nextThreshold.toLocaleString()}`
-        : `MAX (${tier.score.toLocaleString()})`;
-      this.tierEl.innerHTML = `
-        <div class="tier-row">
-          <span>거래 등급 Lv.${tier.rank} · <strong>${tier.label}</strong></span>
-          <span class="tier-score">${nextText}</span>
-        </div>
-        <div class="tier-progress-track"><div class="tier-progress-fill rank-${tier.rank}" style="width:${pct}%"></div></div>
-        <div class="tier-perk-line">${tier.perkText}</div>
-      `;
+      if (npc.shopType === 'helper' && this.callbacks.getHelperState) {
+        const hs = this.callbacks.getHelperState();
+        this.tierEl.innerHTML = `
+          <div class="tier-row">
+            <span>조수 등급 <strong>Lv.${hs.level}</strong> · <strong>${hs.tierName}</strong></span>
+            <span class="tier-score">반경 ${hs.radius}u</span>
+          </div>
+          <div class="tier-progress-track"><div class="tier-progress-fill rank-${hs.level}" style="width:${Math.round((hs.level / 3) * 100)}%"></div></div>
+          <div class="tier-perk-line">${hs.perk}</div>
+        `;
+      } else {
+        const pct = Math.round((tier.progress || 0) * 100);
+        const nextText = tier.nextThreshold
+          ? `${tier.score.toLocaleString()} / ${tier.nextThreshold.toLocaleString()}`
+          : `MAX (${tier.score.toLocaleString()})`;
+        this.tierEl.innerHTML = `
+          <div class="tier-row">
+            <span>거래 등급 Lv.${tier.rank} · <strong>${tier.label}</strong></span>
+            <span class="tier-score">${nextText}</span>
+          </div>
+          <div class="tier-progress-track"><div class="tier-progress-fill rank-${tier.rank}" style="width:${pct}%"></div></div>
+          <div class="tier-perk-line">${tier.perkText}</div>
+        `;
+      }
     }
     if (this.speechEl) {
       const list = Array.isArray(npc.greetings) ? npc.greetings : null;
-      if (list && list.length > 0) {
+      if (npc.shopType === 'helper' && list && this.callbacks.getHelperState) {
+        const hs = this.callbacks.getHelperState();
+        this.speechEl.textContent = list[Math.min(list.length - 1, Math.max(0, hs.level - 1))];
+      } else if (list && list.length > 0) {
         this.speechEl.textContent = list[Math.min(list.length - 1, Math.max(0, tier.rank - 1))];
       } else {
         this.speechEl.textContent = tier.rank >= 2 ? npc.friendlyGreeting : npc.greeting;
@@ -113,6 +129,8 @@ export class NpcShopModal {
       this._renderBlacksmith();
     } else if (npc.shopType === 'broker') {
       this._renderBroker();
+    } else if (npc.shopType === 'helper') {
+      this._renderHelper();
     }
   }
 
@@ -580,5 +598,114 @@ export class NpcShopModal {
       this.callbacks.onNewSeedWorld?.();
     });
     this.contentEl.appendChild(seedSec);
+  }
+
+  _renderHelper() {
+    const hs = this.callbacks.getHelperState?.();
+    if (!hs) return;
+
+    // 1. Live stats & summon bar
+    const statsSec = document.createElement('div');
+    statsSec.className = 'shop-highlight-bar miyo-status-bar';
+    statsSec.innerHTML = `
+      <span class="miyo-stat-summary">
+        수확 <strong>${hs.stats.harvested}</strong> · 통발 <strong>${hs.stats.trapped}</strong> · 재파종 <strong>${hs.stats.replanted}</strong> · 채광 <strong>${hs.stats.mined}</strong> · 출하 <strong>${hs.stats.shipped}</strong>
+      </span>
+      <button class="secondary-btn compact-btn" id="btn-miyo-summon" type="button">곁으로 부르기</button>
+    `;
+    statsSec.querySelector('#btn-miyo-summon')?.addEventListener('click', () => {
+      this.callbacks.onHelperSummon?.();
+      this.render();
+    });
+    this.contentEl.appendChild(statsSec);
+
+    // 2. 3 Behavior Modes
+    const modeSec = document.createElement('div');
+    modeSec.className = 'shop-section';
+    const anchorInfo = hs.anchor
+      ? `지정 위치: (${Math.round(hs.anchor.x)}, ${Math.round(hs.anchor.z)})`
+      : '지정 위치 없음 (전환 시 현재 위치로 지정)';
+    modeSec.innerHTML = `
+      <div class="shop-sec-title miyo-sec-head">
+        <span>행동 모드 선택</span>
+        <span class="miyo-anchor-note">${anchorInfo}</span>
+      </div>
+      <div class="miyo-mode-grid"></div>
+    `;
+    const modeGrid = modeSec.querySelector('.miyo-mode-grid');
+    for (const m of MIYO_MODES) {
+      const active = hs.mode === m.id;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = `miyo-mode-card ${active ? 'active' : ''}`;
+      card.dataset.miyoMode = m.id;
+      card.style.setProperty('--miyo-accent', m.color);
+      card.innerHTML = `
+        <div class="mmc-top">
+          <strong>${m.label}</strong>
+          ${active ? '<span class="mmc-badge">활성</span>' : ''}
+        </div>
+        <div class="mmc-desc">${m.desc}</div>
+      `;
+      card.addEventListener('click', () => {
+        this.callbacks.onHelperModeChange?.(m.id);
+        this.render();
+      });
+      modeGrid.appendChild(card);
+    }
+
+    if (hs.mode === 'zone') {
+      const pinRow = document.createElement('div');
+      pinRow.className = 'miyo-pin-row';
+      pinRow.innerHTML = `
+        <span>현재 반경 <strong>${hs.radius}u</strong> 내에서 수확·통발·출하함을 자동으로 돌봅니다.</span>
+        <button class="accent-btn compact-btn" id="btn-miyo-set-anchor" type="button">현재 위치로 지정</button>
+      `;
+      pinRow.querySelector('#btn-miyo-set-anchor')?.addEventListener('click', () => {
+        this.callbacks.onHelperSetAnchor?.();
+        this.render();
+      });
+      modeSec.appendChild(pinRow);
+    }
+    this.contentEl.appendChild(modeSec);
+
+    // 3. 3-Tier Helper Level Upgrades
+    const upSec = document.createElement('div');
+    upSec.className = 'shop-section';
+    upSec.innerHTML = `<div class="shop-sec-title">조수 레벨 업그레이드 (현재 Lv.${hs.level} / 3)</div>`;
+    const upList = document.createElement('div');
+    upList.className = 'shop-list';
+
+    for (const u of MIYO_UPGRADES) {
+      const unlocked = hs.level >= u.level;
+      const isNext = hs.level + 1 === u.level;
+      const row = document.createElement('div');
+      row.className = `shop-row ${unlocked ? 'featured-row decor-owned-row' : isNext ? '' : 'locked-row'}`;
+      row.innerHTML = `
+        <div class="sr-info">
+          <span class="sr-icon">${getIconSvg(u.level === 3 ? 'pickaxe' : u.level === 2 ? 'wheat_seed' : 'wheat')}</span>
+          <div>
+            <div class="sr-name">${u.name} <span class="decor-effect-pill">보조 ${u.assistRadius}u / 전담 ${u.zoneRadius}u</span></div>
+            <div class="sr-sub">${u.perk}</div>
+          </div>
+        </div>
+        ${
+          unlocked
+            ? `<span class="done-badge">해금 ✓</span>`
+            : isNext
+              ? `<button class="accent-btn compact-btn" type="button" data-upgrade-lv="${u.level}">강화 (${u.cost.toLocaleString()}G)</button>`
+              : `<span class="lock-tag">Lv.${u.level - 1} 필요</span>`
+        }
+      `;
+      if (isNext) {
+        row.querySelector('button')?.addEventListener('click', () => {
+          this.callbacks.onHelperUpgrade?.();
+          this.render();
+        });
+      }
+      upList.appendChild(row);
+    }
+    upSec.appendChild(upList);
+    this.contentEl.appendChild(upSec);
   }
 }

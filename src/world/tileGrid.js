@@ -1317,6 +1317,123 @@ export class TileGridSystem {
     return { ok: true, catchItems, wx, wz };
   }
 
+  /**
+   * Finds the nearest ripe crop or ready fish trap inside `maxRadius` of `centerPos`
+   * (used by companion helper NPC Miyo).
+   */
+  findNearestRipeTileForHelper(centerPos, maxRadius = 16, sortFromPos = null) {
+    let best = null;
+    let bestDist = Infinity;
+    const ref = sortFromPos || centerPos;
+    for (const [k, t] of this.tiles.entries()) {
+      if (!this._isRipeHarvestable(t)) continue;
+      const [tx, tz] = k.split(',').map(Number);
+      const [wx, wz] = tileToWorldCenter(tx, tz);
+      const dCenter = Math.hypot(wx - centerPos.x, wz - centerPos.z);
+      if (dCenter > maxRadius) continue;
+      if (!this.parcelSystem?.isWorldPosOwned?.(wx, wz)) continue;
+      const dRef = Math.hypot(wx - ref.x, wz - ref.z);
+      if (dRef < bestDist) {
+        bestDist = dRef;
+        best = { tx, tz, x: wx, z: wz, kind: t.obj === 'fish_trap' ? 'fish_trap' : 'crop', obj: t.obj };
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Harvests a single ripe crop or collects a ready fish trap for helper Miyo.
+   * When `canReplant` is true and the tile was wheat, automatically replants wheat_seed if owned.
+   */
+  harvestTileForHelper(tx, tz, inventory, canReplant = false) {
+    const t = this.getTile(tx, tz);
+    if (!t || !this._isRipeHarvestable(t)) return { ok: false };
+    const [wx, wz] = tileToWorldCenter(tx, tz);
+
+    if (t.obj === 'fish_trap' && t.stage >= 1) {
+      const rawCatch = t.meta?.catchItems;
+      const catchItems =
+        rawCatch && typeof rawCatch === 'object' && Object.keys(rawCatch).length > 0
+          ? { ...rawCatch }
+          : { river_fish: 1 };
+      t.stage = 0;
+      t.meta = null;
+      this.rebuildVisuals();
+      const events = [];
+      for (const [fishId, qty] of Object.entries(catchItems)) {
+        if (qty > 0) events.push({ itemId: fishId, count: qty, isFish: true });
+      }
+      return { ok: true, kind: 'fish_trap', wx, wz, events, replanted: false };
+    }
+
+    const b = this.parcelSystem?.getBiomeBonusAt?.(wx, wz);
+    const vb = this.villageBonusProvider ? this.villageBonusProvider() : null;
+    const cropChance = (b?.cropBonusChance || 0) + (vb?.cropBonusChance || 0);
+    const extra = cropChance > 0 && Math.random() < cropChance ? 1 : 0;
+
+    if (t.obj === 'wheat' && t.stage >= 2) {
+      const qty = 2 + extra;
+      let replanted = false;
+      if (canReplant && inventory && (inventory.wheat_seed || 0) > 0) {
+        inventory.wheat_seed -= 1;
+        t.obj = 'wheat';
+        t.stage = 0;
+        t.meta = null;
+        replanted = true;
+      } else {
+        t.obj = null;
+        t.stage = 0;
+        t.meta = null;
+      }
+      this.rebuildVisuals();
+      return {
+        ok: true,
+        kind: 'crop',
+        wx,
+        wz,
+        events: [{ itemId: 'wheat', count: qty, bonus: extra > 0 }],
+        bonusCount: extra,
+        replanted,
+        replantedSeed: replanted ? 'wheat_seed' : null,
+      };
+    }
+
+    if (t.obj === 'pumpkin_fruit') {
+      const qty = 1 + extra;
+      t.obj = null;
+      t.stage = 0;
+      t.meta = null;
+      this.rebuildVisuals();
+      return {
+        ok: true,
+        kind: 'crop',
+        wx,
+        wz,
+        events: [{ itemId: 'pumpkin', count: qty, bonus: extra > 0 }],
+        bonusCount: extra,
+        replanted: false,
+      };
+    }
+
+    if (t.obj === 'apple_tree' && t.stage >= 3) {
+      const spaced = this._countNearbyAppleTrees(tx, tz) === 0;
+      const qty = (spaced ? 3 : 1) + extra;
+      t.stage = 2;
+      this.rebuildVisuals();
+      return {
+        ok: true,
+        kind: 'crop',
+        wx,
+        wz,
+        events: [{ itemId: 'apple', count: qty, bonus: extra > 0 }],
+        bonusCount: extra,
+        replanted: false,
+      };
+    }
+
+    return { ok: false };
+  }
+
   _rollFishTrapCatch(tx, tz, day = 1) {
     const [wx, wz] = tileToWorldCenter(tx, tz);
     const bonus = this.parcelSystem?.getBiomeBonusAt?.(wx, wz);

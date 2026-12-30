@@ -431,6 +431,58 @@ export class OreNodeManager {
     return best;
   }
 
+  findNearestOwnedMineable(centerPos, maxDist = 20, sortFromPos = null) {
+    const ref = sortFromPos || centerPos;
+    let best = null;
+    let bestDist = Infinity;
+    for (const node of this.nodes) {
+      if (node.mined) continue;
+      if (!this.parcelSystem?.isWorldPosOwned?.(node.x, node.z)) continue;
+      const dCenter = Math.hypot(node.x - centerPos.x, node.z - centerPos.z);
+      if (dCenter > maxDist) continue;
+      const dRef = Math.hypot(node.x - ref.x, node.z - ref.z);
+      if (dRef < bestDist) {
+        bestDist = dRef;
+        best = node;
+      }
+    }
+    return best;
+  }
+
+  mineSpecificNode(node, toolLevel = 2) {
+    if (!node || node.mined) return { hit: false };
+    if (!this.parcelSystem?.isWorldPosOwned?.(node.x, node.z)) return { hit: false };
+
+    const dmg = Math.max(1, toolLevel >= 2 ? 2 : 1);
+    node.hp = Math.max(0, node.hp - dmg);
+    node.hitShake = 0.22;
+
+    const cfg = ORE_CONFIG[node.kind] || ORE_CONFIG.stone;
+    if (node.hp <= 0) {
+      node.mined = true;
+      this.syncVisuals();
+      const biomeBonus = this.parcelSystem?.getBiomeBonusAt?.(node.x, node.z);
+      const villageBonus = this.villageBonusProvider ? this.villageBonusProvider() : null;
+      const seasonBonus = this.seasonBonusProvider ? this.seasonBonusProvider() : null;
+      const seasonExtra = Math.max(0, Math.floor(Number(seasonBonus?.extraOreDrop) || 0));
+      const mineChance = (biomeBonus?.mineBonusChance || 0) + (villageBonus?.mineBonusChance || 0);
+      const bonusDropped = mineChance > 0 && Math.random() < mineChance;
+      const count = cfg.dropCount + seasonExtra + (bonusDropped ? 1 : 0);
+      return {
+        hit: true,
+        broken: true,
+        node,
+        itemId: cfg.itemId,
+        count,
+        bonusDropped: bonusDropped || seasonExtra > 0,
+        label: cfg.label,
+      };
+    }
+
+    this.syncVisuals();
+    return { hit: true, broken: false, node, hpLeft: node.hp, label: cfg.label };
+  }
+
   mineNearest(pos, toolLevel = 1, forwardXZ = null, preferWorldPos = null) {
     const node = this.findBestMineable(pos, forwardXZ, 4.6, preferWorldPos);
     if (!node) return { hit: false, reason: '근처에 채광할 광석/바위가 없습니다 (서쪽 언덕 확인)' };

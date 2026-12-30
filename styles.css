@@ -324,6 +324,20 @@ body,
   opacity: 0.35;
 }
 
+.day-chevron {
+  margin-left: 1px;
+  font-size: 10px;
+  opacity: 0.72;
+  color: var(--accent-gold);
+  line-height: 1;
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+
+.day-time-chip:hover .day-chevron {
+  opacity: 1;
+  transform: translateY(1px);
+}
+
 .featured-pill {
   color: #ffe285;
 }
@@ -3284,5 +3298,126 @@ body.modal-open .mobile-controls-layer {
   .cal-ev-desc,
   .cal-ev-tip {
     font-size: 10px;
+  }
+}
+
+/* C5: Companion Helper NPC 'Miyo' Modal Styles */
+.miyo-status-bar {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.miyo-stat-summary {
+  font-size: 12px;
+  color: #e4ecfa;
+}
+
+.miyo-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.miyo-anchor-note {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(208, 224, 248, 0.78);
+}
+
+.miyo-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.miyo-mode-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  background: rgba(18, 26, 40, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.miyo-mode-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--miyo-accent, #7eb2f5);
+}
+
+.miyo-mode-card.active {
+  background: rgba(42, 68, 108, 0.52);
+  border-color: var(--miyo-accent, #7eb2f5);
+  box-shadow: 0 0 0 1px rgba(126, 178, 245, 0.28);
+}
+
+.mmc-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.mmc-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  background: rgba(126, 178, 245, 0.22);
+  color: #bce0ff;
+  border: 1px solid rgba(126, 178, 245, 0.55);
+}
+
+.mmc-desc {
+  font-size: 11px;
+  line-height: 1.38;
+  color: rgba(226, 234, 248, 0.8);
+}
+
+.miyo-pin-row {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 209, 102, 0.1);
+  border: 1px solid rgba(255, 209, 102, 0.34);
+  font-size: 11.5px;
+  color: #ffe9b3;
+}
+
+@media (max-width: 960px) and (orientation: landscape) {
+  .miyo-mode-grid {
+    gap: 6px;
+  }
+  .miyo-mode-card {
+    padding: 7px 8px;
+    gap: 3px;
+  }
+  .mmc-top {
+    font-size: 11.5px;
+  }
+  .mmc-desc {
+    font-size: 10px;
+    line-height: 1.28;
+  }
+  .miyo-pin-row {
+    padding: 6px 8px;
+    font-size: 10.5px;
+  }
+  .miyo-stat-summary {
+    font-size: 10.5px;
   }
 }

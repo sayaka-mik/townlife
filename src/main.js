@@ -21,6 +21,7 @@ import { buildSkylineMountainRing } from './world/skylineRing.js';
 import { Player } from './gameplay/player.js';
 import { OreNodeManager } from './gameplay/oreManager.js';
 import { NpcManager } from './gameplay/npcManager.js';
+import { HelperMiyo } from './gameplay/helperMiyo.js';
 import { EconomySystem } from './gameplay/economy.js';
 import { FishingSystem, MAX_DAILY_CATCHES_PER_PIER } from './gameplay/fishingSystem.js';
 import { TutorialSystem } from './gameplay/tutorialSystem.js';
@@ -246,6 +247,57 @@ class TownLifeApp {
     this.regionManager.updateStreaming(startPos.x, startPos.z, true);
     this.player.teleportTo(startPos.x, startPos.z);
 
+    // Companion Helper NPC '미요' (Miyo) modeled after ./assets/char/miyo.webp
+    this._miyoPersistAt = 0;
+    this.miyo = new HelperMiyo(
+      this.worldRoot,
+      this.terrain,
+      this.camera,
+      this.tileGrid,
+      this.oreManager,
+      this.economy,
+      {
+        onHarvestDrop: (wx, wy, wz, itemId, count, targetGetter) => {
+          this.harvestDrops.spawnDrop(wx, wy, wz, itemId, count, {
+            spread: 2.2,
+            initialVy: itemId === 'apple' ? 4.2 : 5.2,
+            targetGetter,
+          });
+        },
+        onWorkDone: (kind, res) => {
+          if (kind === 'ore' && res?.node) {
+            this.vfx.spawnBurst(res.node.x, res.node.y + 0.7, res.node.z, 0xd6b88e, 7);
+            this._syncDynamicColliders();
+            this._recordTutorialFlag('minedOre');
+          } else if (kind === 'fish_trap') {
+            this.vfx.spawnBurst(res.wx, Math.max(this.terrain.getHeight(res.wx, res.wz), -0.45) + 0.4, res.wz, 0x7ef2ff, 8);
+            this._recordTutorialFlag('waterActivity');
+          } else {
+            this.vfx.spawnBurst(res.wx, this.terrain.getHeight(res.wx, res.wz) + 0.4, res.wz, 0xf5d45e, 7);
+            if (res?.events?.some((e) => e.itemId === 'wheat')) {
+              this._recordTutorialFlag('harvestedWheat');
+            }
+          }
+          if (this.audio?.playHarvest) this.audio.playHarvest();
+          const now = performance.now();
+          if (now - this._miyoPersistAt > 2500) {
+            this._miyoPersistAt = now;
+            this._persistState();
+          }
+        },
+        onAutoShip: (res, bin) => {
+          if (res?.count > 0 && bin) {
+            const by = this.terrain.getHeight(bin.x, bin.z);
+            this.floatingText.spawn(bin.x, by + 1.8, bin.z, `미요 출하 +${res.estGold}G 예정`, 'gold');
+            this.hud?.showToast?.(`미요가 수확물 ${res.count}개를 출하함에 넣었습니다!`, 'gain');
+            this._recordTutorialFlag('soldOrShipped');
+            this._persistState();
+          }
+        },
+      }
+    );
+    this.miyo.loadState(saved?.miyo, { x: startPos.x + 2.2, z: startPos.z - 1.6 });
+
     // 4. Day/Night Cycle + Village Night PointLight
     this.townPointLight = new THREE.PointLight(0xffc26e, 0, 68, 1.35);
     this.townPointLight.position.set(-18, this.terrain.getGroundHeight(-18, -26) + 11, -26);
@@ -350,6 +402,61 @@ class TownLifeApp {
         this._persistState();
       },
       onNewSeedWorld: () => this._regenerateWithNewSeed(),
+      getHelperState: () => {
+        const tier = this.miyo.getTierDef();
+        return {
+          level: this.miyo.level,
+          mode: this.miyo.mode,
+          anchor: this.miyo.anchor,
+          tierName: tier.name,
+          perk: tier.perk,
+          radius: this.miyo.getWorkRadius(),
+          stats: { ...this.miyo.stats },
+        };
+      },
+      onHelperModeChange: (modeId) => {
+        const res = this.miyo.setMode(modeId, this.player.position);
+        if (res.ok) {
+          this.audio.playUiClick();
+          const msg =
+            modeId === 'zone'
+              ? `미요: [구획 전담] 지정 완료 (반경 ${this.miyo.getWorkRadius()}u)`
+              : `미요 모드 변경: [${res.mode.label}]`;
+          this.hud.showToast(msg, 'gain');
+          this._persistState();
+        }
+      },
+      onHelperSetAnchor: () => {
+        this.miyo.setAnchorHere(this.player.position);
+        this.audio.playUiClick();
+        this.hud.showToast('미요 구획 전담 위치를 현재 자리로 지정했습니다.', 'gain');
+        this._persistState();
+      },
+      onHelperSummon: () => {
+        this.miyo.summonToPlayer(this.player.position, this.player.yaw);
+        this.audio.playUiClick();
+        this.hud.showToast('미요를 곁으로 불렀습니다!', 'gain');
+        this._persistState();
+      },
+      onHelperUpgrade: () => {
+        const res = this.miyo.upgradeLevel();
+        if (!res.ok) {
+          this.audio.playError();
+          this.hud.showToast(res.reason, 'warn');
+          return;
+        }
+        this.audio.playPerfectCatch();
+        this.vfx.spawnBurst(this.miyo.position.x, this.miyo.position.y + 1.4, this.miyo.position.z, 0x9ed4ff, 18, 4.8);
+        this.floatingText.spawn(
+          this.miyo.position.x,
+          this.miyo.position.y + 2.3,
+          this.miyo.position.z,
+          `미요 ${res.upgrade.name}!`,
+          'gold'
+        );
+        this.hud.showToast(`미요 업그레이드 완료! [${res.upgrade.name}] (${res.upgrade.perk})`, 'gold');
+        this._persistState();
+      },
     });
 
     this.worldMapModal = new WorldMapModal(
@@ -384,6 +491,9 @@ class TownLifeApp {
           this._snapFloatingOrigin(sp.x, sp.z);
           this.regionManager.updateStreaming(sp.x, sp.z, true);
           this.player.teleportTo(sp.x, sp.z);
+          if (this.miyo && this.miyo.mode !== 'zone') {
+            this.miyo.summonToPlayer(this.player.position, this.player.yaw);
+          }
           this.hud.showToast('강변 개척 마을 거점으로 이동했습니다.', 'gain');
         },
         onWarpToObelisk: (ob) => {
@@ -399,6 +509,9 @@ class TownLifeApp {
           this._snapFloatingOrigin(wx, wz);
           this.regionManager.updateStreaming(wx, wz, true);
           this.player.teleportTo(wx, wz);
+          if (this.miyo && this.miyo.mode !== 'zone') {
+            this.miyo.summonToPlayer(this.player.position, this.player.yaw);
+          }
           const wy = this.terrain.getHeight(wx, wz);
           this.vfx.spawnBurst(wx, wy + 1.0, wz, 0x6cf0ff, 16, 4.6);
           this.floatingText.spawn(wx, wy + 1.9, wz, `${ob.name} 도착`, 'ore');
@@ -431,6 +544,7 @@ class TownLifeApp {
       },
     });
     this._registerSeasonGuideTab();
+    this._registerMiyoGuideTab();
 
     this.mobileControls = new MobileControls(this.input, {
       onUserGesture: () => this.audio.unlockAndStart(),
@@ -655,6 +769,40 @@ class TownLifeApp {
               <div class="gd-row"><strong>상단 캘린더 칩 클릭</strong><span>언제든 16주 연간 일정표와 다음 행사 D-N주를 확인할 수 있습니다.</span></div>
               <div class="gd-row"><strong>출하함 행사 정산 보장</strong><span>행사 주간 밤에 출하함에 투입한 품목은 다음 날 아침에도 행사 배율이 적용됩니다.</span></div>
               <div class="gd-row"><strong>혹한기 사전 예고</strong><span>가을 W3~겨울 W2부터 미리 예고됩니다. 겨울 W3~W4에는 노지 작물 대신 광산(채광+1, 시세 1.8×)과 낚시를 즐기세요!</span></div>
+            </div>
+          </div>
+        `;
+      },
+    });
+  }
+
+  _registerMiyoGuideTab() {
+    this.guideModal?.registerTab({
+      id: 'miyo',
+      label: '미요 · 조수',
+      icon: 'wheat_seed',
+      render: () => {
+        const tier = this.miyo?.getTierDef?.() || { name: 'Lv.1 견습 조수', perk: '' };
+        const mode = this.miyo?.getModeDef?.() || { label: '동행 보조' };
+        return `
+          <div class="gd-section">
+            <div class="gd-sec-title">동행 조수 '미요' (현재: ${tier.name} · ${mode.label})</div>
+            <div class="gd-note">미요는 플레이어 곁을 따라다니며 농사·수변·채광을 보조하는 귀여운 파트너입니다. 가까이 가서 <strong>F</strong>(또는 직접 탭/클릭)로 지시와 업그레이드를 열 수 있습니다.</div>
+          </div>
+          <div class="gd-section">
+            <div class="gd-sec-title">3가지 행동 모드</div>
+            <div class="gd-grid-3">
+              <div class="gd-card"><strong>동행 보조</strong><div class="gd-badge cyan">기본</div><div class="gd-sub">반경 16u(Lv.3: 22u) 내 익은 작물·찬 통발을 자동 수거합니다.</div></div>
+              <div class="gd-card"><strong>구획 전담</strong><div class="gd-badge gold">자동 출하</div><div class="gd-sub">지정 지점 반경 24u(Lv.3: 30u)에 상주하며 근처 출하함에도 자동 투입!</div></div>
+              <div class="gd-card"><strong>산책 동행</strong><div class="gd-badge">휴식</div><div class="gd-sub">작업하지 않고 곁에서 조용히 마을 풍경을 함께 감상합니다.</div></div>
+            </div>
+          </div>
+          <div class="gd-section">
+            <div class="gd-sec-title">조수 레벨 업그레이드</div>
+            <div class="gd-list">
+              <div class="gd-row"><strong>Lv.1 견습 조수 (기본)</strong><span>익은 작물 자동 수확 · 찬 통발 수거 (3D 수확물이 미요에게 빨려듦!)</span></div>
+              <div class="gd-row"><strong>Lv.2 숙련 조수 (480G)</strong><span>수확한 밀 자리에 보유 씨앗 자동 재파종 + 이동/작업 속도 UP</span></div>
+              <div class="gd-row"><strong>Lv.3 수석 조수 (1,200G)</strong><span>인접 광맥 채광 보조 + 동행 모드 출하함 자동 투입 + 반경 확대</span></div>
             </div>
           </div>
         `;
@@ -988,6 +1136,15 @@ class TownLifeApp {
         this._recordTutorialFlag('visitedBroker');
         this._persistState();
       }
+      return true;
+    }
+    if (
+      this.miyo &&
+      this.miyo.getDistanceTo(pPos) <= PLAYER_CONFIG.INTERACT_RANGE + 1.0 &&
+      Math.hypot(this.miyo.position.x - wx, this.miyo.position.z - wz) <= 2.2
+    ) {
+      this.audio.playUiClick();
+      this.npcModal.open(this.miyo.def);
       return true;
     }
     const bed = this.macro.bedSpot;
@@ -1335,6 +1492,15 @@ class TownLifeApp {
       };
     }
 
+    if (this.miyo && this.miyo.getDistanceTo(pos) <= PLAYER_CONFIG.INTERACT_RANGE + 0.2) {
+      const mDef = this.miyo.getModeDef();
+      return {
+        kind: 'miyo',
+        target: this.miyo,
+        prompt: `미요 (조수 Lv.${this.miyo.level} · ${mDef.short}) — 지시 · 업그레이드`,
+      };
+    }
+
     return null;
   }
 
@@ -1400,6 +1566,9 @@ class TownLifeApp {
       }
     } else if (inter.kind === 'fishing') {
       this.fishing.start(inter.target);
+    } else if (inter.kind === 'miyo') {
+      this.audio.playUiClick();
+      this.npcModal.open(this.miyo.def);
     }
   }
 
@@ -1574,6 +1743,7 @@ class TownLifeApp {
       fishing: this.fishing.serialize(),
       dayNight: this.dayNight.serialize(),
       tutorial: this.tutorial.serialize(),
+      miyo: this.miyo ? this.miyo.serialize() : null,
       playerPos: {
         x: Number(this.player.position.x.toFixed(2)),
         z: Number(this.player.position.z.toFixed(2)),
@@ -1701,6 +1871,13 @@ class TownLifeApp {
     this.villageDecor?.update(this.elapsedTime);
     this.oreManager.update(dt);
     this.npcManager.update(this.elapsedTime);
+    this.miyo?.update(
+      dt,
+      this.elapsedTime,
+      this.player.position,
+      this.player.yaw,
+      this._isAnyModalOpen() || this.isSleeping
+    );
     this.vfx.update(dt);
     this.harvestDrops.update(dt, this.player.position);
     this.textures.updateWaterScroll(dt);

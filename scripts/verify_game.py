@@ -210,6 +210,8 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                 guide_modal_opened = None
                 guide_modal_screenshot = None
                 guide_tutorial_tab_ok = None
+                guide_seasons_tab_ok = None
+                guide_miyo_tab_ok = None
                 tutorial_info = None
                 try:
                     tutorial_info = page.evaluate(
@@ -272,6 +274,14 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                             guide_seasons_tab_ok = page.evaluate(
                                 "() => (document.getElementById('guide-body')?.textContent || '').includes('개척 박람회') && (document.getElementById('guide-body')?.textContent || '').includes('혹한기')"
                             )
+                        miyo_tab = page.locator("[data-guide-tab='miyo']")
+                        guide_miyo_tab_ok = False
+                        if miyo_tab.count() > 0:
+                            miyo_tab.click(timeout=1500)
+                            page.wait_for_timeout(150)
+                            guide_miyo_tab_ok = page.evaluate(
+                                "() => (document.getElementById('guide-body')?.textContent || '').includes('동행 보조') && (document.getElementById('guide-body')?.textContent || '').includes('구획 전담') && (document.getElementById('guide-body')?.textContent || '').includes('산책 동행')"
+                            )
                         if mode_name == "desktop":
                             page.keyboard.press("Escape")
                         else:
@@ -280,6 +290,7 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                 except Exception:
                     guide_modal_opened = False
                     guide_seasons_tab_ok = False
+                    guide_miyo_tab_ok = False
 
                 # Check Calendar HUD chip overlap & Annual Calendar modal open/close on BOTH desktop and mobile
                 calendar_modal_opened = None
@@ -299,6 +310,7 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                             const dRect = dc ? dc.getBoundingClientRect() : null;
                             return {
                                 text: dc ? dc.textContent.replace(/\\s+/g, ' ').trim() : null,
+                                hasChevron: Boolean(dc && dc.querySelector('.day-chevron')),
                                 overlapsResource: overlaps(dRect, res?.getBoundingClientRect()),
                                 overlapsToolbar: overlaps(dRect, tb?.getBoundingClientRect()),
                             };
@@ -356,7 +368,33 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                     }"""
                 )
 
-                # Functional checks on desktop: Highland flatten protection + Village Decor 5-slot upgrade + Save/Reload persistence
+                # Check Miyo standing modal open/close & mobile layout on mobile viewport
+                mobile_miyo_modal_ok = None
+                mobile_miyo_screenshot = None
+                if mode_name == "mobile":
+                    try:
+                        page.evaluate("() => { const app = window.__GAME__; if (app?.miyo) app.npcModal.open(app.miyo.def); }")
+                        page.wait_for_selector("#npc-modal:not(.hidden)", timeout=3000)
+                        page.wait_for_timeout(350)
+                        mobile_miyo_modal_ok = page.evaluate(
+                            """() => {
+                                const img = document.getElementById('npc-portrait-img');
+                                return Boolean(
+                                    img && img.getAttribute('src')?.includes('miyo.webp') &&
+                                    document.querySelectorAll('.miyo-mode-card').length === 3 &&
+                                    document.documentElement.scrollWidth <= window.innerWidth + 2
+                                );
+                            }"""
+                        )
+                        m_shot = SCREENSHOT_DIR / f"{label}_mobile_miyo_modal.png"
+                        page.screenshot(path=str(m_shot))
+                        mobile_miyo_screenshot = str(m_shot.relative_to(PROJECT_ROOT))
+                        page.locator("#npc-close-btn").click(timeout=2000)
+                        page.wait_for_timeout(160)
+                    except Exception:
+                        mobile_miyo_modal_ok = False
+
+                # Functional checks on desktop: Highland flatten protection + Village Decor 5-slot upgrade + Miyo + Save/Reload persistence
                 functional_checks = None
                 if mode_name == "desktop":
                     try:
@@ -458,6 +496,29 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 app.dayNight.day = 15;
                                 app.dayNight.applyVisuals();
                                 const savedLegacyDay = 7;
+
+                                // 6. C5 Companion Helper NPC '미요' checks
+                                const miyoExists = Boolean(app.miyo && app.miyo.group && app.miyo.group.parent);
+                                app.economy.gold = Math.max(app.economy.gold, 2500);
+                                app.economy.inventory.wheat_seed = 5;
+                                const wheatBeforeMiyo = app.economy.inventory.wheat || 0;
+                                app.miyo.setMode('assist', app.player.position);
+                                const lv2Res = app.miyo.upgradeLevel();
+                                const lv3Res = app.miyo.upgradeLevel();
+                                app.miyo.setMode('zone', { x: 0, z: 0 });
+                                // Test Lv.2+ auto-harvest + auto-replant + 3D harvestDrops spawn on ripe wheat tile
+                                app.tileGrid.tiles.set('0,0', { floor: 'tilled_soil', obj: 'wheat', stage: 2, watered: false, meta: {} });
+                                const dropsBefore = app.harvestDrops.activeCount;
+                                const miyoActed = app.miyo.performWorkAction(
+                                    { kind: 'crop', tx: 0, tz: 0, x: 1.25, z: 1.25 },
+                                    app.player.position
+                                );
+                                const dropsAfter = app.harvestDrops.activeCount;
+                                const wheatAfterMiyo = app.economy.inventory.wheat || 0;
+                                const replantedTile = app.tileGrid.getTile(0, 0);
+                                const miyoReplanted = Boolean(replantedTile && replantedTile.obj === 'wheat' && replantedTile.stage === 0);
+                                app.tileGrid.tiles.delete('0,0');
+
                                 app._persistState();
                                 const rawSave = JSON.parse(localStorage.getItem('townlife_save_v1') || '{}');
                                 rawSave.dayNight = { day: savedLegacyDay, timeOfDay: 0.35 };
@@ -507,6 +568,17 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                         freezeCropsPaused: Boolean(freezeGrowth?.frozenByWinter),
                                         winterWeatherMode,
                                     },
+                                    c5Miyo: {
+                                        exists: miyoExists,
+                                        lv2Ok: Boolean(lv2Res?.ok),
+                                        lv3Ok: Boolean(lv3Res?.ok),
+                                        finalLevel: app.miyo.level,
+                                        mode: app.miyo.mode,
+                                        acted: miyoActed,
+                                        wheatDelta: wheatAfterMiyo - wheatBeforeMiyo,
+                                        replanted: miyoReplanted,
+                                        spawnedDrops: dropsAfter > dropsBefore,
+                                    },
                                 };
                             }"""
                         )
@@ -514,7 +586,25 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                         sera_shot = SCREENSHOT_DIR / f"{label}_sera_shop.png"
                         page.screenshot(path=str(sera_shot))
                         page.keyboard.press("Escape")
-                        page.wait_for_timeout(250)
+                        page.wait_for_timeout(200)
+
+                        # Open Miyo standing modal & capture screenshot
+                        page.evaluate("() => { const app = window.__GAME__; if (app?.miyo) app.npcModal.open(app.miyo.def); }")
+                        page.wait_for_selector("#npc-modal:not(.hidden)", timeout=3000)
+                        page.wait_for_timeout(350)
+                        miyo_modal_ok = page.evaluate(
+                            """() => {
+                                const img = document.getElementById('npc-portrait-img');
+                                return Boolean(
+                                    img && img.getAttribute('src')?.includes('miyo.webp') &&
+                                    document.querySelectorAll('.miyo-mode-card').length === 3
+                                );
+                            }"""
+                        )
+                        miyo_shot = SCREENSHOT_DIR / f"{label}_miyo_modal.png"
+                        page.screenshot(path=str(miyo_shot))
+                        page.keyboard.press("Escape")
+                        page.wait_for_timeout(220)
                         village_shot = SCREENSHOT_DIR / f"{label}_village_upgraded.png"
                         page.screenshot(path=str(village_shot))
 
@@ -531,12 +621,17 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                     ownedParcels: app.parcelSystem.serialize(),
                                     tutorialCompletedIds: [...(app.tutorial?.completedIds || [])],
                                     migratedCalendarLabel: app.dayNight.getPhaseInfo().calendar?.shortLabel || null,
+                                    miyoLevel: app.miyo?.level || 0,
+                                    miyoMode: app.miyo?.mode || null,
+                                    miyoAnchor: app.miyo?.anchor || null,
                                 };
                             }"""
                         )
                         page.evaluate("() => localStorage.removeItem('townlife_save_v1')")
                         functional_checks = {
                             **fc,
+                            "miyo_modal_ok": miyo_modal_ok,
+                            "miyo_modal_screenshot": str(miyo_shot.relative_to(PROJECT_ROOT)),
                             "sera_shop_screenshot": str(sera_shot.relative_to(PROJECT_ROOT)),
                             "village_upgraded_screenshot": str(village_shot.relative_to(PROJECT_ROOT)),
                             "persisted_after_reload": persisted,
@@ -546,6 +641,8 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 and persisted.get("visibleDecorCount") == 5
                                 and "till_soil" in (persisted.get("tutorialCompletedIds") or [])
                                 and persisted.get("migratedCalendarLabel") == "Y1 여름 W3"
+                                and persisted.get("miyoLevel") == 3
+                                and persisted.get("miyoMode") == "zone"
                             ),
                         }
                     except Exception as exc:
@@ -580,6 +677,9 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                     "guide_modal_screenshot": guide_modal_screenshot,
                     "guide_tutorial_tab_ok": guide_tutorial_tab_ok,
                     "guide_seasons_tab_ok": guide_seasons_tab_ok,
+                    "guide_miyo_tab_ok": guide_miyo_tab_ok,
+                    "mobile_miyo_modal_ok": mobile_miyo_modal_ok,
+                    "mobile_miyo_screenshot": mobile_miyo_screenshot,
                     "calendar_modal_opened": calendar_modal_opened,
                     "calendar_modal_screenshot": calendar_modal_screenshot,
                     "day_chip_overlap": day_chip_overlap,
