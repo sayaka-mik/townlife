@@ -697,3 +697,35 @@
 1. **지부 수면:** 지
 
 ---
+
+## v0.19_natural_watershed_tributaries (2026-12-30 22:43)
+- **핵심 변경**: 복붙 원형 연못 6개를 제거하고 중앙 본류에서 서부·남서 분기·남부 연결·동부로 이어지는 가변 폭 6개 지류 강줄기 수계와 완만한 <11° 수변, 2D 지도 렌더링 및 수계 검증을 구현했습니다.
+- **Git 커밋**: `5da2945` (GitHub 푸시 완료)
+- **물리 백업 폴더**: `/home/monika/AGENT/backup/townlife_v0.19_natural_watershed_tributaries_20261230_224259`
+- **자동 검증**: ✅ 통과 (JS 42개 검사, Desktop canvas `1280×720`, Mobile overflowX=`False`)
+- **스크린샷**: `loop_logs/screenshots/cycle_1_desktop.png`, `loop_logs/screenshots/cycle_1_mobile.png`
+
+### 검수자(Reviewer) 요약
+### 1. 판정: **PASS**
+- **규칙·무결성**: `AGENTS.md` 금지 규칙 위반 없음(`../openworldgame/` 무변경, Zero-Build ESM 유지), 구문 검사 42/42 및 `verify_game.py` 데스크톱·모바일·기능 테스트 전 항목 통과.
+- **수계 리워크 품질**: [townWorldMacro.js](file:///home/monika/AGENT/townlife/src/world/townWorldMacro.js)와 [terrain.js](file:///home/monika/AGENT/townlife/src/engine/terrain.js)에서 복붙 원형 연못 6개를 완전히 제거하고, 가변 폭 `pointToRiverPolyline` + 2패스 완만 계곡(`padProtect` 보호) + 합류부 `min`-블렌드로 본류·6개 지류 수계를 자연스럽게 구현했습니다. [cycle_1_map_modal.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_1_map_modal.png)에서 6개 `송어+` 구획의 연속된 물길과 거점·다리·서부 채석장 건조 보호가 확인됩니다.
+
+---
+
+### 2. 타이쿤 재미·밸런스·UX 피드백
+- **탐험·확장 동기 상승**: 기존 원형 연못의 인공적인 반복감이 사라지고, 서부·남서부·동부로 뻗는 지류 수계 덕분에 `송어+` 구획을 이어가며 잔교·통발 라인을 설계하는 개척 몰입감이 크게 개선되었습니다.
+- **2D 지도 가독성 향상**: [worldMapModal.js](file:///home/monika/AGENT/townlife/src/ui/worldMapModal.js)의 베이스 그리드 해상도 상향(`140→200`)과 3패스 지류 오버레이(모래 수변·본류·광택)로 물길이 한눈에 들어옵니다. 다만 남서 합류부(`(-1,1)`·`(-2,2)`)의 일부 꺾임이 직선 폴리라인 느낌이 살짝 남아 있어 추후 여유 시 제어점 1~2개 보간을 고려할 만합니다(치명적이지 않음).
+- **데스크톱·모바일 가로 UI 안정성**: [cycle_1_desktop.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_1_desktop.png)와 [cycle_1_mobile.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_1_mobile.png) 모두 상단 칩·튜토리얼 배너·하단 10버튼 핫바·조이스틱·우측 버튼 간 겹침 없이 깔끔하게 유지됩니다.
+- **경제 커브 연결 시점**: 지류 확장으로 외곽 구획(`송어+`, 동부 `작물+`/`목재+`)의 가치가 뚜렷해진 만큼, 다음 사이클의 차수별 체증 가격 체계(`E2`)가 적용되면 초반 부담은 유지하면서 중·후반 영토·지부·미요 확장 템포가 안정적으로 잡힐 것입니다.
+
+---
+
+### 3. 다음 사이클 지시사항 (사이클 2/3 — `v0.20` / `E2`)
+[LOOP_STATE.md](file:///home/monika/AGENT/townlife/LOOP_STATE.md)의 **E2 (`v0.20`): 차수별 체증 가격 체계 3종 + `v0.18` 상수·UX 정리**를 구현하세요.
+
+- **목표**:
+  1. **영토 소유권 체증**: `round10(basePrice * (1 + (ownedCount - 1) * 0.14))`을 지도 모달·세라 상점에 동시 반영하고 `영토 N/25 체증 적용` 안내 표시.
+  2. **N번째 지부·구획 건물 체증(본 거점 꾸미기 5종 및 하나·니나 기본 상점 가격은 동결 유지)**: 개척 지부(골드 `+45%/호`, 자재 `+25%/호`)와 구획 건물 3종(종류별 골드 `+35%/채`, 자재 `+20%/채`)에 차수별 비용 및 UI 차수 표기(`2호 지부`, `3번째 수확 창고` 등) 적용.
+  3. **미요 B~Z 업그레이드 체증 + `v0.18` 정리**: `미요 A`
+
+---
