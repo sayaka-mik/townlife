@@ -12,7 +12,7 @@ import { VFXManager } from './engine/vfx.js';
 import { getProceduralTextures } from './engine/proceduralTextures.js';
 import { buildConstrainedWorldMacro } from './world/townWorldMacro.js';
 import { ParcelSystem } from './world/parcelSystem.js';
-import { TileGridSystem } from './world/tileGrid.js';
+import { TileGridSystem, tileToWorldCenter, worldToTile } from './world/tileGrid.js';
 import { PropFactory } from './world/propFactory.js';
 import { VillageDecorManager } from './world/villageDecorManager.js';
 import { buildSkylineMountainRing } from './world/skylineRing.js';
@@ -391,12 +391,25 @@ class TownLifeApp {
     });
     this.mobileControls.syncCameraInvertSettings(this.cameraController.getInvertSettings());
     this.cameraController.setTouchMode(this.mobileControls.touchMode);
+    this._hasEverLocked = false;
+    this._directTargetFlash = null;
+    this._raycaster = new THREE.Raycaster();
+    this._rayNdcTmp = new THREE.Vector2();
+    this._fwdAimTmp = new THREE.Vector3();
+
     this.cameraController.onLockChange = (locked) => {
       if (locked) {
+        this._hasEverLocked = true;
         this.audio.unlockAndStart();
         this.mobileControls.closeCameraPopover();
       }
       this.hud.setPointerLocked(locked, this._isAnyModalOpen(), this.mobileControls.touchMode);
+    };
+    this.cameraController.onCanvasTap = (clientX, clientY) => {
+      this._handleCanvasDirectTap(clientX, clientY);
+    };
+    this.cameraController.onDesktopClick = (clientX, clientY) => {
+      this._handleDesktopCanvasClick(clientX, clientY);
     };
     this.hud.setPointerLocked(false, false, this.mobileControls.touchMode);
 
@@ -598,18 +611,253 @@ class TownLifeApp {
     return Boolean(res.handled);
   }
 
-  _useActiveHotbarSlot() {
+  /**
+   * Fast terrain/pier/ore raycast from NDC coords (returns world-space hit point & tile coords).
+   */
+  _raycastNDC(ndcX, ndcY, slotId = null) {
+    this._rayNdcTmp.set(ndcX, ndcY);
+    this._raycaster.setFromCamera(this._rayNdcTmp, this.camera);
+    const ray = this._raycaster.ray;
+    const ox = this.renderOrigin.x;
+    const oz = this.renderOrigin.z;
+
+    // 1. Check unmined ore bounding spheres first when holding pickaxe
+    if (slotId === 'pickaxe' && this.oreManager?.nodes?.length) {
+      let bestOre = null;
+      let bestDist = Infinity;
+      const pPos = this.player.position;
+      for (const node of this.oreManager.nodes) {
+        if (node.mined) continue;
+        if (Math.hypot(node.x - pPos.x, node.z - pPos.z) > 7.2) continue;
+        const cx = node.x - ox;
+        const cy = node.y + 0.85;
+        const cz = node.z - oz;
+        const vx = cx - ray.origin.x;
+        const vy = cy - ray.origin.y;
+        const vz = cz - ray.origin.z;
+        const proj = vx * ray.direction.x + vy * ray.direction.y + vz * ray.direction.z;
+        if (proj < 0.5 || proj > 46) continue;
+        const dSq = vx * vx + vy * vy + vz * vz - proj * proj;
+        if (dSq <= 1.55 * 1.55 && proj < bestDist) {
+          bestDist = proj;
+          bestOre = node;
+        }
+      }
+      if (bestOre) {
+        const [tx, tz] = worldToTile(bestOre.x, bestOre.z);
+        return {
+          kind: 'ore',
+          ore: bestOre,
+          wx: bestOre.x,
+          wz: bestOre.z,
+          tx,
+          tz,
+          playerDist: Math.hypot(bestOre.x - pPos.x, bestOre.z - pPos.z),
+        };
+      }
+    }
+
+    // 2. Ray-march against terrain height + water/pier deck surface
+    const step = 0.7;
+    const maxT = 46;
+    const useWaterFloor = slotId === 'wooden_pier' || slotId === 'fish_trap';
+    const sampleSurfaceY = (wx, wz) => {
+      const gY = this.terrain.getGroundHeight(wx, wz);
+      const pierY = this.tileGrid.getPierDeckHeight(wx, wz);
+      const base = pierY !== null ? Math.max(gY, pierY) : gY;
+      return useWaterFloor ? Math.max(base, -0.45) : Math.max(base, -0.9);
+    };
+
+    let prevT = 1.2;
+    let prevX = ray.origin.x + ray.direction.x * prevT + ox;
+    let prevY = ray.origin.y + ray.direction.y * prevT;
+    let prevZ = ray.origin.z + ray.direction.z * prevT + oz;
+    let prevDiff = prevY - sampleSurfaceY(prevX, prevZ);
+
+    for (let t = 1.9; t <= maxT; t += step) {
+      const wx = ray.origin.x + ray.direction.x * t + ox;
+      const wy = ray.origin.y + ray.direction.y * t;
+      const wz = ray.origin.z + ray.direction.z * t + oz;
+      const diff = wy - sampleSurfaceY(wx, wz);
+      if (diff <= 0 && prevDiff > 0) {
+        // Binary refine
+        let lo = prevT;
+        let hi = t;
+        for (let i = 0; i < 5; i++) {
+          const mid = (lo + hi) * 0.5;
+          const mx = ray.origin.x + ray.direction.x * mid + ox;
+          const my = ray.origin.y + ray.direction.y * mid;
+          const mz = ray.origin.z + ray.direction.z * mid + oz;
+          if (my - sampleSurfaceY(mx, mz) > 0) lo = mid;
+          else hi = mid;
+        }
+        const hitT = (lo + hi) * 0.5;
+        const hx = ray.origin.x + ray.direction.x * hitT + ox;
+        const hz = ray.origin.z + ray.direction.z * hitT + oz;
+        const [tx, tz] = worldToTile(hx, hz);
+        const [cx, cz] = tileToWorldCenter(tx, tz);
+        const pPos = this.player.position;
+        return {
+          kind: 'tile',
+          wx: hx,
+          wz: hz,
+          tx,
+          tz,
+          tileCenterX: cx,
+          tileCenterZ: cz,
+          playerDist: Math.hypot(cx - pPos.x, cz - pPos.z),
+        };
+      }
+      prevT = t;
+      prevDiff = diff;
+    }
+    return null;
+  }
+
+  _raycastScreenPoint(clientX, clientY, slotId = null) {
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ndcY = -(((clientY - rect.top) / rect.height) * 2 - 1);
+    return this._raycastNDC(ndcX, ndcY, slotId);
+  }
+
+  _getLiveAimOverride(slotId) {
+    const now = performance.now();
+    if (this._directTargetFlash && now < this._directTargetFlash.expiresAt) {
+      const f = this._directTargetFlash;
+      if (Math.hypot(f.wx - this.player.position.x, f.wz - this.player.position.z) <= 8.0) {
+        return { tx: f.tx, tz: f.tz, wx: f.wx, wz: f.wz, isDirect: true };
+      }
+      this._directTargetFlash = null;
+    }
+    if (this._isAnyModalOpen() || this.isSleeping || this.fishing.isActive) return null;
+
+    let hit = null;
+    if (this.cameraController.isLocked) {
+      hit = this._raycastNDC(0, 0, slotId);
+    } else if (!this.mobileControls.touchMode && this.cameraController.hoverNDC) {
+      hit = this._raycastNDC(
+        this.cameraController.hoverNDC.x,
+        this.cameraController.hoverNDC.y,
+        slotId
+      );
+    }
+    if (!hit || hit.playerDist > 7.5) return null;
+    return { tx: hit.tx, tz: hit.tz, wx: hit.wx, wz: hit.wz, isDirect: true };
+  }
+
+  _tryInteractAtWorldPoint(wx, wz) {
+    const pPos = this.player.position;
+    const npc = this.npcManager.getNearestNpc(pPos, PLAYER_CONFIG.INTERACT_RANGE + 0.5);
+    if (npc && Math.hypot(npc.position.x - wx, npc.position.z - wz) <= 2.4) {
+      this.audio.playUiClick();
+      this.npcModal.open(npc.def);
+      return true;
+    }
+    const bed = this.macro.bedSpot;
+    if (
+      Math.hypot(pPos.x - bed.x, pPos.z - bed.z) <= 3.6 &&
+      Math.hypot(bed.x - wx, bed.z - wz) <= 2.4
+    ) {
+      this._sleepToNextMorning();
+      return true;
+    }
+    const bin = this.tileGrid.findNearestShippingBin(pPos, 3.6);
+    if (bin && Math.hypot(bin.x - wx, bin.z - wz) <= 2.2) {
+      this._handleInteract();
+      return true;
+    }
+    const trap = this.tileGrid.findNearestReadyFishTrap(pPos, 4.2);
+    if (trap && Math.hypot(trap.x - wx, trap.z - wz) <= 2.2) {
+      this._handleInteract();
+      return true;
+    }
+    return false;
+  }
+
+  _handleCanvasDirectTap(clientX, clientY) {
+    if (this._isAnyModalOpen() || this.isSleeping) return;
+    this.audio.unlockAndStart();
+    if (this.fishing.isActive) {
+      this.fishing.handleInput();
+      return;
+    }
+    const slot = this._getVisibleSlots()[this.activeSlotIdx];
+    const hit = this._raycastScreenPoint(clientX, clientY, slot.id);
+    if (!hit) return;
+
+    if (this._tryInteractAtWorldPoint(hit.wx, hit.wz)) return;
+
+    if (hit.playerDist > 7.5) return;
+
+    const dx = hit.wx - this.player.position.x;
+    const dz = hit.wz - this.player.position.z;
+    if (Math.hypot(dx, dz) > 0.35) {
+      this.player.yaw = Math.atan2(dx, dz);
+    }
+
+    const override = { tx: hit.tx, tz: hit.tz, wx: hit.wx, wz: hit.wz, isDirect: true };
+    this._directTargetFlash = {
+      ...override,
+      expiresAt: performance.now() + 650,
+    };
+    this._useActiveHotbarSlot(override);
+  }
+
+  _handleDesktopCanvasClick(clientX, clientY) {
+    if (this._isAnyModalOpen() || this.isSleeping) return;
+    this.audio.unlockAndStart();
+    if (this.fishing.isActive) {
+      this.fishing.handleInput();
+      return;
+    }
+    // First click on desktop enters pointer-lock cleanly without accidentally swinging/placing.
+    if (!this._hasEverLocked) {
+      this.cameraController.requestLock();
+      return;
+    }
+    const slot = this._getVisibleSlots()[this.activeSlotIdx];
+    const hit = this._raycastScreenPoint(clientX, clientY, slot.id);
+    if (hit && hit.playerDist <= 7.5) {
+      if (this._tryInteractAtWorldPoint(hit.wx, hit.wz)) return;
+      const dx = hit.wx - this.player.position.x;
+      const dz = hit.wz - this.player.position.z;
+      if (Math.hypot(dx, dz) > 0.35) {
+        this.player.yaw = Math.atan2(dx, dz);
+      }
+      const override = { tx: hit.tx, tz: hit.tz, wx: hit.wx, wz: hit.wz, isDirect: true };
+      this._directTargetFlash = {
+        ...override,
+        expiresAt: performance.now() + 450,
+      };
+      this._useActiveHotbarSlot(override);
+      return;
+    }
+    // Clicking far sky/terrain re-enters pointer lock without wasting a tool action.
+    this.cameraController.requestLock();
+  }
+
+  _useActiveHotbarSlot(directOverride = null) {
     if (this._isAnyModalOpen() || this.isSleeping) return;
     if (this.fishing.isActive) {
       this.fishing.handleInput();
       return;
     }
     const slot = this._getVisibleSlots()[this.activeSlotIdx];
+    const aimOverride = directOverride || this._getLiveAimOverride(slot.id);
     this.player.triggerToolSwing(slot.id);
 
-    // Pickaxe mines nearby open-air ore/rock veins
+    // Pickaxe mines nearby open-air ore/rock veins (direct target or 120° forward cone)
     if (slot.id === 'pickaxe') {
-      const res = this.oreManager.mineNearest(this.player.position, this.economy.toolLevel);
+      const fwdXZ = this._fwdAimTmp.set(Math.sin(this.player.yaw), 0, Math.cos(this.player.yaw));
+      const preferPos = aimOverride ? { x: aimOverride.wx, z: aimOverride.wz } : null;
+      const res = this.oreManager.mineNearest(
+        this.player.position,
+        this.economy.toolLevel,
+        fwdXZ,
+        preferPos
+      );
       if (!res.hit) {
         const pierSpot = this.tileGrid.findPierFishingSpot(this.player.position, this.player.yaw);
         if (pierSpot) {
@@ -651,7 +899,9 @@ class TownLifeApp {
       this.player.position,
       this.player.yaw,
       slot.id,
-      this.economy.toolLevel
+      this.economy.toolLevel,
+      this.economy.inventory,
+      aimOverride
     );
     const res = this.tileGrid.applyAction(targets, slot.id, this.economy.inventory);
 
@@ -1134,7 +1384,11 @@ class TownLifeApp {
     this.canvas.addEventListener('mousedown', (e) => {
       if (this._isAnyModalOpen() || this.isSleeping) return;
       this.audio.unlockAndStart();
-      if (e.button === 0 && this.cameraController.isLocked) {
+      if (
+        e.button === 0 &&
+        this.cameraController.isLocked &&
+        !this.cameraController.wasJustLocked(220)
+      ) {
         this._useActiveHotbarSlot();
       }
     });
@@ -1188,17 +1442,41 @@ class TownLifeApp {
       this.camera.position.z
     );
 
-    // 2.5u Tile Cursor update (hidden while actively fishing for a cleaner view)
+    // 2.5u Tile Cursor update (smart assist + direct aim/tap override; ore ring for pickaxe)
     const activeSlot = this._getVisibleSlots()[this.activeSlotIdx];
     const fishHudState = this.fishing.getHudState();
-    const cursorEval = this.tileGrid.updateCursor(
-      this.player.position,
-      this.player.yaw,
-      activeSlot.id,
-      this.economy.toolLevel,
-      this.economy.inventory,
-      !this._isAnyModalOpen() && !this.isSleeping && !this.fishing.isActive
-    );
+    const cursorVisible = !this._isAnyModalOpen() && !this.isSleeping && !this.fishing.isActive;
+    const liveAim = cursorVisible ? this._getLiveAimOverride(activeSlot.id) : null;
+    let cursorEval = null;
+    if (cursorVisible && activeSlot.id === 'pickaxe') {
+      const fwdXZ = this._fwdAimTmp.set(Math.sin(this.player.yaw), 0, Math.cos(this.player.yaw));
+      const preferPos = liveAim ? { x: liveAim.wx, z: liveAim.wz } : null;
+      const bestOre = this.oreManager.findBestMineable(
+        this.player.position,
+        fwdXZ,
+        4.6,
+        preferPos
+      );
+      if (bestOre) {
+        const owned = this.parcelSystem.isWorldPosOwned(bestOre.x, bestOre.z);
+        const isDirectOre = Boolean(
+          liveAim && Math.hypot(liveAim.wx - bestOre.x, liveAim.wz - bestOre.z) <= 2.6
+        );
+        cursorEval = this.tileGrid.updateOreCursor(bestOre, owned, isDirectOre);
+      } else {
+        this.tileGrid.updateOreCursor(null);
+      }
+    } else {
+      cursorEval = this.tileGrid.updateCursor(
+        this.player.position,
+        this.player.yaw,
+        activeSlot.id,
+        this.economy.toolLevel,
+        this.economy.inventory,
+        cursorVisible,
+        liveAim
+      );
+    }
 
     // HUD & Interact prompts
     this.hud.syncState(this.economy, this.parcelSystem, this.activeSlotIdx, this.player, this.activeTabIdx);

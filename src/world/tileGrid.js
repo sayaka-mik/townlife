@@ -1529,13 +1529,113 @@ export class TileGridSystem {
   }
 
   /**
-   * Computes target tiles for tool level (Lv.1: 1x1, Lv.2: 1x3 line, Lv.3: 3x3 square).
+   * Resolves the center target tile using:
+   *  1) Explicit direct click/tap override tile (`overrideTile`)
+   *  2) Smart Assist Snap within 120° forward cone for valid tiles / ripe crops / ready fish traps
+   *  3) Default front tile (reach = TILE_SIZE * 1.15)
    */
-  getTargetTiles(playerPos, playerYaw, slotId, toolLevel = 1) {
+  getSmartTargetCenter(playerPos, playerYaw, slotId, inventory = null, overrideTile = null) {
+    if (overrideTile) {
+      const otx = Array.isArray(overrideTile) ? overrideTile[0] : overrideTile.tx;
+      const otz = Array.isArray(overrideTile) ? overrideTile[1] : overrideTile.tz;
+      if (Number.isFinite(otx) && Number.isFinite(otz)) {
+        return { tx: otx, tz: otz, snapped: false, isDirect: true };
+      }
+    }
+
     const reach = WORLD_CONFIG.TILE_SIZE * 1.15;
     const fx = Math.sin(playerYaw);
     const fz = Math.cos(playerYaw);
-    const [cx, cz] = worldToTile(playerPos.x + fx * reach, playerPos.z + fz * reach);
+    const [frontTx, frontTz] = worldToTile(playerPos.x + fx * reach, playerPos.z + fz * reach);
+
+    if (!inventory || slotId === 'pickaxe') {
+      return { tx: frontTx, tz: frontTz, snapped: false, isDirect: false };
+    }
+
+    const frontTile = this.getTile(frontTx, frontTz);
+    const frontEv = this.evaluateTileAction(frontTx, frontTz, slotId, inventory);
+
+    // Keep exact front tile when already ideal so straight-line farming/building feels crisp & predictable.
+    if (slotId === 'scythe') {
+      if (this._isRipeHarvestable(frontTile)) {
+        return { tx: frontTx, tz: frontTz, snapped: false, isDirect: false };
+      }
+    } else if (frontEv.valid) {
+      return { tx: frontTx, tz: frontTz, snapped: false, isDirect: false };
+    }
+
+    const [ptx, ptz] = worldToTile(playerPos.x, playerPos.z);
+    const maxDist =
+      slotId === 'scythe' ||
+      slotId === 'wheat_seed' ||
+      slotId === 'pumpkin_seed' ||
+      slotId === 'wooden_pier' ||
+      slotId === 'fish_trap'
+        ? 5.5
+        : 4.8;
+
+    let best = null;
+    let bestScore = -Infinity;
+
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dz = -2; dz <= 2; dz++) {
+        const tx = ptx + dx;
+        const tz = ptz + dz;
+        const [wx, wz] = tileToWorldCenter(tx, tz);
+        const vx = wx - playerPos.x;
+        const vz = wz - playerPos.z;
+        const dist = Math.hypot(vx, vz);
+        if (dist > maxDist) continue;
+
+        let dot = 1;
+        if (dist > 0.25) {
+          dot = (vx * fx + vz * fz) / dist;
+          // 120° forward cone (cos 60° = 0.5); allow very adjacent tiles slightly wider (cos ~75°)
+          const minDot = dist <= 2.15 ? 0.25 : 0.5;
+          if (dot < minDot) continue;
+        }
+
+        const tile = this.getTile(tx, tz);
+        let priority = 0;
+
+        if (slotId === 'scythe') {
+          // Only smart-snap to ripe harvestables / ready fish traps so we never accidentally demolish structures!
+          if (tile?.obj === 'fish_trap' && tile.stage >= 1) priority = 100;
+          else if (this._isRipeHarvestable(tile)) priority = 95;
+          else continue;
+        } else {
+          const ev = this.evaluateTileAction(tx, tz, slotId, inventory);
+          if (!ev.valid) continue;
+          if (slotId === 'wheat_seed' || slotId === 'pumpkin_seed') priority = ev.mode === 'valid' ? 92 : 84;
+          else if (slotId === 'fish_trap') priority = 88;
+          else if (slotId === 'wooden_pier') priority = 84;
+          else if (slotId === 'hoe') priority = 72;
+          else priority = ev.mode === 'valid' ? 68 : 56;
+        }
+
+        const score = priority * 10 - dist - (1 - dot) * 1.85;
+        if (score > bestScore) {
+          bestScore = score;
+          best = { tx, tz };
+        }
+      }
+    }
+
+    if (best && (best.tx !== frontTx || best.tz !== frontTz)) {
+      return { tx: best.tx, tz: best.tz, snapped: true, isDirect: false };
+    }
+    return { tx: frontTx, tz: frontTz, snapped: false, isDirect: false };
+  }
+
+  /**
+   * Computes target tiles for tool level (Lv.1: 1x1, Lv.2: 1x3 line, Lv.3: 3x3 square).
+   */
+  getTargetTiles(playerPos, playerYaw, slotId, toolLevel = 1, inventory = null, overrideTile = null) {
+    const fx = Math.sin(playerYaw);
+    const fz = Math.cos(playerYaw);
+    const resolved = this.getSmartTargetCenter(playerPos, playerYaw, slotId, inventory, overrideTile);
+    const cx = resolved.tx;
+    const cz = resolved.tz;
 
     const isAreaTool = slotId === 'hoe' || slotId === 'scythe' || slotId === 'wheat_seed';
     if (!isAreaTool || toolLevel <= 1) {
@@ -1566,14 +1666,50 @@ export class TileGridSystem {
     return res;
   }
 
-  updateCursor(playerPos, playerYaw, slotId, toolLevel, inventory, visible = true) {
+  /**
+   * Highlights a target ore node when pickaxe is equipped so the player sees exactly what will be mined.
+   */
+  updateOreCursor(oreNode, owned = true, isDirect = false) {
+    for (const c of this.cursorCells) c.group.visible = false;
+    if (!oreNode) return null;
+    const cell = this.cursorCells[0];
+    const y = Math.max(this.terrain.getGroundHeight(oreNode.x, oreNode.z), -0.82);
+    cell.group.position.set(oreNode.x, y, oreNode.z);
+    cell.group.visible = true;
+    cell.fillMat.opacity = 0.22;
+    cell.lineMat.opacity = 0.95;
+    if (!owned) {
+      cell.fillMat.color.setHex(0xe85a5a);
+      cell.lineMat.color.setHex(0xff9494);
+    } else if (isDirect) {
+      cell.fillMat.color.setHex(0x6cf0ff);
+      cell.lineMat.color.setHex(0xc4f8ff);
+    } else {
+      cell.fillMat.color.setHex(0xffc94d);
+      cell.lineMat.color.setHex(0xffe699);
+    }
+    const kindLabel =
+      oreNode.kind === 'crystal' ? '수정 광맥' : oreNode.kind === 'iron' ? '철광맥' : '단단한 바위';
+    return {
+      mode: owned ? 'interact' : 'invalid',
+      valid: owned,
+      isDirect,
+      snapped: !isDirect,
+      reason: owned
+        ? `${kindLabel} 채광 (${oreNode.hp}/${oreNode.maxHp})`
+        : '미소유 영토의 광맥입니다 (세라에게 구획 해금)',
+    };
+  }
+
+  updateCursor(playerPos, playerYaw, slotId, toolLevel, inventory, visible = true, overrideTile = null) {
     if (!visible || slotId === 'pickaxe') {
       for (const c of this.cursorCells) c.group.visible = false;
       return null;
     }
 
-    const targets = this.getTargetTiles(playerPos, playerYaw, slotId, toolLevel);
-    const [ctx, ctz] = targets[0];
+    const smart = this.getSmartTargetCenter(playerPos, playerYaw, slotId, inventory, overrideTile);
+    const targets = this.getTargetTiles(playerPos, playerYaw, slotId, toolLevel, inventory, smart);
+    const [ctx, ctz] = targets.length === 3 ? targets[1] : targets.length === 9 ? targets[4] : targets[0];
 
     // Special 3x3 spacing guide ring when planting apple saplings
     if (slotId === 'apple_sapling') {
@@ -1598,7 +1734,7 @@ export class TileGridSystem {
               cell.lineMat.color.setHex(0xffe082);
             } else {
               cell.fillMat.color.setHex(0x4ef09c);
-              cell.lineMat.color.setHex(0xa8ffd2);
+              cell.lineMat.color.setHex(smart.isDirect ? 0x99f4ff : 0xa8ffd2);
             }
             cell.fillMat.opacity = 0.28;
             cell.lineMat.opacity = 0.95;
@@ -1612,7 +1748,15 @@ export class TileGridSystem {
           }
         }
       }
-      return { tx: ctx, tz: ctz, wx: pwx, wz: pwz, ...primaryEv };
+      return {
+        tx: ctx,
+        tz: ctz,
+        wx: pwx,
+        wz: pwz,
+        snapped: smart.snapped,
+        isDirect: smart.isDirect,
+        ...primaryEv,
+      };
     }
 
     // Special adjacent empty-tilled-soil fruit preview when planting pumpkin seeds
@@ -1632,7 +1776,7 @@ export class TileGridSystem {
         centerCell.lineMat.color.setHex(0xffe082);
       } else {
         centerCell.fillMat.color.setHex(0x4ef09c);
-        centerCell.lineMat.color.setHex(0xa8ffd2);
+        centerCell.lineMat.color.setHex(smart.isDirect ? 0x99f4ff : 0xa8ffd2);
       }
       centerCell.fillMat.opacity = 0.28;
       centerCell.lineMat.opacity = 0.95;
@@ -1648,7 +1792,15 @@ export class TileGridSystem {
         acell.fillMat.opacity = 0.16;
         acell.lineMat.opacity = 0.65;
       });
-      return { tx: ctx, tz: ctz, wx: pwx, wz: pwz, ...primaryEv };
+      return {
+        tx: ctx,
+        tz: ctz,
+        wx: pwx,
+        wz: pwz,
+        snapped: smart.snapped,
+        isDirect: smart.isDirect,
+        ...primaryEv,
+      };
     }
 
     let primaryEval = null;
@@ -1663,7 +1815,15 @@ export class TileGridSystem {
       const [wx, wz] = tileToWorldCenter(tx, tz);
       const ev = this.evaluateTileAction(tx, tz, slotId, inventory);
       if (i === 0 || (targets.length === 3 && i === 1) || (targets.length === 9 && i === 4)) {
-        primaryEval = { tx, tz, wx, wz, ...ev };
+        primaryEval = {
+          tx,
+          tz,
+          wx,
+          wz,
+          snapped: smart.snapped,
+          isDirect: smart.isDirect,
+          ...ev,
+        };
       }
 
       const groundY = this.terrain.getGroundHeight(wx, wz);
@@ -1682,10 +1842,10 @@ export class TileGridSystem {
 
       if (ev.mode === 'valid') {
         cell.fillMat.color.setHex(0x4ef09c);
-        cell.lineMat.color.setHex(0xa8ffd2);
+        cell.lineMat.color.setHex(smart.isDirect ? 0x8cf4ff : 0xa8ffd2);
       } else if (ev.mode === 'interact') {
         cell.fillMat.color.setHex(0xffc94d);
-        cell.lineMat.color.setHex(0xffe699);
+        cell.lineMat.color.setHex(smart.isDirect ? 0x8cf4ff : 0xffe699);
       } else {
         cell.fillMat.color.setHex(0xe85a5a);
         cell.lineMat.color.setHex(0xff9494);

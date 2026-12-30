@@ -158,10 +158,13 @@ export class MobileControls {
         el.classList.add('pressed');
         fn?.();
       });
-      const clear = () => el.classList.remove('pressed');
+      const clear = (e) => {
+        e?.stopPropagation?.();
+        el.classList.remove('pressed');
+      };
       el.addEventListener('pointerup', clear);
       el.addEventListener('pointercancel', clear);
-      el.addEventListener('pointerleave', clear);
+      el.addEventListener('pointerleave', () => el.classList.remove('pressed'));
     };
 
     bindPress(this.useBtn, () => this.callbacks.onUseTool?.());
@@ -173,7 +176,10 @@ export class MobileControls {
   _bindToolbarButtons() {
     const bindClick = (el, fn) => {
       if (!el) return;
-      el.addEventListener('pointerdown', (e) => e.stopPropagation());
+      const stop = (e) => e.stopPropagation();
+      el.addEventListener('pointerdown', stop);
+      el.addEventListener('pointerup', stop);
+      el.addEventListener('pointercancel', stop);
       el.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();

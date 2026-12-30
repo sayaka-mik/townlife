@@ -67,6 +67,7 @@ export class HUD {
 
     this.slotEls = [];
     this.tabBtnEl = null;
+    this._activeToasts = [];
     this._buildHotbar(0);
   }
 
@@ -254,8 +255,19 @@ export class HUD {
       this.cursorHintEl.className = 'cursor-hint-pill';
       return;
     }
-    this.cursorHintEl.textContent = evalInfo.reason || '';
-    this.cursorHintEl.className = `cursor-hint-pill mode-${evalInfo.mode}`;
+    const baseText = evalInfo.reason || '';
+    let suffix = '';
+    if (evalInfo.isDirect && baseText) suffix = ' · 직접 지정';
+    else if (evalInfo.snapped && baseText) suffix = ' · 자동 스냅';
+    this.cursorHintEl.textContent = `${baseText}${suffix}`;
+    const flags = [
+      `mode-${evalInfo.mode}`,
+      evalInfo.isDirect ? 'is-direct' : '',
+      evalInfo.snapped ? 'is-snapped' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    this.cursorHintEl.className = `cursor-hint-pill ${flags}`;
   }
 
   updateInteractPrompt(text) {
@@ -333,18 +345,117 @@ export class HUD {
     this.sleepOverlayEl.classList.toggle('visible', visible);
   }
 
+  _getMaxToasts() {
+    const compact =
+      document.body.classList.contains('touch-mode') ||
+      window.innerWidth <= 960 ||
+      window.innerHeight <= 500;
+    return compact ? 2 : 3;
+  }
+
+  _normalizeToastKey(message) {
+    return String(message || '')
+      .replace(/\s+/g, ' ')
+      .replace(/×\d+$/g, '')
+      .replace(/\d+/g, '#')
+      .trim()
+      .toLowerCase();
+  }
+
+  _dismissToast(entry, immediate = false) {
+    if (!entry) return;
+    clearTimeout(entry.timerId);
+    clearTimeout(entry.removeTimerId);
+    const idx = this._activeToasts.indexOf(entry);
+    if (idx !== -1) this._activeToasts.splice(idx, 1);
+    if (immediate) {
+      entry.el.remove();
+      return;
+    }
+    entry.el.classList.add('fade-out');
+    entry.removeTimerId = setTimeout(() => entry.el.remove(), 220);
+  }
+
+  _scheduleToastExpiry(entry, durationMs = 2200) {
+    clearTimeout(entry.timerId);
+    clearTimeout(entry.removeTimerId);
+    entry.el.classList.remove('fade-out');
+    entry.timerId = setTimeout(() => this._dismissToast(entry, false), durationMs);
+  }
+
+  getToastStats() {
+    return {
+      maxAllowed: this._getMaxToasts(),
+      activeCount: this._activeToasts.length,
+      domCount: this.toastStackEl ? this.toastStackEl.children.length : 0,
+      items: this._activeToasts.map((t) => ({
+        text: t.baseMsg,
+        kind: t.kind,
+        count: t.count,
+      })),
+    };
+  }
+
   showToast(message, kind = '') {
     if (!this.toastStackEl) return;
+    const cleanMsg = String(message || '').trim();
+    if (!cleanMsg) return;
+
+    const normKey = this._normalizeToastKey(cleanMsg);
+    const existing = this._activeToasts.find(
+      (t) => t.kind === kind && (t.baseMsg === cleanMsg || (normKey.length >= 6 && t.normKey === normKey))
+    );
+
+    if (existing) {
+      existing.count += 1;
+      existing.baseMsg = cleanMsg;
+      existing.textEl.textContent = cleanMsg;
+      existing.countEl.textContent = `×${existing.count}`;
+      existing.countEl.classList.remove('hidden');
+      existing.el.classList.remove('toast-bump');
+      void existing.el.offsetWidth;
+      existing.el.classList.add('toast-bump');
+      // Keep newest merged toast at bottom
+      this.toastStackEl.appendChild(existing.el);
+      this._scheduleToastExpiry(existing, 2200);
+      return;
+    }
+
     const el = document.createElement('div');
     el.className = `toast-item ${kind ? `toast-${kind}` : ''}`;
-    el.textContent = message;
+
+    const textEl = document.createElement('span');
+    textEl.className = 'toast-msg';
+    textEl.textContent = cleanMsg;
+    el.appendChild(textEl);
+
+    const countEl = document.createElement('span');
+    countEl.className = 'toast-count hidden';
+    el.appendChild(countEl);
+
+    const entry = {
+      el,
+      textEl,
+      countEl,
+      baseMsg: cleanMsg,
+      normKey,
+      kind,
+      count: 1,
+      timerId: null,
+      removeTimerId: null,
+    };
+
+    this._activeToasts.push(entry);
     this.toastStackEl.appendChild(el);
-    while (this.toastStackEl.children.length > 4) {
+
+    const maxToasts = this._getMaxToasts();
+    while (this._activeToasts.length > maxToasts) {
+      this._dismissToast(this._activeToasts[0], true);
+    }
+    while (this.toastStackEl.children.length > maxToasts) {
       this.toastStackEl.firstElementChild.remove();
     }
-    setTimeout(() => {
-      el.classList.add('fade-out');
-      setTimeout(() => el.remove(), 260);
-    }, 3200);
+
+    this._scheduleToastExpiry(entry, 2200);
   }
 }

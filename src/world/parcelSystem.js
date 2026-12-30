@@ -49,7 +49,7 @@ export function getParcelMeta(px, pz) {
   const bonus = getParcelBiomeBonus(px, pz);
   if (px === 0 && pz === 0) {
     return {
-      name: '중앙 강변 구획 (거점)',
+      name: '강변 평지',
       biome: bonus.name,
       biomeId: bonus.id,
       shortBadge: bonus.shortBadge,

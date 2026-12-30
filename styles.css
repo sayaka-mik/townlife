@@ -486,29 +486,67 @@ body.top-hud-collapsed .hud-collapsed-dock {
   cursor: pointer;
 }
 
-/* Toast Stack */
+/* Toast Stack (strictly capped, single-line ellipsis, merged counts) */
 .toast-stack {
   position: fixed;
-  top: 62px;
+  top: 56px;
   left: 50%;
   transform: translateX(-50%);
+  width: min(500px, calc(100vw - 32px));
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   pointer-events: none;
   z-index: 40;
 }
 
 .toast-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 100%;
   background: rgba(16, 24, 34, 0.9);
   border: 1px solid rgba(255, 244, 214, 0.25);
-  padding: 7px 15px;
+  padding: 5px 13px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
-  transition: opacity 0.25s ease, transform 0.25s ease;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.34);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.toast-msg {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.toast-count {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(242, 200, 100, 0.22);
+  border: 1px solid rgba(242, 200, 100, 0.5);
+  color: #ffe89e;
+  font-size: 10.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.toast-item.toast-bump {
+  animation: toastBump 0.2s ease;
+}
+
+@keyframes toastBump {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.06); }
+  100% { transform: scale(1); }
 }
 
 .toast-gold {
@@ -528,34 +566,39 @@ body.top-hud-collapsed .hud-collapsed-dock {
 
 .toast-item.fade-out {
   opacity: 0;
-  transform: translateY(-8px);
+  transform: translateY(-6px);
 }
 
-/* Pointer Lock Banner (compact pill between character feet and tile cursor) */
+/* Pointer Lock Banner (balanced pill spacing between character feet and tile cursor) */
 .pointer-lock-banner {
   position: fixed;
-  top: 63.5%;
+  top: 60.5%;
   left: 50%;
   transform: translate(-50%, -50%);
-  background: rgba(14, 22, 32, 0.72);
-  border: 1px solid rgba(242, 200, 100, 0.34);
-  backdrop-filter: blur(6px);
-  padding: 6px 15px;
-  border-radius: 12px;
+  background: rgba(14, 22, 32, 0.74);
+  border: 1px solid rgba(242, 200, 100, 0.36);
+  backdrop-filter: blur(7px);
+  padding: 8px 18px;
+  border-radius: 13px;
   text-align: center;
   pointer-events: none;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+  max-width: min(460px, 86vw);
 }
 
 .pl-title {
   font-size: 13.5px;
   font-weight: 800;
   color: #ffe8a3;
+  letter-spacing: 0.01em;
 }
 
 .pl-sub {
-  margin-top: 2px;
+  margin-top: 4px;
   font-size: 11px;
+  line-height: 1.3;
   color: var(--text-dim);
+  white-space: nowrap;
 }
 
 /* Bottom Center: Interact Prompt + Cursor Hint + 7-Slot Hotbar */
@@ -738,6 +781,14 @@ body.top-hud-collapsed .hud-collapsed-dock {
 .cursor-hint-pill.mode-invalid {
   color: #ffabab;
   border: 1px solid rgba(239, 116, 116, 0.45);
+}
+
+.cursor-hint-pill.is-direct {
+  box-shadow: 0 0 0 1px rgba(108, 240, 255, 0.55);
+}
+
+.cursor-hint-pill.is-snapped {
+  box-shadow: 0 0 0 1px rgba(255, 224, 120, 0.4);
 }
 
 .hotbar {
@@ -2181,6 +2232,20 @@ body.modal-open .mobile-controls-layer {
     padding: 4px 10px;
     font-size: 11px;
     gap: 5px;
+  }
+  .toast-stack {
+    top: 46px;
+    width: min(390px, calc(100vw - 24px));
+    gap: 4px;
+  }
+  .toast-item {
+    padding: 4px 10px;
+    font-size: 11px;
+    gap: 5px;
+  }
+  .toast-count {
+    font-size: 9.5px;
+    padding: 0.5px 5px;
   }
   .util-btn {
     padding: 4px 6px;

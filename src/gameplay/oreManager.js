@@ -136,22 +136,71 @@ export class OreNodeManager {
     return out;
   }
 
-  findNearestMineable(pos, maxDist = 4.0) {
+  findNearestMineable(pos, maxDist = 4.6) {
+    return this.findBestMineable(pos, null, maxDist, null);
+  }
+
+  /**
+   * Finds the best unmined ore node:
+   * 1. Direct tap/click world position override (within 2.6u of click and 6.2u of player)
+   * 2. Smart forward 120° cone preference over nodes behind the player
+   */
+  findBestMineable(pos, forwardXZ = null, maxDist = 4.6, preferWorldPos = null) {
+    if (preferWorldPos && Number.isFinite(preferWorldPos.x) && Number.isFinite(preferWorldPos.z)) {
+      let directBest = null;
+      let directDist = 2.8;
+      for (const node of this.nodes) {
+        if (node.mined) continue;
+        const playerDist = Math.hypot(pos.x - node.x, pos.z - node.z);
+        if (playerDist > 6.4) continue;
+        const clickDist = Math.hypot(preferWorldPos.x - node.x, preferWorldPos.z - node.z);
+        if (clickDist <= directDist) {
+          directDist = clickDist;
+          directBest = node;
+        }
+      }
+      if (directBest) return directBest;
+    }
+
+    const hasFwd =
+      forwardXZ &&
+      Number.isFinite(forwardXZ.x) &&
+      Number.isFinite(forwardXZ.z) &&
+      Math.hypot(forwardXZ.x, forwardXZ.z) > 0.01;
+    let fx = 0;
+    let fz = 1;
+    if (hasFwd) {
+      const len = Math.hypot(forwardXZ.x, forwardXZ.z);
+      fx = forwardXZ.x / len;
+      fz = forwardXZ.z / len;
+    }
+
     let best = null;
-    let bestDist = maxDist;
+    let bestScore = -Infinity;
     for (const node of this.nodes) {
       if (node.mined) continue;
-      const d = Math.hypot(pos.x - node.x, pos.z - node.z);
-      if (d <= bestDist) {
-        bestDist = d;
+      const dx = node.x - pos.x;
+      const dz = node.z - pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > maxDist) continue;
+      let score = -d;
+      if (hasFwd && d > 0.05) {
+        const dot = (dx * fx + dz * fz) / d;
+        // Strongly prioritize ores inside 120° forward cone (dot >= 0.5)
+        if (dot >= 0.5) score += 4.5 + dot * 1.4;
+        else if (dot >= 0.0) score += 1.2;
+        else score -= 1.8;
+      }
+      if (score > bestScore) {
+        bestScore = score;
         best = node;
       }
     }
     return best;
   }
 
-  mineNearest(pos, toolLevel = 1) {
-    const node = this.findNearestMineable(pos, 4.2);
+  mineNearest(pos, toolLevel = 1, forwardXZ = null, preferWorldPos = null) {
+    const node = this.findBestMineable(pos, forwardXZ, 4.6, preferWorldPos);
     if (!node) return { hit: false, reason: '근처에 채광할 광석/바위가 없습니다 (서쪽 언덕 확인)' };
     if (!this.parcelSystem.isWorldPosOwned(node.x, node.z)) {
       return { hit: false, reason: '미소유 영토의 광맥입니다 (세라에게 구획 해금)' };
