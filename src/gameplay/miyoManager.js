@@ -187,9 +187,18 @@ export class MiyoManager {
 
   update(dt, elapsedTime, playerPos, playerYaw = 0, paused = false) {
     let followIdx = 0;
+    const claimedKeys = new Set();
+    for (const c of this.clones) {
+      const k = c.getTargetKey?.(c.pendingTarget);
+      if (k) claimedKeys.add(k);
+    }
     for (const c of this.clones) {
       const isFollow = c.mode === 'assist' || c.mode === 'stroll';
-      c.update(dt, elapsedTime, playerPos, playerYaw, paused, isFollow ? followIdx++ : 0);
+      const ownKey = c.getTargetKey?.(c.pendingTarget);
+      if (ownKey) claimedKeys.delete(ownKey);
+      c.update(dt, elapsedTime, playerPos, playerYaw, paused, isFollow ? followIdx++ : 0, claimedKeys);
+      const newKey = c.getTargetKey?.(c.pendingTarget);
+      if (newKey) claimedKeys.add(newKey);
     }
   }
 

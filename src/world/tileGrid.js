@@ -1827,12 +1827,13 @@ export class TileGridSystem {
    * Finds the nearest ripe crop or ready fish trap inside `maxRadius` of `centerPos`
    * (used by companion helper NPC Miyo).
    */
-  findNearestRipeTileForHelper(centerPos, maxRadius = 16, sortFromPos = null) {
+  findNearestRipeTileForHelper(centerPos, maxRadius = 16, sortFromPos = null, excludeKeys = null) {
     let best = null;
     let bestDist = Infinity;
     const ref = sortFromPos || centerPos;
     for (const [k, t] of this.tiles.entries()) {
       if (!this._isRipeHarvestable(t)) continue;
+      if (excludeKeys && excludeKeys.has(`tile:${k}`)) continue;
       const [tx, tz] = k.split(',').map(Number);
       const [wx, wz] = tileToWorldCenter(tx, tz);
       const dCenter = Math.hypot(wx - centerPos.x, wz - centerPos.z);

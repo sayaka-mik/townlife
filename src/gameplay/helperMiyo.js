@@ -8,6 +8,7 @@ import {
   getMiyoUpgradeCost,
 } from '../config/npcAssets.js';
 import { getParcelBounds, parcelKey, worldToParcel } from '../world/parcelSystem.js';
+import { findMiyoPath, hasClearLine } from './miyoPathfinder.js';
 
 function flatMat(color, extra = {}) {
   return new THREE.MeshStandardMaterial({
@@ -100,6 +101,14 @@ export class HelperMiyo {
     this.pendingTarget = null; // { kind: 'crop'|'fish_trap'|'ore'|'tree', tx?, tz?, node?, tree?, x, z }
     this.lastActionLabel = '';
     this._labelKey = '';
+
+    // Local Grid A* pathfinding state
+    this._path = [];
+    this._pathGoal = null;
+    this._pathReplanTimer = 0;
+    this._stuckTimer = 0;
+    this._lastProgressPos = { x: 0, z: 0 };
+    this._unreachableUntil = new Map(); // targetKey -> elapsedTime expiry
 
     this.group = new THREE.Group();
     this.group.name = `helper_miyo_${this.id}`;
@@ -348,9 +357,59 @@ export class HelperMiyo {
   }
 
   _sampleGroundY(x, z) {
+    // Use terrain.getHeight (includes ground + wooden bridge decks + wooden pier decks!)
+    if (this.terrain?.getHeight) {
+      return this.terrain.getHeight(x, z);
+    }
     const gY = this.terrain.getGroundHeight(x, z);
     const pierY = this.tileGrid?.getPierDeckHeight?.(x, z);
     return pierY !== null && pierY !== undefined ? Math.max(gY, pierY) : gY;
+  }
+
+  _isWalkableForPath(x, z) {
+    if (this._isBlockedWater(x, z)) return false;
+    // Slightly tighter clearance (0.38u) lets Miyo glide cleanly past lamps, apple trees, bridge railings & piers
+    if (this.callbacks.isPositionBlocked?.(x, z, 0.38)) return false;
+    return true;
+  }
+
+  getTargetKey(t) {
+    if (!t) return null;
+    if (t.kind === 'ore' && t.node) return `ore:${t.node.id}`;
+    if (t.kind === 'tree' && t.tree) return `tree:${t.tree.id}`;
+    if (Number.isFinite(t.tx) && Number.isFinite(t.tz)) return `tile:${t.tx},${t.tz}`;
+    return null;
+  }
+
+  _getStopDistForTarget(t) {
+    if (!t) return 1.6;
+    if (t.kind === 'fish_trap') return 3.25; // Collects floating traps cleanly from any adjacent pier sub-cell
+    if (t.kind === 'ore' || t.kind === 'tree') return 2.85;
+    if (t.obj === 'apple_tree') return 2.55; // Apple tree trunk has a 0.42u collider
+    return 1.85;
+  }
+
+  _clearPath() {
+    this._path = [];
+    this._pathGoal = null;
+    this._stuckTimer = 0;
+  }
+
+  _markTargetUnreachable(t, now, ttl = 8.0) {
+    const k = this.getTargetKey(t);
+    if (k) this._unreachableUntil.set(k, now + ttl);
+  }
+
+  _buildExcludeSet(now, extraClaimed = null) {
+    const out = new Set();
+    for (const [k, exp] of this._unreachableUntil.entries()) {
+      if (exp > now) out.add(k);
+      else this._unreachableUntil.delete(k);
+    }
+    if (extraClaimed) {
+      for (const k of extraClaimed) out.add(k);
+    }
+    return out;
   }
 
   _isBlockedWater(x, z) {
@@ -582,22 +641,77 @@ export class HelperMiyo {
     return playerPos;
   }
 
-  _findNextWorkTarget(centerPos) {
+  _findNextWorkTarget(centerPos, now = 0, claimedKeys = null) {
     if (this.mode === 'staff' || this.mode === 'stroll') return null;
     const radius = this.getWorkRadius();
-    const ripe = this.tileGrid?.findNearestRipeTileForHelper?.(centerPos, radius, this.position);
-    if (ripe) return ripe;
+    const exclude = this._buildExcludeSet(now, claimedKeys);
+
+    // Try up to 4 ripe crop/fish_trap candidates in case the closest trap is isolated in water!
+    for (let tries = 0; tries < 4; tries++) {
+      const ripe = this.tileGrid?.findNearestRipeTileForHelper?.(centerPos, radius, this.position, exclude);
+      if (!ripe) break;
+      const rKey = this.getTargetKey(ripe);
+      const reach = this._getStopDistForTarget(ripe);
+      const plan = findMiyoPath(
+        this.position.x,
+        this.position.z,
+        ripe.x,
+        ripe.z,
+        (wx, wz) => this._isWalkableForPath(wx, wz),
+        { standMaxReach: reach, allowPartial: false, maxRadiusCells: 22, maxExpansions: 520 }
+      );
+      if (plan && plan.ok) {
+        this._path = plan.waypoints;
+        this._pathGoal = { x: ripe.x, z: ripe.z };
+        this._pathReplanTimer = 0.7;
+        return ripe;
+      }
+      if (rKey) {
+        exclude.add(rKey);
+        this._unreachableUntil.set(rKey, now + 8.0);
+      }
+    }
 
     if (this.level >= 3 && this.oreManager) {
       const ore = this.oreManager.findNearestOwnedMineable(centerPos, radius, this.position);
-      if (ore) {
-        return { kind: 'ore', node: ore, x: ore.x, z: ore.z };
+      if (ore && !exclude.has(`ore:${ore.id}`)) {
+        const oreTgt = { kind: 'ore', node: ore, x: ore.x, z: ore.z };
+        const plan = findMiyoPath(
+          this.position.x,
+          this.position.z,
+          ore.x,
+          ore.z,
+          (wx, wz) => this._isWalkableForPath(wx, wz),
+          { standMaxReach: 2.85, allowPartial: false, maxRadiusCells: 22, maxExpansions: 520 }
+        );
+        if (plan && plan.ok) {
+          this._path = plan.waypoints;
+          this._pathGoal = { x: ore.x, z: ore.z };
+          this._pathReplanTimer = 0.7;
+          return oreTgt;
+        }
+        this._unreachableUntil.set(`ore:${ore.id}`, now + 8.0);
       }
     }
     if (this.level >= 3 && this.callbacks.findChoppableTreeForHelper) {
       const tree = this.callbacks.findChoppableTreeForHelper(centerPos, radius, this.position);
-      if (tree) {
-        return { kind: 'tree', tree, x: tree.x, z: tree.z };
+      if (tree && !exclude.has(`tree:${tree.id}`)) {
+        const treeTgt = { kind: 'tree', tree, x: tree.x, z: tree.z };
+        const plan = findMiyoPath(
+          this.position.x,
+          this.position.z,
+          tree.x,
+          tree.z,
+          (wx, wz) => this._isWalkableForPath(wx, wz),
+          { standMaxReach: 2.85, allowPartial: false, maxRadiusCells: 22, maxExpansions: 520 }
+        );
+        if (plan && plan.ok) {
+          this._path = plan.waypoints;
+          this._pathGoal = { x: tree.x, z: tree.z };
+          this._pathReplanTimer = 0.7;
+          return treeTgt;
+        }
+        this._unreachableUntil.set(`tree:${tree.id}`, now + 8.0);
       }
     }
     return null;
@@ -749,7 +863,7 @@ export class HelperMiyo {
     return this.performWorkAction(tgt, center, { quiet: true });
   }
 
-  update(dt, elapsedTime, playerPos, playerYaw = 0, paused = false, followIndex = 0) {
+  update(dt, elapsedTime, playerPos, playerYaw = 0, paused = false, followIndex = 0, claimedKeys = null) {
     const distToPlayer = this.getDistanceTo(playerPos);
     const isStationaryMode = this.mode === 'zone' || this.mode === 'staff';
     this.isFarCulled = isStationaryMode && distToPlayer > 140;
@@ -780,6 +894,7 @@ export class HelperMiyo {
     if (this.workTimer > 0) this.workTimer = Math.max(0, this.workTimer - dt);
     if (this.actionCooldown > 0) this.actionCooldown = Math.max(0, this.actionCooldown - dt);
     if (this.scanCooldown > 0) this.scanCooldown = Math.max(0, this.scanCooldown - dt);
+    if (this._pathReplanTimer > 0) this._pathReplanTimer = Math.max(0, this._pathReplanTimer - dt);
 
     // 1. Determine movement goal
     let goalX = this.position.x;
@@ -795,7 +910,7 @@ export class HelperMiyo {
       const workCenter = this._getWorkCenter(playerPos);
       if (!this.pendingTarget && this.scanCooldown <= 0) {
         this.scanCooldown = 0.35;
-        this.pendingTarget = this._findNextWorkTarget(workCenter);
+        this.pendingTarget = this._findNextWorkTarget(workCenter, elapsedTime, claimedKeys);
       }
       // Validate existing target still exists / is ripe / inside radius
       if (this.pendingTarget) {
@@ -803,90 +918,202 @@ export class HelperMiyo {
         const outOfRange = Math.hypot(pt.x - workCenter.x, pt.z - workCenter.z) > this.getWorkRadius() + 4;
         if (outOfRange) {
           this.pendingTarget = null;
+          this._clearPath();
         } else if (pt.kind === 'ore') {
-          if (!pt.node || pt.node.mined) this.pendingTarget = null;
+          if (!pt.node || pt.node.mined) {
+            this.pendingTarget = null;
+            this._clearPath();
+          }
         } else if (pt.kind === 'tree') {
-          if (!pt.tree || this.callbacks.isTreeChopped?.(pt.tree)) this.pendingTarget = null;
+          if (!pt.tree || this.callbacks.isTreeChopped?.(pt.tree)) {
+            this.pendingTarget = null;
+            this._clearPath();
+          }
         } else {
           const tile = this.tileGrid.getTile(pt.tx, pt.tz);
-          if (!this.tileGrid._isRipeHarvestable(tile)) this.pendingTarget = null;
+          if (!this.tileGrid._isRipeHarvestable(tile)) {
+            this.pendingTarget = null;
+            this._clearPath();
+          }
         }
       }
 
       if (this.pendingTarget) {
         goalX = this.pendingTarget.x;
         goalZ = this.pendingTarget.z;
-        stopDist = this.pendingTarget.kind === 'ore' || this.pendingTarget.kind === 'tree' ? 2.4 : 1.7;
+        stopDist = this._getStopDistForTarget(this.pendingTarget);
       } else if (this.mode === 'zone' && this.anchor) {
         goalX = this.anchor.x;
         goalZ = this.anchor.z;
         stopDist = 2.4;
       } else {
         // Neat fan formation behind player when multiple Miyos follow!
+        // On narrow bridges/piers, stay close behind player center so we don't target water beside the pier!
         const row = Math.floor(followIndex / 4);
         const col = followIndex % 4;
         const side = (col === 0 ? 1 : col === 1 ? -1 : col === 2 ? 2 : -2) * 1.45;
         const back = 2.0 + row * 1.6;
-        goalX = playerPos.x - Math.sin(playerYaw) * back + Math.cos(playerYaw) * side;
-        goalZ = playerPos.z - Math.cos(playerYaw) * back - Math.sin(playerYaw) * side;
-        stopDist = 1.45;
+        const fanX = playerPos.x - Math.sin(playerYaw) * back + Math.cos(playerYaw) * side;
+        const fanZ = playerPos.z - Math.cos(playerYaw) * back - Math.sin(playerYaw) * side;
+        if (this._isWalkableForPath(fanX, fanZ)) {
+          goalX = fanX;
+          goalZ = fanZ;
+        } else {
+          goalX = playerPos.x;
+          goalZ = playerPos.z;
+        }
+        stopDist = 1.55;
       }
     } else {
-      // Stroll mode: fan beside player
+      // Stroll mode: fan beside player (fallback to player pos on narrow piers/bridges)
       const side = (followIndex % 2 === 0 ? -1 : 1) * (1.5 + Math.floor(followIndex / 2) * 1.3);
       const back = 1.8 + Math.floor(followIndex / 3) * 1.4;
-      goalX = playerPos.x - Math.sin(playerYaw) * back + Math.cos(playerYaw) * side;
-      goalZ = playerPos.z - Math.cos(playerYaw) * back - Math.sin(playerYaw) * side;
-      stopDist = 1.3;
+      const fanX = playerPos.x - Math.sin(playerYaw) * back + Math.cos(playerYaw) * side;
+      const fanZ = playerPos.z - Math.cos(playerYaw) * back - Math.sin(playerYaw) * side;
+      if (this._isWalkableForPath(fanX, fanZ)) {
+        goalX = fanX;
+        goalZ = fanZ;
+      } else {
+        goalX = playerPos.x;
+        goalZ = playerPos.z;
+      }
+      stopDist = 1.45;
     }
 
     // Soft catch-up teleport if player warped far away in follow/stroll mode
     if (!isStationaryMode && distToPlayer > 52) {
       this.summonToPlayer(playerPos, playerYaw);
+      this._clearPath();
     }
 
-    // 2. Smooth locomotion
-    const dx = goalX - this.position.x;
-    const dz = goalZ - this.position.z;
-    const dist = Math.hypot(dx, dz);
+    // 2. Smooth A* Path-Guided Locomotion
+    const directDist = Math.hypot(goalX - this.position.x, goalZ - this.position.z);
 
-    if (dist > stopDist) {
-      const speedMult = this.getSpeedMultiplier();
-      const baseSpeed = dist > 10 ? tier.speed * 1.4 : tier.speed;
-      const moveSpeed = baseSpeed * speedMult;
-      const step = Math.min(dist - stopDist * 0.45, moveSpeed * dt);
-      const stepX = (dx / dist) * step;
-      const stepZ = (dz / dist) * step;
-      const candX = this.position.x + stepX;
-      const candZ = this.position.z + stepZ;
+    if (directDist > stopDist) {
+      const walkFn = (wx, wz) => this._isWalkableForPath(wx, wz);
 
+      // Pop any waypoints we've already reached
+      while (
+        this._path.length > 0 &&
+        Math.hypot(this._path[0].x - this.position.x, this._path[0].z - this.position.z) <= 0.52
+      ) {
+        this._path.shift();
+      }
+
+      const goalMoved =
+        !this._pathGoal || Math.hypot(goalX - this._pathGoal.x, goalZ - this._pathGoal.z) > 1.75;
+
+      // Fast bypass: if direct line to goal is completely clear & walkable, walk straight!
+      const directWalkable =
+        !this._isBlockedWater(goalX, goalZ) &&
+        hasClearLine(this.position.x, this.position.z, goalX, goalZ, walkFn, 0.55);
+
+      if (directWalkable) {
+        this._path = [{ x: goalX, z: goalZ }];
+        this._pathGoal = { x: goalX, z: goalZ };
+      } else if (this._path.length === 0 || (goalMoved && this._pathReplanTimer <= 0)) {
+        this._pathReplanTimer = 0.5;
+        const plan = findMiyoPath(this.position.x, this.position.z, goalX, goalZ, walkFn, {
+          standMaxReach: Math.max(stopDist, 3.25),
+          allowPartial: !this.pendingTarget,
+          maxRadiusCells: 28,
+          maxExpansions: 1100,
+        });
+        if (plan && plan.ok && plan.waypoints.length > 0) {
+          this._path = plan.waypoints;
+          this._pathGoal = { x: goalX, z: goalZ };
+        } else if (this.pendingTarget) {
+          // Work target genuinely unreachable (e.g. isolated trap in water with no pier)
+          this._markTargetUnreachable(this.pendingTarget, elapsedTime, 8.0);
+          this.pendingTarget = null;
+          this._clearPath();
+        } else {
+          this._path = [];
+          this._pathGoal = { x: goalX, z: goalZ };
+        }
+      }
+
+      const nextWp = this._path.length > 0 ? this._path[0] : null;
       let moved = false;
-      if (this._isSafeSpot(candX, candZ, 0.48)) {
-        this.position.x = candX;
-        this.position.z = candZ;
-        moved = true;
-      } else if (this._isSafeSpot(candX, this.position.z, 0.48)) {
-        this.position.x = candX;
-        moved = true;
-      } else if (this._isSafeSpot(this.position.x, candZ, 0.48)) {
-        this.position.z = candZ;
-        moved = true;
+
+      if (nextWp) {
+        const wdx = nextWp.x - this.position.x;
+        const wdz = nextWp.z - this.position.z;
+        const wdist = Math.hypot(wdx, wdz);
+        if (wdist > 0.05) {
+          const speedMult = this.getSpeedMultiplier();
+          const baseSpeed = directDist > 10 ? tier.speed * 1.4 : tier.speed;
+          const moveSpeed = baseSpeed * speedMult;
+          const step = Math.min(wdist, moveSpeed * dt);
+          const stepX = (wdx / wdist) * step;
+          const stepZ = (wdz / wdist) * step;
+          const candX = this.position.x + stepX;
+          const candZ = this.position.z + stepZ;
+
+          if (this._isWalkableForPath(candX, candZ)) {
+            this.position.x = candX;
+            this.position.z = candZ;
+            moved = true;
+          } else if (this._isWalkableForPath(candX, this.position.z)) {
+            this.position.x = candX;
+            moved = true;
+          } else if (this._isWalkableForPath(this.position.x, candZ)) {
+            this.position.z = candZ;
+            moved = true;
+          } else {
+            // Try perpendicular sidestep around tight corner (e.g. lamp post or apple tree trunk)
+            const px = -wdz / wdist;
+            const pz = wdx / wdist;
+            for (const side of [1, -1]) {
+              const sx = this.position.x + px * step * side;
+              const sz = this.position.z + pz * step * side;
+              if (this._isWalkableForPath(sx, sz)) {
+                this.position.x = sx;
+                this.position.z = sz;
+                moved = true;
+                break;
+              }
+            }
+          }
+
+          if (moved) {
+            const targetYaw = Math.atan2(wdx, wdz);
+            let diff = targetYaw - this.yaw;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            this.yaw += diff * Math.min(1, dt * 10);
+            this.walkCycle += dt * (moveSpeed * 2.1);
+          }
+        }
       }
 
       this.isMoving = moved;
-      if (moved) {
-        const targetYaw = Math.atan2(dx, dz);
-        let diff = targetYaw - this.yaw;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        this.yaw += diff * Math.min(1, dt * 10);
-        this.walkCycle += dt * (moveSpeed * 2.1);
-      } else if (this.pendingTarget) {
-        // Target is unreachable across water/building: clear to avoid getting stuck
-        this.pendingTarget = null;
+
+      // Stuck detector: force replan if little progress made over 0.45s
+      const progDist = Math.hypot(
+        this.position.x - this._lastProgressPos.x,
+        this.position.z - this._lastProgressPos.z
+      );
+      if (progDist > 0.22) {
+        this._lastProgressPos.x = this.position.x;
+        this._lastProgressPos.z = this.position.z;
+        this._stuckTimer = 0;
+      } else {
+        this._stuckTimer += dt;
+        if (this._stuckTimer > 0.45 && this._pathReplanTimer <= 0) {
+          this._path = [];
+          this._pathGoal = null;
+          this._pathReplanTimer = 0.25;
+        }
+        if (this._stuckTimer > 1.8 && this.pendingTarget) {
+          this._markTargetUnreachable(this.pendingTarget, elapsedTime, 8.0);
+          this.pendingTarget = null;
+          this._clearPath();
+        }
       }
     } else {
       this.isMoving = false;
+      this._clearPath();
       // Execute pending work action when in range!
       if (this.pendingTarget && this.actionCooldown <= 0) {
         const tgt = this.pendingTarget;
@@ -898,6 +1125,7 @@ export class HelperMiyo {
           (tgt.kind === 'tree' && this.callbacks.isTreeChopped?.(tgt.tree));
         if (done) {
           this.pendingTarget = null;
+          this._clearPath();
         }
       }
     }
