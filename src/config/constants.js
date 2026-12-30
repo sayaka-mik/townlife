@@ -165,9 +165,9 @@ export const ITEMS = {
     name: '목재 울타리',
     short: '울타리',
     category: 'tile',
-    buyPrice: 20,
-    sellPrice: 10,
-    icon: '🪵',
+    buyPrice: 10,
+    sellPrice: 5,
+    icon: '🚧',
   },
   street_lamp: {
     id: 'street_lamp',
@@ -215,7 +215,7 @@ export const HOTBAR_TABS = [
     slots: [
       { key: '4', id: 'stone_path', kind: 'place', label: '돌길', sub: '이속+35%', icon: '🧱', itemId: 'stone_path' },
       { key: '5', id: 'shipping_bin', kind: 'place', label: '출하함', sub: '납품함', icon: '📦', itemId: 'shipping_bin' },
-      { key: '6', id: 'fence', kind: 'place', label: '울타리', sub: '자동연결', icon: '🪵', itemId: 'fence' },
+      { key: '6', id: 'fence', kind: 'place', label: '울타리', sub: '자동연결', icon: '🚧', itemId: 'fence' },
       { key: '7', id: 'street_lamp', kind: 'place', label: '가로등', sub: '야간점등', icon: '🏮', itemId: 'street_lamp' },
       { key: '8', id: 'warp_obelisk', kind: 'place', label: '비석', sub: '즉시워프', icon: '🗿', itemId: 'warp_obelisk' },
     ],
@@ -241,3 +241,51 @@ export const TOOL_UPGRADES = [
   { level: 2, name: '강화 도구 (1×3)', range: '1×3', cost: 320 },
   { level: 3, name: '장인 도구 (3×3)', range: '3×3', cost: 980 },
 ];
+
+export const TRADE_TIERS = [
+  {
+    rank: 1,
+    label: '신입 개척자',
+    minScore: 0,
+    buyDiscount: 0,
+    questBonusMult: 1.0,
+    perkText: '기본 상점 이용 · 의뢰 완료로 단골 등급 해금',
+  },
+  {
+    rank: 2,
+    label: '단골 개척자',
+    minScore: 800,
+    buyDiscount: 0.05,
+    questBonusMult: 1.1,
+    perkText: '워프 비석 구매 해금 · 상점 5% 할인 · 의뢰 보상 +10%',
+  },
+  {
+    rank: 3,
+    label: 'VIP 개척자',
+    minScore: 2400,
+    buyDiscount: 0.12,
+    questBonusMult: 1.25,
+    perkText: '워프 비석 구매 해금 · 상점 12% 할인 · 의뢰 보상 +25%',
+  },
+];
+
+export const ITEM_UNLOCK_RANKS = {
+  warp_obelisk: 2,
+};
+
+export const QUEST_POOL = {
+  crop: [
+    { itemId: 'wheat', minQty: 4, maxQty: 6, label: '농사' },
+    { itemId: 'pumpkin', minQty: 1, maxQty: 3, label: '농사' },
+    { itemId: 'apple', minQty: 2, maxQty: 4, label: '농사' },
+  ],
+  fish: [
+    { itemId: 'river_fish', minQty: 1, maxQty: 3, label: '수변' },
+    { itemId: 'silver_trout', minQty: 1, maxQty: 2, label: '수변' },
+  ],
+  ore: [
+    { itemId: 'stone', minQty: 4, maxQty: 8, label: '광질' },
+    { itemId: 'iron_ore', minQty: 2, maxQty: 4, label: '광질' },
+    { itemId: 'crystal', minQty: 1, maxQty: 2, label: '광질' },
+  ],
+};

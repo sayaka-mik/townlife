@@ -6,11 +6,12 @@ import { tileToWorldCenter } from '../world/tileGrid.js';
  * M-key 2D Territory & World Map Modal (1,000 x 1,000 u, 5x5 Parcels).
  */
 export class WorldMapModal {
-  constructor(macro, terrain, parcelSystem, tileGrid, callbacks) {
+  constructor(macro, terrain, parcelSystem, tileGrid, collision, callbacks) {
     this.macro = macro;
     this.terrain = terrain;
     this.parcelSystem = parcelSystem;
     this.tileGrid = tileGrid;
+    this.collision = collision;
     this.callbacks = callbacks || {};
     this.isOpen = false;
 
@@ -233,7 +234,7 @@ export class WorldMapModal {
     }
 
     // Placed Warp Obelisk Markers (glowing cyan diamonds, clickable on canvas!)
-    const obelisks = this.tileGrid.getWarpObelisks ? this.tileGrid.getWarpObelisks() : [];
+    const obelisks = this.tileGrid.getWarpObelisks ? this.tileGrid.getWarpObelisks(this.collision) : [];
     this._renderedObelisks = obelisks.map((ob) => {
       const [cx, cy] = this.worldToCanvas(ob.wx, ob.wz);
       return { ...ob, cx, cy };

@@ -48,6 +48,7 @@ export class MorningReportModal {
       cropGrowth = {},
       regenOres = 0,
       recoveredFishingSpots = 0,
+      questRefreshed = 0,
       nextFeaturedItemId = 'wheat',
       newGold = 0,
     } = report;
@@ -145,6 +146,9 @@ export class MorningReportModal {
     }
     if (recoveredFishingSpots > 0) {
       growthChips.push(`<span class="mr-chip chip-water">잔교 어장 회복 ${recoveredFishingSpots}곳</span>`);
+    }
+    if (questRefreshed > 0) {
+      growthChips.push(`<span class="mr-chip chip-crop">새 일일 납품 의뢰 ${questRefreshed}건 갱신</span>`);
     }
     if (growthChips.length === 0) {
       growthChips.push(`<span class="mr-chip">새로운 아침이 시작되었습니다 · 오늘의 시세를 확인하세요!</span>`);

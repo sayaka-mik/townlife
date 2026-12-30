@@ -238,6 +238,8 @@ class TownLifeApp {
     if (!saved?.economy?.featuredItemId) {
       this.economy.refreshDailyFeatured(this.dayNight.day, this.seed);
     }
+    this.economy.ensureDailyQuests(this.dayNight.day, this.seed);
+    this.lastTradeRank = this.economy.getTradeTier().rank;
 
     // 5. UI Systems (HUD, 2-Tab Hotbar, NPC Standing Shop Modal, 2D Map, Mobile Controls, F3 Debug)
     this.activeTabIdx = 0;
@@ -273,6 +275,7 @@ class TownLifeApp {
       this.terrain,
       this.parcelSystem,
       this.tileGrid,
+      this.collision,
       {
         onOpenChange: () => this._syncModalState(),
         onWarpHome: () => {
@@ -286,8 +289,13 @@ class TownLifeApp {
         onWarpToObelisk: (ob) => {
           if (!ob) return;
           this.audio.playCoin();
-          const wx = Number.isFinite(ob.warpX) ? ob.warpX : ob.wx;
-          const wz = Number.isFinite(ob.warpZ) ? ob.warpZ : ob.wz + 2.35;
+          this.regionManager.updateStreaming(ob.wx, ob.wz, true);
+          const safe =
+            Number.isFinite(ob.tx) && Number.isFinite(ob.tz)
+              ? this.tileGrid.findSafeWarpPosition(ob.tx, ob.tz, this.collision)
+              : { warpX: ob.warpX ?? ob.wx, warpZ: ob.warpZ ?? ob.wz + 2.5 };
+          const wx = safe.warpX;
+          const wz = safe.warpZ;
           this._snapFloatingOrigin(wx, wz);
           this.regionManager.updateStreaming(wx, wz, true);
           this.player.teleportTo(wx, wz);
@@ -863,6 +871,7 @@ class TownLifeApp {
     const settled = this.economy.settleShippingBinOnSleep();
     const featId = this.economy.refreshDailyFeatured(day, this.seed);
     const featName = ITEMS[featId]?.name || '황금 밀';
+    const refreshedQuests = this.economy.refreshDailyQuests(day, this.seed);
 
     if (regenOres > 0 || (cropGrowth?.maturedApples || 0) > 0) this._syncDynamicColliders();
 
@@ -884,6 +893,7 @@ class TownLifeApp {
         cropGrowth,
         regenOres,
         recoveredFishingSpots,
+        questRefreshed: refreshedQuests.length,
         nextFeaturedItemId: featId,
         newGold: this.economy.gold,
       });
@@ -897,11 +907,33 @@ class TownLifeApp {
       if (settled.totalGold > 0) parts.push(`출하 정산 +${settled.totalGold} G`);
       if (regenOres > 0) parts.push(`광맥 ${regenOres}곳 재생성`);
       if (recoveredFishingSpots > 0) parts.push(`어장 ${recoveredFishingSpots}곳 회복`);
+      if (refreshedQuests.length > 0) parts.push(`의뢰 ${refreshedQuests.length}건 갱신`);
       parts.push(`오늘 1.5× 시세: ${featName}`);
       this.hud.showToast(parts.join(' · '), settled.totalGold > 0 ? 'gold' : 'gain');
     }
 
     this._persistState();
+  }
+
+  _checkTradeTierUp() {
+    const tier = this.economy.getTradeTier();
+    if (!Number.isFinite(this.lastTradeRank)) {
+      this.lastTradeRank = tier.rank;
+      return;
+    }
+    if (tier.rank > this.lastTradeRank) {
+      this.lastTradeRank = tier.rank;
+      this.audio.playPerfectCatch();
+      this.vfx.spawnBurst(this.player.position.x, this.player.position.y + 1.4, this.player.position.z, 0xffe066, 22, 5.4);
+      this.floatingText.spawn(
+        this.player.position.x,
+        this.player.position.y + 2.4,
+        this.player.position.z,
+        `등급 상승! ${tier.label}`,
+        'gold'
+      );
+      this.hud.showToast(`축하합니다! 거래 등급 상승 → [${tier.label}] (${tier.perkText})`, 'gold');
+    }
   }
 
   _regenerateWithNewSeed() {
@@ -912,6 +944,7 @@ class TownLifeApp {
   }
 
   _persistState() {
+    this._checkTradeTierUp();
     this.saveSystem.save({
       seed: this.seed,
       economy: this.economy.serialize(),

@@ -143,6 +143,82 @@ body,
   border-radius: 999px;
 }
 
+/* Compact HUD Mini Quest Tracker */
+.quest-tracker-chip {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 6px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  max-width: 310px;
+  white-space: nowrap;
+}
+
+.quest-tracker-chip.has-ready {
+  border-color: rgba(242, 200, 100, 0.72);
+  background: rgba(42, 34, 16, 0.86);
+}
+
+.quest-tracker-chip.all-done {
+  border-color: rgba(107, 227, 159, 0.65);
+  background: rgba(20, 44, 34, 0.82);
+}
+
+.quest-tracker-chip.collapsed .qt-body {
+  display: none;
+}
+
+.qt-toggle {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.qt-label {
+  color: var(--accent-gold);
+  font-weight: 800;
+}
+
+.qt-body {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qt-item {
+  color: #e4edf4;
+}
+
+.qt-item.ready {
+  color: #ffe285;
+  font-weight: 800;
+}
+
+.qt-item.done {
+  color: #8df5b8;
+  text-decoration: line-through;
+  opacity: 0.85;
+}
+
+.qt-sep {
+  opacity: 0.4;
+}
+
 /* Top Center Day/Clock & Market Pill */
 .top-center {
   position: fixed;
@@ -669,6 +745,20 @@ body.top-hud-collapsed .hud-collapsed-dock {
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
 }
 
+.hotbar.hotbar-tab-farm .hotbar-slot.slot-tabbed {
+  border-color: rgba(112, 224, 152, 0.42);
+}
+
+.hotbar.hotbar-tab-infra .hotbar-slot.slot-tabbed {
+  border-color: rgba(255, 176, 92, 0.48);
+}
+
+.hotbar-tab-btn.tab-infra {
+  background: rgba(224, 138, 62, 0.24);
+  border-color: rgba(255, 180, 102, 0.65);
+  color: #ffe8cc;
+}
+
 .hotbar-divider {
   width: 1px;
   height: 40px;
@@ -1123,7 +1213,56 @@ body.modal-open .mobile-controls-layer {
 .npc-tier-line {
   font-size: 11px;
   color: #a9bac8;
-  margin-top: 3px;
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tier-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.tier-row strong {
+  color: #ffe69e;
+}
+
+.tier-score {
+  font-size: 10px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.tier-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.tier-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #6be39f, #f2c864);
+  transition: width 0.2s ease;
+}
+
+.tier-progress-fill.rank-2 {
+  background: linear-gradient(90deg, #66d4ff, #ffe066);
+}
+
+.tier-progress-fill.rank-3 {
+  background: linear-gradient(90deg, #f2c864, #ff9ce3);
+}
+
+.tier-perk-line {
+  font-size: 10px;
+  color: #9ed9be;
+  line-height: 1.25;
 }
 
 .npc-speech-text {
@@ -1254,6 +1393,164 @@ body.modal-open .mobile-controls-layer {
   padding: 1px 5px;
   border-radius: 4px;
   margin-left: 4px;
+}
+
+.disc-tag {
+  background: rgba(107, 227, 159, 0.22);
+  color: #9effc8;
+  border: 1px solid rgba(107, 227, 159, 0.45);
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  margin-left: 4px;
+}
+
+.lock-tag {
+  background: rgba(255, 160, 102, 0.18);
+  color: #ffd0ad;
+  border: 1px solid rgba(255, 160, 102, 0.45);
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 4px;
+  margin-left: 4px;
+}
+
+.shop-row.locked-row {
+  opacity: 0.72;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+/* Daily Delivery Quest Board */
+.quest-board-section {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(242, 200, 100, 0.24);
+  border-radius: 12px;
+  padding: 9px 10px;
+}
+
+.quest-sec-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.quest-streak-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(107, 227, 159, 0.2);
+  border: 1px solid rgba(107, 227, 159, 0.45);
+  color: #bfffda;
+}
+
+.quest-bonus-note {
+  font-size: 10.5px;
+  color: #ffe299;
+  font-weight: 600;
+}
+
+.quest-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.quest-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(15, 22, 32, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.quest-card.ready {
+  border-color: rgba(242, 200, 100, 0.65);
+  background: rgba(46, 36, 16, 0.55);
+}
+
+.quest-card.completed {
+  border-color: rgba(107, 227, 159, 0.45);
+  background: rgba(20, 42, 32, 0.5);
+  opacity: 0.85;
+}
+
+.qc-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+}
+
+.qc-cat {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.qc-cat.cat-crop {
+  background: rgba(107, 227, 159, 0.2);
+  color: #bfffda;
+}
+
+.qc-cat.cat-fish {
+  background: rgba(114, 213, 245, 0.22);
+  color: #b8f0ff;
+}
+
+.qc-cat.cat-ore {
+  background: rgba(200, 210, 225, 0.2);
+  color: #e4ecf5;
+}
+
+.qc-reward {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #ffe066;
+}
+
+.qc-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.qc-icon {
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.qc-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.qc-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qc-prog {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.qc-prog.is-ready {
+  color: #ffe285;
+  font-weight: 700;
 }
 
 .sr-actions {
@@ -1755,6 +2052,20 @@ body.modal-open .mobile-controls-layer {
     font-size: 11.5px;
     gap: 5px;
   }
+  .quest-tracker-chip {
+    padding: 3px 8px 3px 4px;
+    font-size: 10.5px;
+    gap: 4px;
+    max-width: 235px;
+  }
+  .qt-toggle {
+    width: 16px;
+    height: 16px;
+    font-size: 9px;
+  }
+  .quest-grid {
+    grid-template-columns: 1fr;
+  }
   .day-time-chip {
     padding: 4px 10px;
     font-size: 11px;
@@ -1795,7 +2106,8 @@ body.modal-open .mobile-controls-layer {
     height: 18px;
   }
   .ht-label {
-    font-size: 8.5px;
+    font-size: 9.5px;
+    font-weight: 800;
     line-height: 1.05;
   }
   .hotbar-slot {

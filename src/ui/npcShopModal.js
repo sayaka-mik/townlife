@@ -1,4 +1,4 @@
-import { ITEMS, SELLABLE_ITEM_IDS } from '../config/constants.js';
+import { ITEMS, SELLABLE_ITEM_IDS, TRADE_TIERS } from '../config/constants.js';
 import { getIconSvg } from './icons.js';
 
 /**
@@ -80,9 +80,27 @@ export class NpcShopModal {
       this.roleEl.style.borderColor = npc.accentColor;
       this.roleEl.style.color = npc.accentColor;
     }
-    if (this.tierEl) this.tierEl.textContent = `거래 등급 Lv.${tier.rank} · ${tier.label}`;
+    if (this.tierEl) {
+      const pct = Math.round((tier.progress || 0) * 100);
+      const nextText = tier.nextThreshold
+        ? `${tier.score.toLocaleString()} / ${tier.nextThreshold.toLocaleString()}`
+        : `MAX (${tier.score.toLocaleString()})`;
+      this.tierEl.innerHTML = `
+        <div class="tier-row">
+          <span>거래 등급 Lv.${tier.rank} · <strong>${tier.label}</strong></span>
+          <span class="tier-score">${nextText}</span>
+        </div>
+        <div class="tier-progress-track"><div class="tier-progress-fill rank-${tier.rank}" style="width:${pct}%"></div></div>
+        <div class="tier-perk-line">${tier.perkText}</div>
+      `;
+    }
     if (this.speechEl) {
-      this.speechEl.textContent = tier.rank >= 2 ? npc.friendlyGreeting : npc.greeting;
+      const list = Array.isArray(npc.greetings) ? npc.greetings : null;
+      if (list && list.length > 0) {
+        this.speechEl.textContent = list[Math.min(list.length - 1, Math.max(0, tier.rank - 1))];
+      } else {
+        this.speechEl.textContent = tier.rank >= 2 ? npc.friendlyGreeting : npc.greeting;
+      }
     }
     if (this.goldEl) this.goldEl.textContent = `${this.economy.gold.toLocaleString()} G`;
 
@@ -117,6 +135,67 @@ export class NpcShopModal {
       }
       this.render();
     });
+
+    // Daily Delivery Quests (2 different categories per day)
+    const qSummary = this.economy.getDailyQuestSummary();
+    if (qSummary.quests.length > 0) {
+      const questSec = document.createElement('div');
+      questSec.className = 'shop-section quest-board-section';
+      const streakBadge =
+        qSummary.streak > 0
+          ? `<span class="quest-streak-pill">연속 달성 ${qSummary.streak}일</span>`
+          : `<span class="quest-bonus-note">2건 모두 완료 시 +${Math.min(Math.max(1, qSummary.streak + 1), 5) * 45}G 보너스</span>`;
+      questSec.innerHTML = `
+        <div class="shop-sec-title quest-sec-head">
+          <span><span class="inline-svg">${getIconSvg('quest')}</span> 오늘의 납품 의뢰 (${qSummary.completedCount}/${qSummary.totalCount})</span>
+          ${streakBadge}
+        </div>
+        <div class="quest-grid"></div>
+      `;
+      const qGrid = questSec.querySelector('.quest-grid');
+      for (const q of qSummary.quests) {
+        const def = ITEMS[q.itemId];
+        const have = this.economy.inventory[q.itemId] || 0;
+        const canDeliver = !q.completed && have >= q.qty;
+        const reward = this.economy.getQuestRewardGold(q);
+        const card = document.createElement('div');
+        card.className = `quest-card ${q.completed ? 'completed' : canDeliver ? 'ready' : ''}`;
+        card.innerHTML = `
+          <div class="qc-top">
+            <span class="qc-cat cat-${q.category}">${q.categoryLabel}</span>
+            <span class="qc-reward">+${reward}G · 등급+${q.bonusScore}</span>
+          </div>
+          <div class="qc-main">
+            <span class="qc-icon">${getIconSvg(q.itemId)}</span>
+            <div class="qc-text">
+              <div class="qc-name">${def?.name || q.itemId}</div>
+              <div class="qc-prog ${canDeliver ? 'is-ready' : ''}">보유 ${have} / 필요 ${q.qty}</div>
+            </div>
+            ${
+              q.completed
+                ? `<span class="done-badge">완료 ✓</span>`
+                : `<button class="accent-btn compact-btn" type="button" ${canDeliver ? '' : 'disabled'}>납품하기</button>`
+            }
+          </div>
+        `;
+        if (!q.completed) {
+          card.querySelector('button')?.addEventListener('click', () => {
+            const res = this.economy.completeDailyQuest(q.id, this.economy.questDay);
+            if (res.ok) {
+              const msg = res.allCompleted
+                ? `의뢰 2건 모두 완료! +${res.payout}G + 연속보너스 +${res.streakBonus}G (${res.newStreak}일차)`
+                : `납품 완료! ${res.item?.name || q.itemId} ×${q.qty} → +${res.payout} G (등급 +${res.earnedScore})`;
+              this.callbacks.onTransaction?.(msg, 'gold');
+            } else {
+              this.callbacks.onTransaction?.(res.reason, 'warn');
+            }
+            this.render();
+          });
+        }
+        qGrid.appendChild(card);
+      }
+      this.contentEl.appendChild(questSec);
+    }
 
     // Sell section
     const sellSec = document.createElement('div');
@@ -167,22 +246,25 @@ export class NpcShopModal {
       { id: 'pumpkin_seed', desc: '1일 성숙 → 다음 날부터 인접 빈 경작지에 열매 결실', bulk: 5 },
       { id: 'apple_sapling', desc: '다년생 과수 · 3×3 간격 시 매일 3개 (좁으면 1개)', bulk: 3 },
     ];
+    const tier = this.economy.getTradeTier();
     for (const sc of seedCatalog) {
       const def = ITEMS[sc.id];
       const have = this.economy.inventory[sc.id] || 0;
+      const unitPrice = this.economy.getBuyUnitPrice(sc.id);
+      const discTag = tier.buyDiscount > 0 && unitPrice < def.buyPrice ? ` <span class="disc-tag">-${Math.round(tier.buyDiscount * 100)}%</span>` : '';
       const row = document.createElement('div');
       row.className = 'shop-row';
       row.innerHTML = `
         <div class="sr-info">
           <span class="sr-icon">${getIconSvg(sc.id)}</span>
           <div>
-            <div class="sr-name">${def.name} <span class="sr-have">보유 ${have}</span></div>
-            <div class="sr-sub">${sc.desc} · 개당 ${def.buyPrice}G</div>
+            <div class="sr-name">${def.name} <span class="sr-have">보유 ${have}</span>${discTag}</div>
+            <div class="sr-sub">${sc.desc} · 개당 ${unitPrice}G</div>
           </div>
         </div>
         <div class="sr-actions">
-          <button class="secondary-btn compact-btn" data-qty="1" type="button">×1 (${def.buyPrice}G)</button>
-          <button class="accent-btn compact-btn" data-qty="${sc.bulk}" type="button">×${sc.bulk} (${def.buyPrice * sc.bulk}G)</button>
+          <button class="secondary-btn compact-btn" data-qty="1" type="button">×1 (${unitPrice}G)</button>
+          <button class="accent-btn compact-btn" data-qty="${sc.bulk}" type="button">×${sc.bulk} (${unitPrice * sc.bulk}G)</button>
         </div>
       `;
       row.querySelectorAll('button').forEach((btn) => {
@@ -240,9 +322,14 @@ export class NpcShopModal {
     this.contentEl.appendChild(upSec);
 
     // 2. Infrastructure Tiles Shop
+    const tier = this.economy.getTradeTier();
     const tileSec = document.createElement('div');
     tileSec.className = 'shop-section';
-    tileSec.innerHTML = `<div class="shop-sec-title">인프라 타일 제작 · 구매</div>`;
+    const perkNote =
+      tier.buyDiscount > 0
+        ? ` <span class="disc-tag">${tier.label} -${Math.round(tier.buyDiscount * 100)}% 할인 적용</span>`
+        : '';
+    tileSec.innerHTML = `<div class="shop-sec-title">인프라 타일 제작 · 구매${perkNote}</div>`;
     const list = document.createElement('div');
     list.className = 'shop-list';
 
@@ -251,34 +338,46 @@ export class NpcShopModal {
       { id: 'wooden_pier', desc: '강가/수면 위에 이어 붙이는 수변 잔교', batch: 5 },
       { id: 'fish_trap', desc: '잔교 위/옆에 설치 · 수면 후 강물고기·은빛 송어 어획', batch: 1 },
       { id: 'shipping_bin', desc: '밭/광맥 옆에 두는 현장 출하함 (수면 시 정산)', batch: 1 },
-      { id: 'fence', desc: '인접 울타리와 자동 연결되는 목재 울타리', batch: 4 },
+      { id: 'fence', desc: '인접 울타리와 자동 연결되는 목재 울타리', batch: 8 },
       { id: 'street_lamp', desc: '석양·밤 시간대에 자동으로 따뜻하게 점등', batch: 1 },
       { id: 'warp_obelisk', desc: '지도 [M]에서 클릭해 즉시 워프할 수 있는 비석', batch: 1 },
     ];
     for (const c of catalog) {
       const def = ITEMS[c.id];
       const have = this.economy.inventory[c.id] || 0;
+      const unlocked = this.economy.isItemUnlocked(c.id);
+      const reqRank = this.economy.getItemUnlockRank(c.id);
+      const reqTier = TRADE_TIERS.find((t) => t.rank === reqRank);
+      const unitPrice = this.economy.getBuyUnitPrice(c.id);
+      const totalCost = unitPrice * c.batch;
+      const lockBadge = !unlocked
+        ? `<span class="lock-tag">🔒 ${reqTier?.label || `Lv.${reqRank}`} 해금 (${reqTier?.minScore || 0}점)</span>`
+        : '';
       const row = document.createElement('div');
-      row.className = 'shop-row';
+      row.className = `shop-row ${!unlocked ? 'locked-row' : ''}`;
       row.innerHTML = `
         <div class="sr-info">
           <span class="sr-icon">${getIconSvg(c.id)}</span>
           <div>
-            <div class="sr-name">${def.name} <span class="sr-have">보유 ${have}</span></div>
+            <div class="sr-name">${def.name} <span class="sr-have">보유 ${have}</span> ${lockBadge}</div>
             <div class="sr-sub">${c.desc}</div>
           </div>
         </div>
-        <button class="accent-btn compact-btn" type="button">×${c.batch} (${def.buyPrice * c.batch}G)</button>
+        <button class="accent-btn compact-btn" type="button" ${unlocked ? '' : 'disabled'}>
+          ${unlocked ? `×${c.batch} (${totalCost}G)` : `${reqTier?.label || '잠금'} 필요`}
+        </button>
       `;
-      row.querySelector('button').addEventListener('click', () => {
-        const res = this.economy.buyItem(c.id, c.batch);
-        if (res.ok) {
-          this.callbacks.onTransaction?.(`${def.name} ×${c.batch} 구매 완료!`, 'gain');
-        } else {
-          this.callbacks.onTransaction?.(res.reason, 'warn');
-        }
-        this.render();
-      });
+      if (unlocked) {
+        row.querySelector('button').addEventListener('click', () => {
+          const res = this.economy.buyItem(c.id, c.batch);
+          if (res.ok) {
+            this.callbacks.onTransaction?.(`${def.name} ×${c.batch} 구매 완료!`, 'gain');
+          } else {
+            this.callbacks.onTransaction?.(res.reason, 'warn');
+          }
+          this.render();
+        });
+      }
       list.appendChild(row);
     }
     tileSec.appendChild(list);

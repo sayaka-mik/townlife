@@ -163,42 +163,69 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
 
                 # Test opening the World Map modal via button click on BOTH desktop and mobile
                 map_modal_opened = None
+                map_modal_screenshot = None
+                obelisk_list_text = None
+                obelisk_count_text = None
                 try:
                     btn = page.locator("#btn-map")
                     if btn.count() > 0:
                         btn.click(timeout=2000)
-                        page.wait_for_timeout(350)
-                        map_modal_opened = page.evaluate(
+                        page.wait_for_selector("#world-map-modal:not(.hidden)", timeout=3000)
+                        page.wait_for_timeout(450)
+                        map_info = page.evaluate(
                             """() => {
                                 const m = document.getElementById('world-map-modal');
-                                return !!m && !m.classList.contains('hidden');
+                                const obList = document.getElementById('map-obelisk-list');
+                                const obCount = document.getElementById('map-obelisk-count');
+                                return {
+                                    opened: !!m && !m.classList.contains('hidden'),
+                                    obeliskListText: obList ? obList.textContent.trim() : null,
+                                    obeliskCountText: obCount ? obCount.textContent.trim() : null,
+                                };
                             }"""
                         )
+                        map_modal_opened = map_info["opened"]
+                        obelisk_list_text = map_info["obeliskListText"]
+                        obelisk_count_text = map_info["obeliskCountText"]
                         map_shot = SCREENSHOT_DIR / f"{label}_{mode_name}_map_modal.png"
                         page.screenshot(path=str(map_shot))
+                        map_modal_screenshot = str(map_shot.relative_to(PROJECT_ROOT))
                         if mode_name == "desktop":
                             page.keyboard.press("Escape")
                         else:
                             page.locator("#map-close-btn").click(timeout=2000)
-                        page.wait_for_timeout(150)
+                        page.wait_for_timeout(180)
                 except Exception:
                     map_modal_opened = False
 
                 # Check hotbar tab toggle & mobile non-overlap metrics
                 hotbar_tab_switched = None
+                hotbar_infra_screenshot = None
                 try:
                     tab_btn = page.locator("#hotbar-tab-btn")
                     if tab_btn.count() > 0:
                         before_lbl = tab_btn.inner_text()
                         tab_btn.click(timeout=1500)
-                        page.wait_for_timeout(150)
+                        page.wait_for_timeout(180)
                         after_lbl = tab_btn.inner_text()
                         hotbar_tab_switched = before_lbl != after_lbl
                         if mode_name == "desktop":
                             tab_shot = SCREENSHOT_DIR / f"{label}_hotbar_infra.png"
                             page.screenshot(path=str(tab_shot))
+                            hotbar_infra_screenshot = str(tab_shot.relative_to(PROJECT_ROOT))
                 except Exception:
                     hotbar_tab_switched = False
+
+                quest_info = page.evaluate(
+                    """() => {
+                        const qt = document.getElementById('hud-quest-tracker');
+                        const qb = document.getElementById('hud-quest-body');
+                        return {
+                            visible: !!qt && !qt.classList.contains('hidden'),
+                            text: qb ? qb.textContent.trim() : null,
+                        };
+                    }"""
+                )
 
                 # Distinguish CDN offline errors (e.g. sandboxed network) from local JS/asset errors
                 cdn_offline = len(local_failed) == 0 and any(
@@ -224,7 +251,13 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                     "cdn_offline": cdn_offline,
                     "metrics": metrics,
                     "map_modal_opened": map_modal_opened,
+                    "map_modal_screenshot": map_modal_screenshot,
+                    "obelisk_count_text": obelisk_count_text,
+                    "obelisk_list_text": obelisk_list_text,
                     "hotbar_tab_switched": hotbar_tab_switched,
+                    "hotbar_infra_screenshot": hotbar_infra_screenshot,
+                    "quest_tracker_visible": quest_info["visible"],
+                    "quest_tracker_text": quest_info["text"],
                     "screenshot": str(shot_path.relative_to(PROJECT_ROOT)),
                     "console_errors": console_errors,
                     "non_cdn_console_errors": non_cdn_console_errors,

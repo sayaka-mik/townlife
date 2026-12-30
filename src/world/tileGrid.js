@@ -916,7 +916,68 @@ export class TileGridSystem {
     return list;
   }
 
-  getWarpObelisks() {
+  _isObeliskArrivalTileSafe(ntx, ntz, collision = null, maxSlope = 22) {
+    const [wx, wz] = tileToWorldCenter(ntx, ntz);
+    const tile = this.getTile(ntx, ntz);
+    if (
+      tile &&
+      (tile.obj === 'fence' ||
+        tile.obj === 'shipping_bin' ||
+        tile.obj === 'warp_obelisk' ||
+        tile.obj === 'street_lamp' ||
+        (tile.obj === 'apple_tree' && tile.stage >= 2))
+    ) {
+      return false;
+    }
+    const isPier = Boolean(tile && tile.floor === 'wooden_pier');
+    if (!isPier) {
+      const wInfo = this.terrain.getWaterInfo(wx, wz);
+      if (wInfo.submerged || wInfo.groundY < -0.22) return false;
+      const slope = this.terrain.getSlopeDeg(wx, wz);
+      if (slope > maxSlope) return false;
+    }
+    if (collision && collision.isPositionBlocked(wx, wz, 0.65)) return false;
+    return true;
+  }
+
+  findSafeWarpPosition(tx, tz, collision = null) {
+    // Ordered candidates: immediate south, cardinals, diagonals, then ring 2.
+    const ring1 = [
+      [0, 1],
+      [1, 0],
+      [-1, 0],
+      [0, -1],
+      [1, 1],
+      [-1, 1],
+      [1, -1],
+      [-1, -1],
+    ];
+    const ring2 = [];
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dz = -2; dz <= 2; dz++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) === 2) ring2.push([dx, dz]);
+      }
+    }
+    // Pass 1: strict gentle slope (<=20°)
+    for (const [dx, dz] of [...ring1, ...ring2]) {
+      if (this._isObeliskArrivalTileSafe(tx + dx, tz + dz, collision, 20)) {
+        const [wx, wz] = tileToWorldCenter(tx + dx, tz + dz);
+        return { warpX: wx, warpZ: wz, safe: true };
+      }
+    }
+    // Pass 2: allow steeper walkable hillside (<=34°)
+    for (const [dx, dz] of [...ring1, ...ring2]) {
+      if (this._isObeliskArrivalTileSafe(tx + dx, tz + dz, collision, 34)) {
+        const [wx, wz] = tileToWorldCenter(tx + dx, tz + dz);
+        return { warpX: wx, warpZ: wz, safe: true };
+      }
+    }
+    // Fallback: closest non-obelisk cardinal tile
+    const [fx, fz] = tileToWorldCenter(tx, tz + 1);
+    return { warpX: fx, warpZ: fz, safe: false };
+  }
+
+  getWarpObelisks(collision = null) {
     const list = [];
     for (const [k, t] of this.tiles.entries()) {
       if (t.obj !== 'warp_obelisk') continue;
@@ -927,6 +988,7 @@ export class TileGridSystem {
         t.meta && typeof t.meta.name === 'string' && t.meta.name.trim()
           ? t.meta.name.trim()
           : `워프 비석 (${Math.round(wx)}, ${Math.round(wz)})`;
+      const arrival = this.findSafeWarpPosition(tx, tz, collision);
       list.push({
         key: k,
         tx,
@@ -934,8 +996,9 @@ export class TileGridSystem {
         wx,
         wz,
         y,
-        warpX: wx,
-        warpZ: wz + 2.35,
+        warpX: arrival.warpX,
+        warpZ: arrival.warpZ,
+        warpSafe: arrival.safe,
         name: label,
       });
     }

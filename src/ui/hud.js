@@ -17,6 +17,21 @@ export class HUD {
     this.parcelEl = document.getElementById('hud-parcels');
     this.toolRangeEl = document.getElementById('hud-tool-range');
     this.pathBuffEl = document.getElementById('hud-path-buff');
+    this.questTrackerEl = document.getElementById('hud-quest-tracker');
+    this.questTrackerBodyEl = document.getElementById('hud-quest-body');
+    this.questTrackerToggleEl = document.getElementById('hud-quest-toggle');
+    this.questCollapsed = false;
+    this._lastQuestRenderKey = '';
+
+    if (this.questTrackerToggleEl) {
+      this.questTrackerToggleEl.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.questCollapsed = !this.questCollapsed;
+        this.questTrackerEl?.classList.toggle('collapsed', this.questCollapsed);
+        this.questTrackerToggleEl.textContent = this.questCollapsed ? '▸' : '▾';
+      });
+    }
 
     this.dayChipEl = document.getElementById('hud-day-chip');
     this.dayIconEl = document.getElementById('hud-day-icon');
@@ -71,6 +86,7 @@ export class HUD {
     const tab = HOTBAR_TABS[tabIdx] || HOTBAR_TABS[0];
     const slots = this._getSlotsForTab(tabIdx);
     this.hotbarEl.innerHTML = '';
+    this.hotbarEl.className = `hotbar hotbar-tab-${tab.id}`;
 
     // Left tab switcher button
     const tabBtn = document.createElement('button');
@@ -142,6 +158,7 @@ export class HUD {
     if (this.pathBuffEl) {
       this.pathBuffEl.classList.toggle('hidden', !player?.onStonePath);
     }
+    this._updateQuestTracker(economy);
 
     if (this.featuredEl) {
       const feat = ITEMS[economy.featuredItemId];
@@ -170,6 +187,33 @@ export class HUD {
         entry.btn.classList.remove('empty');
       }
     }
+  }
+
+  _updateQuestTracker(economy) {
+    if (!this.questTrackerEl || !this.questTrackerBodyEl) return;
+    const summary = economy.getDailyQuestSummary ? economy.getDailyQuestSummary() : { quests: [] };
+    if (!summary.quests || summary.quests.length === 0) {
+      this.questTrackerEl.classList.add('hidden');
+      return;
+    }
+    this.questTrackerEl.classList.remove('hidden');
+    const key = summary.quests
+      .map((q) => `${q.id}:${q.completed ? 1 : 0}:${economy.inventory[q.itemId] || 0}/${q.qty}`)
+      .join('|');
+    if (key === this._lastQuestRenderKey) return;
+    this._lastQuestRenderKey = key;
+
+    const parts = summary.quests.map((q) => {
+      const def = ITEMS[q.itemId];
+      const have = economy.inventory[q.itemId] || 0;
+      const ready = !q.completed && have >= q.qty;
+      const cls = q.completed ? 'qt-item done' : ready ? 'qt-item ready' : 'qt-item';
+      const statusText = q.completed ? '✓' : `${Math.min(have, q.qty)}/${q.qty}`;
+      return `<span class="${cls}">${def?.short || q.itemId} ${statusText}</span>`;
+    });
+    this.questTrackerBodyEl.innerHTML = parts.join('<span class="qt-sep">·</span>');
+    this.questTrackerEl.classList.toggle('has-ready', summary.readyCount > 0);
+    this.questTrackerEl.classList.toggle('all-done', summary.allCompleted);
   }
 
   updateDayNight(phaseInfo) {

@@ -1,4 +1,11 @@
-import { ITEMS, SELLABLE_ITEM_IDS, TOOL_UPGRADES } from '../config/constants.js';
+import {
+  ITEM_UNLOCK_RANKS,
+  ITEMS,
+  QUEST_POOL,
+  SELLABLE_ITEM_IDS,
+  TOOL_UPGRADES,
+  TRADE_TIERS,
+} from '../config/constants.js';
 
 /**
  * Economy, Inventory, Shipping Bin Settlement, Daily High-Price Featured Item & Trade Tier State.
@@ -27,18 +34,24 @@ export class EconomySystem {
       wooden_pier: 12,
       shipping_bin: 1,
       fish_trap: 2,
-      fence: 8,
+      fence: 20,
       street_lamp: 2,
       warp_obelisk: 1,
     };
     this.shippingQueue = {}; // itemId -> count waiting for morning settlement
     this.featuredItemId = 'wheat';
+    this.dailyQuests = [];
+    this.questDay = 1;
     this.stats = {
       totalEarned: 0,
       totalHarvests: 0,
       totalMined: 0,
       totalFished: 0,
       totalShipped: 0,
+      totalQuests: 0,
+      questStreak: 0,
+      lastAllQuestsDay: 0,
+      questScore: 0,
     };
   }
 
@@ -62,6 +75,25 @@ export class EconomySystem {
     if (saved.featuredItemId && ITEMS[saved.featuredItemId]) {
       this.featuredItemId = saved.featuredItemId;
     }
+    if (Array.isArray(saved.dailyQuests)) {
+      this.dailyQuests = saved.dailyQuests
+        .filter((q) => q && q.id && ITEMS[q.itemId] && Number.isFinite(q.qty) && q.qty > 0)
+        .map((q) => ({
+          id: String(q.id),
+          day: Number(q.day) || 1,
+          category: q.category || 'crop',
+          categoryLabel: q.categoryLabel || '납품',
+          itemId: q.itemId,
+          qty: Math.max(1, Math.floor(q.qty)),
+          baseGold: Math.max(0, Math.floor(Number(q.baseGold) || ITEMS[q.itemId].sellPrice * q.qty)),
+          rewardGold: Math.max(10, Math.floor(Number(q.rewardGold) || Math.round(ITEMS[q.itemId].sellPrice * q.qty * 1.75))),
+          bonusScore: Math.max(50, Math.floor(Number(q.bonusScore) || 150)),
+          completed: Boolean(q.completed),
+        }));
+    }
+    if (Number.isFinite(saved.questDay)) {
+      this.questDay = Math.max(1, Math.floor(saved.questDay));
+    }
     if (saved.stats && typeof saved.stats === 'object') {
       this.stats = { ...this.stats, ...saved.stats };
     }
@@ -74,19 +106,190 @@ export class EconomySystem {
       inventory: { ...this.inventory },
       shippingQueue: { ...this.shippingQueue },
       featuredItemId: this.featuredItemId,
+      dailyQuests: this.dailyQuests.map((q) => ({ ...q })),
+      questDay: this.questDay,
       stats: { ...this.stats },
     };
   }
 
-  getTradeTier() {
-    const score =
+  getTradeScore() {
+    return (
       this.stats.totalEarned +
       this.stats.totalHarvests * 12 +
       this.stats.totalMined * 15 +
-      (this.stats.totalFished || 0) * 16;
-    if (score >= 2400) return { rank: 3, label: 'VIP 개척자' };
-    if (score >= 800) return { rank: 2, label: '단골 개척자' };
-    return { rank: 1, label: '신입 개척자' };
+      (this.stats.totalFished || 0) * 16 +
+      (this.stats.questScore || 0)
+    );
+  }
+
+  getTradeTier() {
+    const score = this.getTradeScore();
+    let cur = TRADE_TIERS[0];
+    let next = TRADE_TIERS[1] || null;
+    for (let i = TRADE_TIERS.length - 1; i >= 0; i--) {
+      if (score >= TRADE_TIERS[i].minScore) {
+        cur = TRADE_TIERS[i];
+        next = TRADE_TIERS[i + 1] || null;
+        break;
+      }
+    }
+    const progress = next
+      ? Math.max(0, Math.min(1, (score - cur.minScore) / Math.max(1, next.minScore - cur.minScore)))
+      : 1;
+    return {
+      ...cur,
+      score,
+      nextLabel: next ? next.label : null,
+      nextThreshold: next ? next.minScore : null,
+      progress,
+    };
+  }
+
+  isItemUnlocked(itemId) {
+    const req = ITEM_UNLOCK_RANKS[itemId] || 1;
+    return this.getTradeTier().rank >= req;
+  }
+
+  getItemUnlockRank(itemId) {
+    return ITEM_UNLOCK_RANKS[itemId] || 1;
+  }
+
+  getBuyUnitPrice(itemId) {
+    const base = ITEMS[itemId]?.buyPrice || 0;
+    if (base <= 0) return 0;
+    const discount = this.getTradeTier().buyDiscount || 0;
+    if (discount <= 0) return base;
+    return Math.max(1, Math.floor(base * (1 - discount)));
+  }
+
+  _seededRand(seed) {
+    let s = (seed >>> 0) || 1;
+    return () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  refreshDailyQuests(day = 1, seed = 202604) {
+    const safeDay = Math.max(1, Math.floor(day));
+    const rng = this._seededRand((safeDay * 7919) ^ (seed * 104729));
+    const catPairs = [
+      ['crop', 'fish'],
+      ['crop', 'ore'],
+      ['fish', 'ore'],
+    ];
+    const pair = safeDay === 1 ? catPairs[0] : catPairs[Math.abs(safeDay + (seed % 3)) % catPairs.length];
+    const rank = this.getTradeTier().rank;
+
+    this.dailyQuests = pair.map((category, idx) => {
+      const pool = QUEST_POOL[category] || QUEST_POOL.crop;
+      let pick = pool[Math.floor(rng() * pool.length)];
+      if (safeDay === 1) {
+        pick = category === 'crop' ? QUEST_POOL.crop[0] : QUEST_POOL.fish[0];
+      }
+      // Keep rare high-value items modest on Lv.1
+      const maxCap = rank >= 2 ? pick.maxQty : Math.max(pick.minQty, pick.maxQty - 1);
+      const qtySpan = Math.max(1, maxCap - pick.minQty + 1);
+      let qty = pick.minQty + Math.floor(rng() * qtySpan);
+      if (safeDay === 1 && pick.itemId === 'wheat') qty = 4;
+      if (safeDay === 1 && pick.itemId === 'river_fish') qty = 1;
+
+      const baseGold = (ITEMS[pick.itemId]?.sellPrice || 20) * qty;
+      const rewardGold = Math.max(50, Math.round((baseGold * 1.75) / 5) * 5);
+      const bonusScore = 130 + Math.min(120, Math.round(baseGold * 0.35));
+
+      return {
+        id: `q_${safeDay}_${idx}`,
+        day: safeDay,
+        category,
+        categoryLabel: pick.label,
+        itemId: pick.itemId,
+        qty,
+        baseGold,
+        rewardGold,
+        bonusScore,
+        completed: false,
+      };
+    });
+    this.questDay = safeDay;
+    return this.dailyQuests;
+  }
+
+  ensureDailyQuests(day = 1, seed = 202604) {
+    if (!Array.isArray(this.dailyQuests) || this.dailyQuests.length !== 2 || this.questDay !== day) {
+      return this.refreshDailyQuests(day, seed);
+    }
+    return this.dailyQuests;
+  }
+
+  getQuestRewardGold(quest) {
+    if (!quest) return 0;
+    const mult = this.getTradeTier().questBonusMult || 1;
+    return Math.round((quest.rewardGold * mult) / 5) * 5;
+  }
+
+  getDailyQuestSummary() {
+    const quests = Array.isArray(this.dailyQuests) ? this.dailyQuests : [];
+    const completedCount = quests.filter((q) => q.completed).length;
+    const allCompleted = quests.length > 0 && completedCount === quests.length;
+    const readyCount = quests.filter((q) => !q.completed && (this.inventory[q.itemId] || 0) >= q.qty).length;
+    return {
+      quests,
+      completedCount,
+      totalCount: quests.length,
+      allCompleted,
+      readyCount,
+      streak: this.stats.questStreak || 0,
+    };
+  }
+
+  completeDailyQuest(questId, currentDay = this.questDay) {
+    const quest = this.dailyQuests.find((q) => q.id === questId);
+    if (!quest) return { ok: false, reason: '존재하지 않는 의뢰입니다.' };
+    if (quest.completed) return { ok: false, reason: '이미 완료한 의뢰입니다.' };
+    const have = this.inventory[quest.itemId] || 0;
+    if (have < quest.qty) {
+      return {
+        ok: false,
+        reason: `${ITEMS[quest.itemId]?.name || quest.itemId} 부족 (${have}/${quest.qty})`,
+      };
+    }
+
+    this.inventory[quest.itemId] -= quest.qty;
+    quest.completed = true;
+    const payout = this.getQuestRewardGold(quest);
+    let earnedScore = quest.bonusScore || 140;
+    let streakBonus = 0;
+
+    const allCompleted = this.dailyQuests.every((q) => q.completed);
+    if (allCompleted) {
+      if (this.stats.lastAllQuestsDay === currentDay - 1) {
+        this.stats.questStreak = (this.stats.questStreak || 0) + 1;
+      } else if (this.stats.lastAllQuestsDay !== currentDay) {
+        this.stats.questStreak = 1;
+      }
+      this.stats.lastAllQuestsDay = currentDay;
+      streakBonus = Math.min(this.stats.questStreak, 5) * 45;
+      earnedScore += 60;
+    }
+
+    const totalGold = payout + streakBonus;
+    this.gold += totalGold;
+    this.stats.totalEarned += totalGold;
+    this.stats.totalQuests = (this.stats.totalQuests || 0) + 1;
+    this.stats.questScore = (this.stats.questScore || 0) + earnedScore;
+
+    return {
+      ok: true,
+      quest,
+      item: ITEMS[quest.itemId],
+      payout,
+      streakBonus,
+      totalGold,
+      allCompleted,
+      newStreak: this.stats.questStreak || 0,
+      earnedScore,
+    };
   }
 
   refreshDailyFeatured(day, seed = 202604) {
@@ -108,11 +311,17 @@ export class EconomySystem {
   buyItem(itemId, count = 1) {
     const def = ITEMS[itemId];
     if (!def || !def.buyPrice || count <= 0) return { ok: false, reason: '구매할 수 없는 품목입니다.' };
-    const total = def.buyPrice * count;
+    if (!this.isItemUnlocked(itemId)) {
+      const reqRank = this.getItemUnlockRank(itemId);
+      const reqLabel = TRADE_TIERS.find((t) => t.rank === reqRank)?.label || `Lv.${reqRank}`;
+      return { ok: false, reason: `거래 등급 [${reqLabel}] 이상에서 구매 가능합니다.` };
+    }
+    const unit = this.getBuyUnitPrice(itemId);
+    const total = unit * count;
     if (this.gold < total) return { ok: false, reason: `골드가 부족합니다 (필요: ${total} G)` };
     this.gold -= total;
     this.addItem(itemId, count);
-    return { ok: true, total, item: def };
+    return { ok: true, total, unit, item: def };
   }
 
   sellItem(itemId, count = 1) {
