@@ -395,3 +395,36 @@
   3. `src/engine/harvestDrops.js`를 신설해 작물·광물·어획물 수확 시 3D 로우폴리 수확물 조각이 포물선으로 튀어 올랐다가 `targetPos`(플레이어, 추후 미요 공용)로 자석 흡입되도록 연결하고, 일반 수확 플로팅 텍스트 도배를 줄여 `verify_game.py` 통과.
 
 ---
+
+## v0.10_wheat_quarry_and_3d_harvest_drops (2026-12-30 18:36)
+- **핵심 변경**: 밀 원뿔 메시를 바람에 흔들리는 다줄기·황금 이삭 다발로 교체하고, 서부·외곽 광산 구역 대형 암석 지대와 경사 접지 자갈 지반을 리워크했으며, 수확·채광·어획 시 3D 조각이 플레이어에게 자석처럼 빨려 들어가는 연출을 추가했습니다.
+- **Git 커밋**: `4853f06` (GitHub 푸시 완료)
+- **물리 백업 폴더**: `/home/monika/AGENT/backup/townlife_v0.10_wheat_quarry_and_3d_harvest_drops_20261230_183559`
+- **자동 검증**: ✅ 통과 (JS 34개 검사, Desktop canvas `1280×720`, Mobile overflowX=`False`)
+- **스크린샷**: `loop_logs/screenshots/cycle_2_desktop.png`, `loop_logs/screenshots/cycle_2_mobile.png`
+
+### 검수자(Reviewer) 요약
+### 1. 판정: **PASS**
+
+- **자동 검증·안정성**: 34개 JS 구문 검사 통과, 데스크톱(`1280×720`)·모바일(`844×390`) 콘솔/페이지/HTTP 에러 0건, 고원 광맥 보호(`highlandOreMaxDelta: 0`) 및 거점 꾸미기·구획 세이브 영속성 정상 통과.
+- **`AGENTS.md` 준수**: 금지 요소(전투·스태미나·자동화 공장·3D 복셀 굴착·레거시 폴더 수정) 위반 없음. §7 `v0.9+` 규약에 맞춰 밀 다줄기 이삭 메시(`InstancedMesh` 유지), 광산 암석 지대 리워크, 3D 수확물 자석 흡입(`src/engine/harvestDrops.js`, 추후 미요 연동용 `targetGetter` 포함)을 깔끔하게 구현함.
+- **스크린샷 검수**: [cycle_2_desktop.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_2_desktop.png), [cycle_2_mobile.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_2_mobile.png), [cycle_2_map_modal.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_2_map_modal.png) 모두 가로 레이아웃 깨짐·오버플로·HUD 겹침 없음.
+
+---
+
+### 2. 타이쿤 재미 · 밸런스 · UX 피드백
+
+- **수확 손맛 & 확장성 설계 우수**: [harvestDrops.js](file:///home/monika/AGENT/townlife/src/engine/harvestDrops.js)에서 품목별 로우폴리 3D 조각(밀 다발·호박·사과·광석·송어 등)을 포물선 팝업 후 자석 흡입시키고, [audio.js](file:///home/monika/AGENT/townlife/src/engine/audio.js)의 펜타토닉 상승 팝 SFX(`playPickup`)와 결합해 수동 수확의 리듬감이 크게 개선됨. `MAX_ACTIVE_DROPS = 64` 상한과 `targetGetter` 주입 구조도 C5(미요) 확장에 적합함.
+- **시각 변화의 검증 가시성 보완 여지**: 기본 스폰 샷([cycle_2_desktop.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_2_desktop.png))은 거점 집 정면만 비추어 새 밀 이삭·광산 암석 지대·3D 드롭 연출이 스크린샷에 직접 드러나지 않음(기능 검증은 통과했으나, 향후 핵심 UI/비주얼 추가 시 전용 스냅샷 1장을 함께 남기면 검수 신뢰도가 더 높아짐).
+- **초보자 온보딩 공백(다음 사이클 최우선 과제)**: 현재 첫 화면에서 8슬롯 핫바(`Tab` 2탭), 출하함, 침대 수면, 잔교 낚시, 서쪽/북쪽 광산 채광의 흐름을 안내하는 장치가 없어 신규 플레이어가 개간→수면→수확→납품 루프를 직관적으로 파악하기 어려움.
+- **모바일 가로(`844×390`) 좌상단 공간 여유 주의**: [cycle_2_mobile.png](file:///home/monika/AGENT/townlife/loop_logs/screenshots/cycle_2_mobile.png) 기준으로 좌상단에 자원 바 + 버프 칩(`돌길 이속 +35%`) + 의뢰 트래커가 이미 3단으로 쌓여 있음. 다음 사이클에서 튜토리얼 1줄 카드를 추가할 때 좌측 조이스틱이나 중앙 시야를 침범하지 않도록 컴팩트 접기/배치 설계가 필수적임.
+
+---
+
+### 3. 다음 사이클(3/5) 지시사항 — `C3 (v0.11)`
+
+[LOOP_STATE.md](file:///home/monika/AGENT/townlife/LOOP_STATE.md)의 다음 미완료 항목인 **C3 (`v0.11`): 초보자 단계별 개척 튜토리얼 · 컨텍스트 힌트 · `?` 개척 안내서 모달** 구현을 완료하세요.
+
+- **
+
+---
