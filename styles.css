@@ -528,6 +528,11 @@ body.top-hud-collapsed .hud-collapsed-dock {
   border: 1px solid rgba(242, 200, 100, 0.5);
 }
 
+.cursor-hint-pill.mode-warn {
+  color: #ffd180;
+  border: 1px solid rgba(255, 183, 77, 0.55);
+}
+
 .cursor-hint-pill.mode-invalid {
   color: #ffabab;
   border: 1px solid rgba(239, 116, 116, 0.45);
@@ -546,8 +551,8 @@ body.top-hud-collapsed .hud-collapsed-dock {
 
 .hotbar-slot {
   position: relative;
-  width: 66px;
-  height: 62px;
+  width: 60px;
+  height: 60px;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.06);
   border: 1.5px solid rgba(255, 255, 255, 0.12);
@@ -1158,6 +1163,8 @@ body.modal-open .mobile-controls-layer {
 .dot-owned { background: #6ea85e; border: 1.5px solid #f4df8c; }
 .dot-locked { background: #26313d; border: 1px solid rgba(255, 255, 255, 0.35); }
 .dot-farm { background: #ffd54f; }
+.dot-pumpkin { background: #ff9234; }
+.dot-apple { background: #40a856; }
 .dot-pier { background: #c9935b; }
 .dot-hub { background: #ffcb66; border-radius: 50%; }
 
@@ -1210,18 +1217,18 @@ body.modal-open .mobile-controls-layer {
     display: none;
   }
   .hotbar {
-    gap: 4px;
+    gap: 3px;
     padding: 4px;
   }
   .hotbar-slot {
-    width: 50px;
-    height: 48px;
+    width: 46px;
+    height: 46px;
   }
   .hb-icon {
-    font-size: 17px;
+    font-size: 16px;
   }
   .hb-label {
-    font-size: 9.5px;
+    font-size: 9px;
   }
   .bottom-center {
     bottom: max(6px, env(safe-area-inset-bottom));

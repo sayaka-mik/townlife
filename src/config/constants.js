@@ -43,6 +43,42 @@ export const ITEMS = {
     sellPrice: 45,
     icon: '🌾',
   },
+  pumpkin_seed: {
+    id: 'pumpkin_seed',
+    name: '호박 씨앗',
+    short: '호박씨',
+    category: 'seed',
+    buyPrice: 45,
+    sellPrice: 22,
+    icon: '🌱',
+  },
+  pumpkin: {
+    id: 'pumpkin',
+    name: '달콤 호박',
+    short: '호박',
+    category: 'crop',
+    buyPrice: 0,
+    sellPrice: 110,
+    icon: '🎃',
+  },
+  apple_sapling: {
+    id: 'apple_sapling',
+    name: '사과 묘목',
+    short: '묘목',
+    category: 'seed',
+    buyPrice: 120,
+    sellPrice: 60,
+    icon: '🌳',
+  },
+  apple: {
+    id: 'apple',
+    name: '빨간 사과',
+    short: '사과',
+    category: 'crop',
+    buyPrice: 0,
+    sellPrice: 65,
+    icon: '🍎',
+  },
   stone: {
     id: 'stone',
     name: '단단한 돌',
@@ -104,12 +140,14 @@ export const HOTBAR_SLOTS = [
   { key: '2', id: 'scythe', kind: 'tool', label: '낫', sub: '수확/철거', icon: '🌾', glyph: '⤾' },
   { key: '3', id: 'pickaxe', kind: 'tool', label: '곡괭이', sub: '채광', icon: '⚒', glyph: '⚒' },
   { key: '4', id: 'wheat_seed', kind: 'place', label: '밀 씨앗', sub: '파종', icon: '🌱', itemId: 'wheat_seed' },
-  { key: '5', id: 'stone_path', kind: 'place', label: '돌길', sub: '이속+35%', icon: '🧱', itemId: 'stone_path' },
-  { key: '6', id: 'wooden_pier', kind: 'place', label: '나무 잔교', sub: '수변', icon: '🪵', itemId: 'wooden_pier' },
-  { key: '7', id: 'shipping_bin', kind: 'place', label: '출하함', sub: '납품함', icon: '📦', itemId: 'shipping_bin' },
+  { key: '5', id: 'pumpkin_seed', kind: 'place', label: '호박씨', sub: '인접결실', icon: '🎃', itemId: 'pumpkin_seed' },
+  { key: '6', id: 'apple_sapling', kind: 'place', label: '사과묘목', sub: '3×3권장', icon: '🌳', itemId: 'apple_sapling' },
+  { key: '7', id: 'stone_path', kind: 'place', label: '돌길', sub: '이속+35%', icon: '🧱', itemId: 'stone_path' },
+  { key: '8', id: 'wooden_pier', kind: 'place', label: '잔교', sub: '수변', icon: '🪵', itemId: 'wooden_pier' },
+  { key: '9', id: 'shipping_bin', kind: 'place', label: '출하함', sub: '납품함', icon: '📦', itemId: 'shipping_bin' },
 ];
 
-export const SELLABLE_ITEM_IDS = ['wheat', 'stone', 'iron_ore', 'crystal'];
+export const SELLABLE_ITEM_IDS = ['wheat', 'pumpkin', 'apple', 'stone', 'iron_ore', 'crystal'];
 
 export const TOOL_UPGRADES = [
   { level: 1, name: '기본 도구 (1×1)', range: '1×1', cost: 0 },

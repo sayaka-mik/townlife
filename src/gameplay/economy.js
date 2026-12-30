@@ -14,6 +14,10 @@ export class EconomySystem {
     this.inventory = {
       wheat_seed: 12,
       wheat: 2,
+      pumpkin_seed: 4,
+      pumpkin: 0,
+      apple_sapling: 2,
+      apple: 0,
       stone: 6,
       iron_ore: 0,
       crystal: 0,

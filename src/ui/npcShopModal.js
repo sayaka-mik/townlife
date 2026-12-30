@@ -155,39 +155,51 @@ export class NpcShopModal {
     sellSec.appendChild(sellGrid);
     this.contentEl.appendChild(sellSec);
 
-    // Seed buy section
+    // Seed & sapling buy section
     const buySec = document.createElement('div');
     buySec.className = 'shop-section';
-    buySec.innerHTML = `<div class="shop-sec-title">씨앗 구매 · 출하 대기 (${ship.totalCount}개 / 예정 ${ship.estGold}G)</div>`;
-    const seedDef = ITEMS.wheat_seed;
-    const row = document.createElement('div');
-    row.className = 'shop-row';
-    row.innerHTML = `
-      <div class="sr-info">
-        <span class="sr-icon">${getIconSvg('wheat_seed')}</span>
-        <div>
-          <div class="sr-name">${seedDef.name} <span class="sr-have">보유 ${this.economy.inventory.wheat_seed}</span></div>
-          <div class="sr-sub">1일 성장 황금 밀 · 개당 ${seedDef.buyPrice}G</div>
+    buySec.innerHTML = `<div class="shop-sec-title">씨앗 · 묘목 구매 · 출하 대기 (${ship.totalCount}개 / 예정 ${ship.estGold}G)</div>`;
+    const buyList = document.createElement('div');
+    buyList.className = 'shop-list';
+
+    const seedCatalog = [
+      { id: 'wheat_seed', desc: '1일 성장 황금 밀', bulk: 5 },
+      { id: 'pumpkin_seed', desc: '성숙 후 인접 빈 경작지에 매일 열매 생성', bulk: 5 },
+      { id: 'apple_sapling', desc: '다년생 과수 · 3×3 간격 확보 시 매일 3개 수확', bulk: 3 },
+    ];
+    for (const sc of seedCatalog) {
+      const def = ITEMS[sc.id];
+      const have = this.economy.inventory[sc.id] || 0;
+      const row = document.createElement('div');
+      row.className = 'shop-row';
+      row.innerHTML = `
+        <div class="sr-info">
+          <span class="sr-icon">${getIconSvg(sc.id)}</span>
+          <div>
+            <div class="sr-name">${def.name} <span class="sr-have">보유 ${have}</span></div>
+            <div class="sr-sub">${sc.desc} · 개당 ${def.buyPrice}G</div>
+          </div>
         </div>
-      </div>
-      <div class="sr-actions">
-        <button class="secondary-btn compact-btn" data-qty="1" type="button">×1 (${seedDef.buyPrice}G)</button>
-        <button class="accent-btn compact-btn" data-qty="5" type="button">×5 (${seedDef.buyPrice * 5}G)</button>
-      </div>
-    `;
-    row.querySelectorAll('button').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const qty = Number(btn.dataset.qty);
-        const res = this.economy.buyItem('wheat_seed', qty);
-        if (res.ok) {
-          this.callbacks.onTransaction?.(`${seedDef.name} ×${qty} 구매 완료!`, 'gain');
-        } else {
-          this.callbacks.onTransaction?.(res.reason, 'warn');
-        }
-        this.render();
+        <div class="sr-actions">
+          <button class="secondary-btn compact-btn" data-qty="1" type="button">×1 (${def.buyPrice}G)</button>
+          <button class="accent-btn compact-btn" data-qty="${sc.bulk}" type="button">×${sc.bulk} (${def.buyPrice * sc.bulk}G)</button>
+        </div>
+      `;
+      row.querySelectorAll('button').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const qty = Number(btn.dataset.qty);
+          const res = this.economy.buyItem(sc.id, qty);
+          if (res.ok) {
+            this.callbacks.onTransaction?.(`${def.name} ×${qty} 구매 완료!`, 'gain');
+          } else {
+            this.callbacks.onTransaction?.(res.reason, 'warn');
+          }
+          this.render();
+        });
       });
-    });
-    buySec.appendChild(row);
+      buyList.appendChild(row);
+    }
+    buySec.appendChild(buyList);
     this.contentEl.appendChild(buySec);
   }
 

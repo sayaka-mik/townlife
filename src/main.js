@@ -333,6 +333,7 @@ class TownLifeApp {
   _syncDynamicColliders() {
     const list = [
       ...this.tileGrid.getShippingBinColliders(),
+      ...this.tileGrid.getTreeColliders(),
       ...this.oreManager.getActiveColliders(),
       ...this.npcManager.getColliders(),
       { type: 'box', x: this.macro.bedSpot.x, z: this.macro.bedSpot.z, halfW: 0.85, halfD: 1.25, yaw: 0 },
@@ -437,14 +438,26 @@ class TownLifeApp {
     }
 
     // Feedback SFX + VFX + Floating Text + PCG masking refresh
+    const harvestedMap = res.harvested || { wheat: res.harvestedWheat || 0, pumpkin: 0, apple: 0 };
+    const totalHarvested =
+      (harvestedMap.wheat || 0) + (harvestedMap.pumpkin || 0) + (harvestedMap.apple || 0);
+
     for (const [wx, wz] of res.changedCenters) {
       const y = this.terrain.getHeight(wx, wz);
       if (slot.id === 'hoe') {
         this.vfx.spawnBurst(wx, y, wz, 0x7a5436, 7, 3.6);
-      } else if (slot.id === 'wheat_seed') {
-        this.vfx.spawnBurst(wx, y, wz, 0x99d966, 6, 3.0);
+      } else if (slot.id === 'wheat_seed' || slot.id === 'pumpkin_seed' || slot.id === 'apple_sapling') {
+        this.vfx.spawnBurst(wx, y, wz, slot.id === 'pumpkin_seed' ? 0xffb35c : 0x7fd668, 7, 3.2);
       } else if (slot.id === 'scythe') {
-        this.vfx.spawnBurst(wx, y, wz, res.harvestedWheat > 0 ? 0xf5d45e : 0xb5aba0, 9, 4.0);
+        const burstColor =
+          harvestedMap.pumpkin > 0
+            ? 0xff9234
+            : harvestedMap.apple > 0
+              ? 0xff5252
+              : harvestedMap.wheat > 0
+                ? 0xf5d45e
+                : 0xb5aba0;
+        this.vfx.spawnBurst(wx, y, wz, burstColor, totalHarvested > 0 ? 10 : 7, 4.0);
       } else {
         this.vfx.spawnBurst(wx, y, wz, 0xd9ccb4, 7, 3.5);
       }
@@ -460,13 +473,25 @@ class TownLifeApp {
       this.floatingText.spawn(cx, cy + 1.2, cz, `경작지 ×${res.actedCount}`, 'gain');
     } else if (slot.id === 'wheat_seed') {
       this.audio.playPlant();
-      this.floatingText.spawn(cx, cy + 1.2, cz, `파종 ×${res.actedCount}`, 'gain');
+      this.floatingText.spawn(cx, cy + 1.2, cz, `밀 파종 ×${res.actedCount}`, 'gain');
+    } else if (slot.id === 'pumpkin_seed') {
+      this.audio.playPlant();
+      this.floatingText.spawn(cx, cy + 1.2, cz, '호박 파종!', 'gain');
+    } else if (slot.id === 'apple_sapling') {
+      this.audio.playPlant();
+      this.floatingText.spawn(cx, cy + 1.4, cz, '사과 묘목 식재', 'gain');
     } else if (slot.id === 'scythe') {
-      if (res.harvestedWheat > 0) {
-        this.economy.addItem('wheat', res.harvestedWheat);
+      if (totalHarvested > 0) {
+        const labels = [];
+        for (const cropId of ['wheat', 'pumpkin', 'apple']) {
+          const qty = harvestedMap[cropId] || 0;
+          if (qty <= 0) continue;
+          this.economy.addItem(cropId, qty);
+          labels.push(`+${qty} ${ITEMS[cropId]?.name || cropId}`);
+        }
         this.economy.stats.totalHarvests += res.actedCount;
         this.audio.playHarvest();
-        this.floatingText.spawn(cx, cy + 1.5, cz, `+${res.harvestedWheat} 황금 밀`, 'gold');
+        this.floatingText.spawn(cx, cy + 1.6, cz, labels.join(' · '), 'gold');
       } else {
         this.audio.playDemolish();
         this.floatingText.spawn(
@@ -482,7 +507,7 @@ class TownLifeApp {
       this.floatingText.spawn(cx, cy + 1.2, cz, `${slot.label} 설치`, 'gain');
     }
 
-    if (slot.id === 'shipping_bin' || slot.id === 'scythe') {
+    if (slot.id === 'shipping_bin' || slot.id === 'apple_sapling' || slot.id === 'scythe') {
       this._syncDynamicColliders();
     }
     this._persistState();
@@ -572,24 +597,32 @@ class TownLifeApp {
   }
 
   _onMiddayTick() {
-    const sprouted = this.tileGrid.advanceMidday();
-    if (sprouted > 0) {
-      this.hud.showToast(`오후 햇살에 밀 새싹 ${sprouted}칸이 돋아났습니다!`, 'gain');
+    const res = this.tileGrid.advanceMidday();
+    const total = typeof res === 'number' ? res : res?.total || 0;
+    if (total > 0) {
+      const notes = [];
+      if (res?.wheatSprouts > 0) notes.push(`밀 ${res.wheatSprouts}칸`);
+      if (res?.pumpkinSprouts > 0) notes.push(`호박 덩굴 ${res.pumpkinSprouts}칸`);
+      if (res?.appleSprouts > 0) notes.push(`사과 묘목 ${res.appleSprouts}그루`);
+      const detail = notes.length > 0 ? notes.join(' · ') : `작물 ${total}칸`;
+      this.hud.showToast(`오후 햇살에 ${detail}이(가) 자라났습니다!`, 'gain');
       this._persistState();
     }
   }
 
   _onNewDay(day, reason) {
-    const ripened = this.tileGrid.advanceDay();
+    const cropGrowth = this.tileGrid.advanceDay(day);
     const regenOres = this.oreManager.regenerateAll();
     const settled = this.economy.settleShippingBinOnSleep();
     const featId = this.economy.refreshDailyFeatured(day, this.seed);
     const featName = ITEMS[featId]?.name || '황금 밀';
 
-    if (regenOres > 0) this._syncDynamicColliders();
+    if (regenOres > 0 || (cropGrowth?.maturedApples || 0) > 0) this._syncDynamicColliders();
 
     const parts = [`Day ${day} 아침 (07:55)`];
-    if (ripened > 0) parts.push(`황금 밀 ${ripened}칸 수확 가능`);
+    if ((cropGrowth?.ripenedWheat || 0) > 0) parts.push(`황금 밀 ${cropGrowth.ripenedWheat}칸 수확`);
+    if ((cropGrowth?.spawnedPumpkins || 0) > 0) parts.push(`호박 열매 ${cropGrowth.spawnedPumpkins}개 결실`);
+    if ((cropGrowth?.fruitingApples || 0) > 0) parts.push(`사과나무 ${cropGrowth.fruitingApples}그루 열매`);
     if (settled.totalGold > 0) {
       parts.push(`출하 정산 +${settled.totalGold} G`);
       this.audio.playCoin();

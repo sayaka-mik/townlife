@@ -23,7 +23,11 @@ export function tileToWorldCenter(tx, tz) {
  * 2-Layer Delta Tile Grid (2.5 x 2.5 u) with InstancedMesh Batching.
  *
  * Layer 1 (floor): 'tilled_soil' | 'stone_path' | 'wooden_pier'
- * Layer 2 (obj):   'wheat' (stage 0=seed, 1=sprout, 2=ripe) | 'shipping_bin'
+ * Layer 2 (obj):   'wheat' (0=seed, 1=sprout, 2=ripe)
+ *                | 'pumpkin' (0=seed, 1=sprout, 2=mature vine -> spawns 'pumpkin_fruit' on adj tilled_soil)
+ *                | 'pumpkin_fruit' (2=ripe plump pumpkin)
+ *                | 'apple_tree' (0=sapling, 1=young, 2=mature, 3=fruiting perennial)
+ *                | 'shipping_bin'
  *
  * Every tile type renders via ONE shared InstancedMesh -> ultra-low WebGL draw calls!
  */
@@ -141,7 +145,109 @@ export class TileGridSystem {
     this.wheatRipeInst.frustumCulled = false;
     this.wheatRipeInst.count = 0;
 
-    // 5. Shipping Bin (sturdy wooden crate + gold rim)
+    // 5. Pumpkin Vine & Ripe Pumpkin Fruit (adjacent empty tilled_soil spawning!)
+    const pkSeedGeom = new THREE.DodecahedronGeometry(0.24, 0);
+    pkSeedGeom.scale(1.2, 0.7, 1.2);
+    pkSeedGeom.translate(0, 0.14, 0);
+    const pkSeedMat = new THREE.MeshStandardMaterial({
+      color: 0x7cb342,
+      flatShading: true,
+      roughness: 0.85,
+    });
+    this.pumpkinSeedInst = new THREE.InstancedMesh(pkSeedGeom, pkSeedMat, 512);
+    this.pumpkinSeedInst.frustumCulled = false;
+    this.pumpkinSeedInst.count = 0;
+
+    const pkSproutGeom = this._buildPumpkinSproutGeometry();
+    const pkSproutMat = new THREE.MeshStandardMaterial({
+      color: 0x4f963d,
+      flatShading: true,
+      roughness: 0.8,
+    });
+    this.pumpkinSproutInst = new THREE.InstancedMesh(pkSproutGeom, pkSproutMat, 512);
+    this.pumpkinSproutInst.castShadow = true;
+    this.pumpkinSproutInst.frustumCulled = false;
+    this.pumpkinSproutInst.count = 0;
+
+    const pkVineGeom = this._buildPumpkinVineGeometry();
+    const pkVineMat = new THREE.MeshStandardMaterial({
+      color: 0x3b7d31,
+      flatShading: true,
+      roughness: 0.78,
+    });
+    this.pumpkinVineInst = new THREE.InstancedMesh(pkVineGeom, pkVineMat, 512);
+    this.pumpkinVineInst.castShadow = true;
+    this.pumpkinVineInst.receiveShadow = true;
+    this.pumpkinVineInst.frustumCulled = false;
+    this.pumpkinVineInst.count = 0;
+
+    const pkFruitGeom = this._buildPumpkinFruitGeometry();
+    const pkFruitMat = new THREE.MeshStandardMaterial({
+      color: 0xf27d1c,
+      emissive: 0x4a1d04,
+      emissiveIntensity: 0.16,
+      flatShading: true,
+      roughness: 0.62,
+    });
+    this.pumpkinFruitInst = new THREE.InstancedMesh(pkFruitGeom, pkFruitMat, 512);
+    this.pumpkinFruitInst.castShadow = true;
+    this.pumpkinFruitInst.frustumCulled = false;
+    this.pumpkinFruitInst.count = 0;
+
+    const pkStemGeom = new THREE.CylinderGeometry(0.06, 0.1, 0.34, 5);
+    pkStemGeom.rotateZ(0.2);
+    pkStemGeom.translate(0.02, 0.92, 0);
+    const pkStemMat = new THREE.MeshStandardMaterial({
+      color: 0x4f6b2c,
+      flatShading: true,
+      roughness: 0.9,
+    });
+    this.pumpkinStemInst = new THREE.InstancedMesh(pkStemGeom, pkStemMat, 512);
+    this.pumpkinStemInst.frustumCulled = false;
+    this.pumpkinStemInst.count = 0;
+
+    // 6. Apple Tree (Perennial orchard tree with red apples!)
+    const appleTrunkGeom = new THREE.CylinderGeometry(0.16, 0.25, 2.05, 6);
+    appleTrunkGeom.translate(0, 1.02, 0);
+    const appleTrunkMat = new THREE.MeshStandardMaterial({
+      color: pal.woodMid,
+      map: tex.wood.map,
+      bumpMap: tex.wood.bumpMap,
+      bumpScale: 0.08,
+      flatShading: true,
+      roughness: 0.9,
+    });
+    this.appleTrunkInst = new THREE.InstancedMesh(appleTrunkGeom, appleTrunkMat, 256);
+    this.appleTrunkInst.castShadow = true;
+    this.appleTrunkInst.receiveShadow = true;
+    this.appleTrunkInst.frustumCulled = false;
+    this.appleTrunkInst.count = 0;
+
+    const appleCanopyGeom = this._buildAppleCanopyGeometry();
+    const appleCanopyMat = new THREE.MeshStandardMaterial({
+      color: 0x4d9946,
+      flatShading: true,
+      roughness: 0.78,
+    });
+    this.appleCanopyInst = new THREE.InstancedMesh(appleCanopyGeom, appleCanopyMat, 256);
+    this.appleCanopyInst.castShadow = true;
+    this.appleCanopyInst.receiveShadow = true;
+    this.appleCanopyInst.frustumCulled = false;
+    this.appleCanopyInst.count = 0;
+
+    const appleFruitGeom = this._buildAppleClusterGeometry();
+    const appleFruitMat = new THREE.MeshStandardMaterial({
+      color: 0xe63b3b,
+      emissive: 0x4a0808,
+      emissiveIntensity: 0.2,
+      flatShading: true,
+      roughness: 0.42,
+    });
+    this.appleFruitInst = new THREE.InstancedMesh(appleFruitGeom, appleFruitMat, 256);
+    this.appleFruitInst.frustumCulled = false;
+    this.appleFruitInst.count = 0;
+
+    // 7. Shipping Bin (sturdy wooden crate + gold rim)
     const binGeom = new THREE.BoxGeometry(1.75, 1.12, 1.38);
     binGeom.translate(0, 0.56, 0);
     const binMat = new THREE.MeshStandardMaterial({
@@ -178,9 +284,130 @@ export class TileGridSystem {
       this.wheatSeedInst,
       this.wheatSproutInst,
       this.wheatRipeInst,
+      this.pumpkinSeedInst,
+      this.pumpkinSproutInst,
+      this.pumpkinVineInst,
+      this.pumpkinFruitInst,
+      this.pumpkinStemInst,
+      this.appleTrunkInst,
+      this.appleCanopyInst,
+      this.appleFruitInst,
       this.binInst,
       this.binLidInst
     );
+  }
+
+  _mergeGeometries(geoms) {
+    const positions = [];
+    const normals = [];
+    const tmp = new THREE.Vector3();
+    for (const g of geoms) {
+      const nonIdx = g.index ? g.toNonIndexed() : g;
+      const pos = nonIdx.attributes.position;
+      const norm = nonIdx.attributes.normal;
+      for (let i = 0; i < pos.count; i++) {
+        tmp.fromBufferAttribute(pos, i);
+        positions.push(tmp.x, tmp.y, tmp.z);
+        normals.push(norm.getX(i), norm.getY(i), norm.getZ(i));
+      }
+      if (nonIdx !== g) nonIdx.dispose();
+      g.dispose();
+    }
+    const merged = new THREE.BufferGeometry();
+    merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    merged.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    return merged;
+  }
+
+  _buildPumpkinSproutGeometry() {
+    const parts = [];
+    const center = new THREE.DodecahedronGeometry(0.32, 0);
+    center.scale(1.15, 0.55, 1.15);
+    center.translate(0, 0.2, 0);
+    parts.push(center);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      const leaf = new THREE.ConeGeometry(0.28, 0.42, 5);
+      leaf.rotateX(Math.PI * 0.44);
+      leaf.rotateY(a);
+      leaf.translate(Math.sin(a) * 0.34, 0.2, Math.cos(a) * 0.34);
+      parts.push(leaf);
+    }
+    return this._mergeGeometries(parts);
+  }
+
+  _buildPumpkinVineGeometry() {
+    const parts = [];
+    const crown = new THREE.DodecahedronGeometry(0.5, 0);
+    crown.scale(1.2, 0.52, 1.2);
+    crown.translate(0, 0.24, 0);
+    parts.push(crown);
+    const leafSpots = [
+      [0.62, 0.22, 0.35],
+      [-0.64, 0.2, 0.28],
+      [0.18, 0.24, -0.64],
+      [-0.4, 0.18, -0.52],
+      [0.48, 0.17, -0.35],
+      [0, 0.22, 0.68],
+    ];
+    for (const [lx, ly, lz] of leafSpots) {
+      const leaf = new THREE.DodecahedronGeometry(0.34, 0);
+      leaf.scale(1.1, 0.45, 0.95);
+      leaf.translate(lx, ly, lz);
+      parts.push(leaf);
+    }
+    return this._mergeGeometries(parts);
+  }
+
+  _buildPumpkinFruitGeometry() {
+    const parts = [];
+    const core = new THREE.DodecahedronGeometry(0.58, 0);
+    core.scale(1.22, 0.86, 1.18);
+    core.translate(0, 0.48, 0);
+    parts.push(core);
+    const ribA = new THREE.DodecahedronGeometry(0.52, 0);
+    ribA.scale(1.3, 0.8, 0.92);
+    ribA.rotateY(Math.PI / 4);
+    ribA.translate(0, 0.46, 0);
+    parts.push(ribA);
+    return this._mergeGeometries(parts);
+  }
+
+  _buildAppleCanopyGeometry() {
+    const parts = [];
+    const main = new THREE.DodecahedronGeometry(1.12, 0);
+    main.scale(1.08, 0.92, 1.08);
+    main.translate(0, 2.55, 0);
+    parts.push(main);
+    const puffSpots = [
+      [0.58, 2.38, 0.42, 0.72],
+      [-0.62, 2.42, 0.34, 0.7],
+      [0.05, 2.44, -0.62, 0.74],
+      [0, 3.12, 0, 0.68],
+    ];
+    for (const [x, y, z, r] of puffSpots) {
+      const puff = new THREE.DodecahedronGeometry(r, 0);
+      puff.translate(x, y, z);
+      parts.push(puff);
+    }
+    return this._mergeGeometries(parts);
+  }
+
+  _buildAppleClusterGeometry() {
+    const parts = [];
+    const spots = [
+      [0.72, 2.28, 0.78],
+      [-0.78, 2.38, 0.68],
+      [0.64, 2.66, -0.78],
+      [-0.6, 2.18, -0.72],
+      [0.12, 3.05, 0.76],
+    ];
+    for (const [x, y, z] of spots) {
+      const apple = new THREE.IcosahedronGeometry(0.2, 0);
+      apple.translate(x, y, z);
+      parts.push(apple);
+    }
+    return this._mergeGeometries(parts);
   }
 
   _buildWheatClusterGeometry() {
@@ -281,6 +508,34 @@ export class TileGridSystem {
         watered: false,
       });
     }
+    // Demo Pumpkin Patch (vine on [-3,3] + ripe adjacent pumpkin fruit on [-2,3] + empty tilled [-3,4])
+    this.tiles.set(tileKey(-3, 3), {
+      floor: 'tilled_soil',
+      obj: 'pumpkin',
+      stage: 2,
+      watered: false,
+      meta: { fruitKey: tileKey(-2, 3) },
+    });
+    this.tiles.set(tileKey(-2, 3), {
+      floor: 'tilled_soil',
+      obj: 'pumpkin_fruit',
+      stage: 2,
+      watered: false,
+      meta: { parentKey: tileKey(-3, 3) },
+    });
+    this.tiles.set(tileKey(-3, 4), {
+      floor: 'tilled_soil',
+      obj: null,
+      stage: 0,
+      watered: false,
+    });
+    // Demo Fruiting Apple Tree with clear 3x3 orchard spacing
+    this.tiles.set(tileKey(0, 3), {
+      floor: null,
+      obj: 'apple_tree',
+      stage: 3,
+      watered: false,
+    });
     this.rebuildVisuals();
   }
 
@@ -294,6 +549,7 @@ export class TileGridSystem {
             obj: v.obj || null,
             stage: Number(v.stage || 0),
             watered: Boolean(v.watered),
+            meta: v.meta && typeof v.meta === 'object' ? { ...v.meta } : null,
           });
         }
       }
@@ -308,7 +564,9 @@ export class TileGridSystem {
     const out = {};
     for (const [k, v] of this.tiles.entries()) {
       if (v.floor || v.obj) {
-        out[k] = { floor: v.floor, obj: v.obj, stage: v.stage || 0 };
+        const entry = { floor: v.floor, obj: v.obj, stage: v.stage || 0 };
+        if (v.meta && Object.keys(v.meta).length > 0) entry.meta = v.meta;
+        out[k] = entry;
       }
     }
     return out;
@@ -359,6 +617,43 @@ export class TileGridSystem {
       list.push({ type: 'box', x: wx, z: wz, halfW: 0.92, halfD: 0.74, yaw: 0 });
     }
     return list;
+  }
+
+  getTreeColliders() {
+    const list = [];
+    for (const [k, t] of this.tiles.entries()) {
+      if (t.obj !== 'apple_tree' || t.stage < 2) continue;
+      const [tx, tz] = k.split(',').map(Number);
+      const [wx, wz] = tileToWorldCenter(tx, tz);
+      list.push({ type: 'circle', x: wx, z: wz, radius: 0.42 });
+    }
+    return list;
+  }
+
+  _countNearbyAppleTrees(tx, tz) {
+    let count = 0;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        if (dx === 0 && dz === 0) continue;
+        const n = this.getTile(tx + dx, tz + dz);
+        if (n && n.obj === 'apple_tree') count++;
+      }
+    }
+    return count;
+  }
+
+  _getEmptyCardinalTilledNeighbors(tx, tz) {
+    const out = [];
+    for (const [dx, dz] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]) {
+      const n = this.getTile(tx + dx, tz + dz);
+      if (n && n.floor === 'tilled_soil' && !n.obj) out.push([tx + dx, tz + dz]);
+    }
+    return out;
   }
 
   findNearestShippingBin(pos, maxDist = 3.6) {
@@ -455,6 +750,23 @@ export class TileGridSystem {
       if (existing.obj === 'wheat' && existing.stage >= 2) {
         return { valid: true, mode: 'interact', reason: '황금 밀 수확!' };
       }
+      if (existing.obj === 'pumpkin_fruit') {
+        return { valid: true, mode: 'interact', reason: '달콤 호박 수확!' };
+      }
+      if (existing.obj === 'apple_tree' && existing.stage >= 3) {
+        const spaced = this._countNearbyAppleTrees(tx, tz) === 0;
+        return {
+          valid: true,
+          mode: 'interact',
+          reason: spaced ? '빨간 사과 수확! (3×3 여유 +1 보너스)' : '빨간 사과 수확!',
+        };
+      }
+      if (existing.obj === 'pumpkin') {
+        return { valid: true, mode: 'interact', reason: '호박 덩굴 제거 (열매는 옆 빈 밭에 생성)' };
+      }
+      if (existing.obj === 'apple_tree') {
+        return { valid: true, mode: 'interact', reason: '사과나무 정리 (묘목 회수)' };
+      }
       return { valid: true, mode: 'interact', reason: '타일/작물 철거' };
     }
 
@@ -473,6 +785,52 @@ export class TileGridSystem {
         return { valid: false, mode: 'invalid', reason: '이미 작물이 심어져 있습니다' };
       }
       return { valid: true, mode: 'valid', reason: '밀 씨앗 파종' };
+    }
+
+    if (slotId === 'pumpkin_seed') {
+      if ((inventory?.pumpkin_seed || 0) <= 0) {
+        return { valid: false, mode: 'invalid', reason: '호박 씨앗이 부족합니다 (하나 상점 구매)' };
+      }
+      if (!existing || existing.floor !== 'tilled_soil') {
+        return { valid: false, mode: 'invalid', reason: '먼저 괭이[1]로 경작지를 개간하세요' };
+      }
+      if (existing.obj) {
+        return { valid: false, mode: 'invalid', reason: '이미 작물이 심어져 있습니다' };
+      }
+      const emptyAdj = this._getEmptyCardinalTilledNeighbors(tx, tz).length;
+      return {
+        valid: true,
+        mode: emptyAdj > 0 ? 'valid' : 'warn',
+        reason:
+          emptyAdj > 0
+            ? `호박 파종 (인접 빈 경작지 ${emptyAdj}칸 준비됨)`
+            : '호박 파종 (팁: 옆 칸도 괭이로 비워야 열매 생성)',
+      };
+    }
+
+    if (slotId === 'apple_sapling') {
+      if ((inventory?.apple_sapling || 0) <= 0) {
+        return { valid: false, mode: 'invalid', reason: '사과 묘목이 부족합니다 (하나 상점 구매)' };
+      }
+      if (blockedHub) return { valid: false, mode: 'invalid', reason: '건물 주변에는 심을 수 없습니다' };
+      if (wInfo.submerged || wInfo.groundY < -0.25) {
+        return { valid: false, mode: 'invalid', reason: '물 위에는 나무를 심을 수 없습니다' };
+      }
+      if (slope > WORLD_CONFIG.MAX_TILE_SLOPE_DEG) {
+        return { valid: false, mode: 'invalid', reason: `경사 ${slope.toFixed(0)}° (15° 이하 평지 권장)` };
+      }
+      if (existing && (existing.obj || existing.floor === 'wooden_pier' || existing.floor === 'stone_path')) {
+        return { valid: false, mode: 'invalid', reason: '이미 설치물이나 포장 타일이 있습니다' };
+      }
+      const nearby = this._countNearbyAppleTrees(tx, tz);
+      return {
+        valid: true,
+        mode: nearby === 0 ? 'valid' : 'warn',
+        reason:
+          nearby === 0
+            ? '사과 묘목 식재 (3×3 간격 양호 · 매일 3개 수확)'
+            : `사과 묘목 식재 (주의: 주변 과수 ${nearby}그루 · 3×3 권장)`,
+      };
     }
 
     if (slotId === 'stone_path') {
@@ -567,6 +925,84 @@ export class TileGridSystem {
     }
 
     const targets = this.getTargetTiles(playerPos, playerYaw, slotId, toolLevel);
+    const [ctx, ctz] = targets[0];
+
+    // Special 3x3 spacing guide ring when planting apple saplings
+    if (slotId === 'apple_sapling') {
+      const primaryEv = this.evaluateTileAction(ctx, ctz, slotId, inventory);
+      const [pwx, pwz] = tileToWorldCenter(ctx, ctz);
+      let cellIdx = 0;
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -1; dz <= 1; dz++) {
+          const cell = this.cursorCells[cellIdx++];
+          const tx = ctx + dx;
+          const tz = ctz + dz;
+          const [wx, wz] = tileToWorldCenter(tx, tz);
+          const groundY = Math.max(this.terrain.getGroundHeight(wx, wz), -0.82);
+          cell.group.position.set(wx, groundY, wz);
+          cell.group.visible = true;
+          if (dx === 0 && dz === 0) {
+            if (!primaryEv.valid) {
+              cell.fillMat.color.setHex(0xe85a5a);
+              cell.lineMat.color.setHex(0xff9494);
+            } else if (primaryEv.mode === 'warn') {
+              cell.fillMat.color.setHex(0xffb74d);
+              cell.lineMat.color.setHex(0xffe082);
+            } else {
+              cell.fillMat.color.setHex(0x4ef09c);
+              cell.lineMat.color.setHex(0xa8ffd2);
+            }
+            cell.fillMat.opacity = 0.28;
+            cell.lineMat.opacity = 0.95;
+          } else {
+            const n = this.getTile(tx, tz);
+            const hasTree = Boolean(n && n.obj === 'apple_tree');
+            cell.fillMat.color.setHex(hasTree ? 0xff9800 : 0x6cd8ff);
+            cell.lineMat.color.setHex(hasTree ? 0xffcc80 : 0x99e8ff);
+            cell.fillMat.opacity = hasTree ? 0.3 : 0.11;
+            cell.lineMat.opacity = hasTree ? 0.85 : 0.45;
+          }
+        }
+      }
+      return { tx: ctx, tz: ctz, wx: pwx, wz: pwz, ...primaryEv };
+    }
+
+    // Special adjacent empty-tilled-soil fruit preview when planting pumpkin seeds
+    if (slotId === 'pumpkin_seed') {
+      const primaryEv = this.evaluateTileAction(ctx, ctz, slotId, inventory);
+      const [pwx, pwz] = tileToWorldCenter(ctx, ctz);
+      for (const c of this.cursorCells) c.group.visible = false;
+
+      const centerCell = this.cursorCells[0];
+      centerCell.group.position.set(pwx, Math.max(this.terrain.getGroundHeight(pwx, pwz), -0.82), pwz);
+      centerCell.group.visible = true;
+      if (!primaryEv.valid) {
+        centerCell.fillMat.color.setHex(0xe85a5a);
+        centerCell.lineMat.color.setHex(0xff9494);
+      } else if (primaryEv.mode === 'warn') {
+        centerCell.fillMat.color.setHex(0xffb74d);
+        centerCell.lineMat.color.setHex(0xffe082);
+      } else {
+        centerCell.fillMat.color.setHex(0x4ef09c);
+        centerCell.lineMat.color.setHex(0xa8ffd2);
+      }
+      centerCell.fillMat.opacity = 0.28;
+      centerCell.lineMat.opacity = 0.95;
+
+      const adj = this._getEmptyCardinalTilledNeighbors(ctx, ctz);
+      adj.slice(0, 4).forEach(([ax, az], idx) => {
+        const acell = this.cursorCells[idx + 1];
+        const [awx, awz] = tileToWorldCenter(ax, az);
+        acell.group.position.set(awx, Math.max(this.terrain.getGroundHeight(awx, awz), -0.82), awz);
+        acell.group.visible = true;
+        acell.fillMat.color.setHex(0xffab40);
+        acell.lineMat.color.setHex(0xffd180);
+        acell.fillMat.opacity = 0.16;
+        acell.lineMat.opacity = 0.65;
+      });
+      return { tx: ctx, tz: ctz, wx: pwx, wz: pwz, ...primaryEv };
+    }
+
     let primaryEval = null;
 
     for (let i = 0; i < this.cursorCells.length; i++) {
@@ -591,6 +1027,8 @@ export class TileGridSystem {
 
       cell.group.position.set(wx, y, wz);
       cell.group.visible = true;
+      cell.fillMat.opacity = 0.24;
+      cell.lineMat.opacity = 0.95;
 
       if (ev.mode === 'valid') {
         cell.fillMat.color.setHex(0x4ef09c);
@@ -606,15 +1044,31 @@ export class TileGridSystem {
     return primaryEval;
   }
 
+  _isRipeHarvestable(tile) {
+    if (!tile) return false;
+    return (
+      (tile.obj === 'wheat' && tile.stage >= 2) ||
+      tile.obj === 'pumpkin_fruit' ||
+      (tile.obj === 'apple_tree' && tile.stage >= 3)
+    );
+  }
+
   /**
    * Executes tile action on one or more tiles. Returns summary object for SFX/VFX/Inventory.
    */
   applyAction(targets, slotId, inventory) {
     let actedCount = 0;
     let harvestedWheat = 0;
+    const harvested = { wheat: 0, pumpkin: 0, apple: 0 };
     let refundedItem = null;
     let lastReason = '';
     const changedCenters = [];
+
+    // Protect perennial vines/trees & growing crops during area scythe swings when ripe crops exist!
+    const hasRipeInArea =
+      slotId === 'scythe' &&
+      targets.length > 1 &&
+      targets.some(([tx, tz]) => this._isRipeHarvestable(this.getTile(tx, tz)));
 
     for (const [tx, tz] of targets) {
       const ev = this.evaluateTileAction(tx, tz, slotId, inventory);
@@ -627,8 +1081,12 @@ export class TileGridSystem {
       const existing = this.tiles.get(key);
       const [wx, wz] = tileToWorldCenter(tx, tz);
 
+      if (slotId === 'scythe' && hasRipeInArea && !this._isRipeHarvestable(existing)) {
+        continue;
+      }
+
       if (slotId === 'hoe') {
-        this.tiles.set(key, { floor: 'tilled_soil', obj: null, stage: 0, watered: false });
+        this.tiles.set(key, { floor: 'tilled_soil', obj: null, stage: 0, watered: false, meta: null });
         actedCount++;
         changedCenters.push([wx, wz]);
       } else if (slotId === 'wheat_seed') {
@@ -636,18 +1094,39 @@ export class TileGridSystem {
         inventory.wheat_seed -= 1;
         existing.obj = 'wheat';
         existing.stage = 0;
+        existing.meta = null;
+        actedCount++;
+        changedCenters.push([wx, wz]);
+      } else if (slotId === 'pumpkin_seed') {
+        if ((inventory.pumpkin_seed || 0) <= 0) break;
+        inventory.pumpkin_seed -= 1;
+        existing.obj = 'pumpkin';
+        existing.stage = 0;
+        existing.meta = {};
+        actedCount++;
+        changedCenters.push([wx, wz]);
+      } else if (slotId === 'apple_sapling') {
+        if ((inventory.apple_sapling || 0) <= 0) break;
+        inventory.apple_sapling -= 1;
+        this.tiles.set(key, {
+          floor: existing?.floor === 'tilled_soil' ? 'tilled_soil' : null,
+          obj: 'apple_tree',
+          stage: 0,
+          watered: false,
+          meta: null,
+        });
         actedCount++;
         changedCenters.push([wx, wz]);
       } else if (slotId === 'stone_path') {
         if ((inventory.stone_path || 0) <= 0) break;
         inventory.stone_path -= 1;
-        this.tiles.set(key, { floor: 'stone_path', obj: null, stage: 0, watered: false });
+        this.tiles.set(key, { floor: 'stone_path', obj: null, stage: 0, watered: false, meta: null });
         actedCount++;
         changedCenters.push([wx, wz]);
       } else if (slotId === 'wooden_pier') {
         if ((inventory.wooden_pier || 0) <= 0) break;
         inventory.wooden_pier -= 1;
-        this.tiles.set(key, { floor: 'wooden_pier', obj: null, stage: 0, watered: false });
+        this.tiles.set(key, { floor: 'wooden_pier', obj: null, stage: 0, watered: false, meta: null });
         actedCount++;
         changedCenters.push([wx, wz]);
       } else if (slotId === 'shipping_bin') {
@@ -658,6 +1137,7 @@ export class TileGridSystem {
           obj: 'shipping_bin',
           stage: 0,
           watered: false,
+          meta: null,
         });
         actedCount++;
         changedCenters.push([wx, wz]);
@@ -665,7 +1145,35 @@ export class TileGridSystem {
         if (existing.obj === 'wheat' && existing.stage >= 2) {
           existing.obj = null;
           existing.stage = 0;
+          existing.meta = null;
           harvestedWheat += 2;
+          harvested.wheat += 2;
+          actedCount++;
+          changedCenters.push([wx, wz]);
+        } else if (existing.obj === 'pumpkin_fruit') {
+          existing.obj = null;
+          existing.stage = 0;
+          existing.meta = null;
+          harvested.pumpkin += 1;
+          actedCount++;
+          changedCenters.push([wx, wz]);
+        } else if (existing.obj === 'apple_tree' && existing.stage >= 3) {
+          const spaced = this._countNearbyAppleTrees(tx, tz) === 0;
+          const qty = spaced ? 3 : 2;
+          existing.stage = 2; // Perennial stays mature and fruits again tomorrow!
+          harvested.apple += qty;
+          actedCount++;
+          changedCenters.push([wx, wz]);
+        } else if (existing.obj === 'apple_tree') {
+          if (existing.floor) {
+            existing.obj = null;
+            existing.stage = 0;
+            existing.meta = null;
+          } else {
+            this.tiles.delete(key);
+          }
+          inventory.apple_sapling = (inventory.apple_sapling || 0) + 1;
+          refundedItem = '사과 묘목';
           actedCount++;
           changedCenters.push([wx, wz]);
         } else if (existing.obj === 'shipping_bin') {
@@ -677,6 +1185,7 @@ export class TileGridSystem {
         } else if (existing.obj) {
           existing.obj = null;
           existing.stage = 0;
+          existing.meta = null;
           actedCount++;
           changedCenters.push([wx, wz]);
         } else {
@@ -698,37 +1207,92 @@ export class TileGridSystem {
       this.rebuildVisuals();
     }
 
-    return { actedCount, harvestedWheat, refundedItem, lastReason, changedCenters };
+    return { actedCount, harvestedWheat, harvested, refundedItem, lastReason, changedCenters };
   }
 
   /**
-   * Called at midday (~13:12): freshly planted wheat visibly sprouts (stage 0 -> 1).
+   * Called at midday (~13:12): freshly planted wheat, pumpkin vines & apple saplings visibly sprout.
    */
   advanceMidday() {
-    let changed = 0;
+    let wheatSprouts = 0;
+    let pumpkinSprouts = 0;
+    let appleSprouts = 0;
     for (const t of this.tiles.values()) {
       if (t.floor === 'tilled_soil' && t.obj === 'wheat' && t.stage === 0) {
         t.stage = 1;
-        changed++;
+        wheatSprouts++;
+      } else if (t.floor === 'tilled_soil' && t.obj === 'pumpkin' && t.stage === 0) {
+        t.stage = 1;
+        pumpkinSprouts++;
+      } else if (t.obj === 'apple_tree' && t.stage === 0) {
+        t.stage = 1;
+        appleSprouts++;
       }
     }
-    if (changed > 0) this.rebuildVisuals();
-    return changed;
+    const total = wheatSprouts + pumpkinSprouts + appleSprouts;
+    if (total > 0) this.rebuildVisuals();
+    return { wheatSprouts, pumpkinSprouts, appleSprouts, total };
   }
 
   /**
-   * Called on Sleep / New Day: wheat reaches ripe harvestable stage (1-day fast turnaround per AGENTS.md!).
+   * Called on Sleep / New Day:
+   *  - Wheat ripens in 1 day.
+   *  - Pumpkin vines mature -> each mature vine spawns 1 'pumpkin_fruit' on an empty adjacent tilled tile!
+   *  - Apple trees mature (0/1 -> 2) and mature perennial trees bear red apples every day (2 -> 3)!
    */
-  advanceDay() {
-    let ripened = 0;
-    for (const t of this.tiles.values()) {
+  advanceDay(day = 1) {
+    let ripenedWheat = 0;
+    let spawnedPumpkins = 0;
+    let fruitingApples = 0;
+    let maturedApples = 0;
+
+    // 1. Advance wheat & apple tree stages, mature pumpkin vines
+    const maturePumpkins = [];
+    for (const [k, t] of this.tiles.entries()) {
       if (t.floor === 'tilled_soil' && t.obj === 'wheat' && t.stage < 2) {
         t.stage = 2;
-        ripened++;
+        ripenedWheat++;
+      } else if (t.floor === 'tilled_soil' && t.obj === 'pumpkin') {
+        if (t.stage < 2) t.stage = 2;
+        maturePumpkins.push([k, t]);
+      } else if (t.obj === 'apple_tree') {
+        if (t.stage < 2) {
+          t.stage = 2;
+          maturedApples++;
+        } else if (t.stage === 2) {
+          t.stage = 3;
+          fruitingApples++;
+        }
       }
     }
-    if (ripened > 0) this.rebuildVisuals();
-    return ripened;
+
+    // 2. Mature pumpkin vines spawn 1 fruit on an empty adjacent tilled tile (if not already linked to one)
+    for (const [k, vine] of maturePumpkins) {
+      const prevFruitKey = vine.meta?.fruitKey;
+      const prevFruit = prevFruitKey ? this.tiles.get(prevFruitKey) : null;
+      if (prevFruit && prevFruit.obj === 'pumpkin_fruit') {
+        continue; // Already has an unharvested pumpkin fruit
+      }
+      const [tx, tz] = k.split(',').map(Number);
+      const adj = this._getEmptyCardinalTilledNeighbors(tx, tz);
+      if (adj.length === 0) continue;
+      const pickIdx = Math.abs(tx * 3 + tz * 5 + day) % adj.length;
+      const [ntx, ntz] = adj[pickIdx];
+      const targetKey = tileKey(ntx, ntz);
+      this.tiles.set(targetKey, {
+        floor: 'tilled_soil',
+        obj: 'pumpkin_fruit',
+        stage: 2,
+        watered: false,
+        meta: { parentKey: k },
+      });
+      vine.meta = { ...(vine.meta || {}), fruitKey: targetKey };
+      spawnedPumpkins++;
+    }
+
+    const total = ripenedWheat + spawnedPumpkins + fruitingApples + maturedApples;
+    if (total > 0) this.rebuildVisuals();
+    return { ripenedWheat, spawnedPumpkins, fruitingApples, maturedApples, total };
   }
 
   rebuildVisuals() {
@@ -740,6 +1304,12 @@ export class TileGridSystem {
     let cSeed = 0;
     let cSprout = 0;
     let cRipe = 0;
+    let cPkSeed = 0;
+    let cPkSprout = 0;
+    let cPkVine = 0;
+    let cPkFruit = 0;
+    let cApple = 0;
+    let cAppleFruit = 0;
     let cBin = 0;
 
     for (const [k, t] of this.tiles.entries()) {
@@ -787,6 +1357,41 @@ export class TileGridSystem {
         } else if (t.stage >= 2 && cRipe < MAX_INSTANCES) {
           this.wheatRipeInst.setMatrixAt(cRipe++, d.matrix);
         }
+      } else if (t.obj === 'pumpkin') {
+        const cropY = groundY + 0.11;
+        d.position.set(wx, cropY, wz);
+        d.rotation.set(0, Math.abs(tx * 13 + tz * 29) % 6, 0);
+        d.scale.set(1, 1, 1);
+        d.updateMatrix();
+        if (t.stage <= 0 && cPkSeed < 512) {
+          this.pumpkinSeedInst.setMatrixAt(cPkSeed++, d.matrix);
+        } else if (t.stage === 1 && cPkSprout < 512) {
+          this.pumpkinSproutInst.setMatrixAt(cPkSprout++, d.matrix);
+        } else if (t.stage >= 2 && cPkVine < 512) {
+          this.pumpkinVineInst.setMatrixAt(cPkVine++, d.matrix);
+        }
+      } else if (t.obj === 'pumpkin_fruit' && cPkFruit < 512) {
+        const cropY = groundY + 0.12;
+        d.position.set(wx, cropY, wz);
+        d.rotation.set(0, Math.abs(tx * 7 + tz * 19) % 6, 0);
+        d.scale.set(1, 1, 1);
+        d.updateMatrix();
+        this.pumpkinFruitInst.setMatrixAt(cPkFruit, d.matrix);
+        this.pumpkinStemInst.setMatrixAt(cPkFruit, d.matrix);
+        cPkFruit++;
+      } else if (t.obj === 'apple_tree' && cApple < 256) {
+        const baseY = t.floor === 'tilled_soil' ? groundY + 0.11 : groundY;
+        const sc = t.stage <= 0 ? 0.36 : t.stage === 1 ? 0.66 : 1.0;
+        d.position.set(wx, baseY, wz);
+        d.rotation.set(0, Math.abs(tx * 11 + tz * 23) % 6, 0);
+        d.scale.set(sc, sc, sc);
+        d.updateMatrix();
+        this.appleTrunkInst.setMatrixAt(cApple, d.matrix);
+        this.appleCanopyInst.setMatrixAt(cApple, d.matrix);
+        if (t.stage >= 3 && cAppleFruit < 256) {
+          this.appleFruitInst.setMatrixAt(cAppleFruit++, d.matrix);
+        }
+        cApple++;
       } else if (t.obj === 'shipping_bin' && cBin < 128) {
         d.position.set(wx, groundY + 0.1, wz);
         d.rotation.set(0, 0, 0);
@@ -805,6 +1410,14 @@ export class TileGridSystem {
     this.wheatSeedInst.count = cSeed;
     this.wheatSproutInst.count = cSprout;
     this.wheatRipeInst.count = cRipe;
+    this.pumpkinSeedInst.count = cPkSeed;
+    this.pumpkinSproutInst.count = cPkSprout;
+    this.pumpkinVineInst.count = cPkVine;
+    this.pumpkinFruitInst.count = cPkFruit;
+    this.pumpkinStemInst.count = cPkFruit;
+    this.appleTrunkInst.count = cApple;
+    this.appleCanopyInst.count = cApple;
+    this.appleFruitInst.count = cAppleFruit;
     this.binInst.count = cBin;
     this.binLidInst.count = cBin;
 
@@ -815,6 +1428,14 @@ export class TileGridSystem {
     this.wheatSeedInst.instanceMatrix.needsUpdate = true;
     this.wheatSproutInst.instanceMatrix.needsUpdate = true;
     this.wheatRipeInst.instanceMatrix.needsUpdate = true;
+    this.pumpkinSeedInst.instanceMatrix.needsUpdate = true;
+    this.pumpkinSproutInst.instanceMatrix.needsUpdate = true;
+    this.pumpkinVineInst.instanceMatrix.needsUpdate = true;
+    this.pumpkinFruitInst.instanceMatrix.needsUpdate = true;
+    this.pumpkinStemInst.instanceMatrix.needsUpdate = true;
+    this.appleTrunkInst.instanceMatrix.needsUpdate = true;
+    this.appleCanopyInst.instanceMatrix.needsUpdate = true;
+    this.appleFruitInst.instanceMatrix.needsUpdate = true;
     this.binInst.instanceMatrix.needsUpdate = true;
     this.binLidInst.instanceMatrix.needsUpdate = true;
   }
