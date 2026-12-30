@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""
+Automated verification for TownLife (static JS syntax check + Playwright headless runtime check).
+
+Usage:
+  python3 scripts/verify_game.py --quick
+  python3 scripts/verify_game.py --label cycle_1 --out loop_logs/cycle_1_verify.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import functools
+import http.server
+import json
+import socketserver
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from typing import Any
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+SCREENSHOT_DIR = PROJECT_ROOT / "loop_logs" / "screenshots"
+
+
+def check_js_syntax() -> dict[str, Any]:
+    js_files = sorted((PROJECT_ROOT / "src").rglob("*.js"))
+    failures: list[dict[str, str]] = []
+    for path in js_files:
+        proc = subprocess.run(
+            ["node", "--check", str(path)],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            failures.append(
+                {
+                    "file": str(path.relative_to(PROJECT_ROOT)),
+                    "error": (proc.stderr or proc.stdout).strip()[:800],
+                }
+            )
+    return {
+        "checked_files": len(js_files),
+        "ok": len(failures) == 0,
+        "failures": failures,
+    }
+
+
+class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, format: str, *args: Any) -> None:
+        return
+
+
+class ReusableTCPServer(socketserver.TCPServer):
+    allow_reuse_address = True
+
+
+def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as exc:
+        return {"ok": False, "skipped": True, "reason": f"Playwright import failed: {exc}"}
+
+    SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
+    handler = functools.partial(QuietHandler, directory=str(PROJECT_ROOT))
+    httpd = ReusableTCPServer(("127.0.0.1", 0), handler)
+    port = httpd.server_address[1]
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+
+    url = f"http://127.0.0.1:{port}/index.html"
+    report: dict[str, Any] = {
+        "ok": True,
+        "url": url,
+        "desktop": {},
+        "mobile": {},
+        "local_http_errors": [],
+        "external_network_notes": [],
+    }
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(
+                headless=True,
+                args=[
+                    "--use-gl=angle",
+                    "--use-angle=swiftshader",
+                    "--enable-webgl",
+                    "--ignore-gpu-blocklist",
+                    "--no-sandbox",
+                ],
+            )
+
+            for mode_name, viewport in [
+                ("desktop", {"width": 1280, "height": 720}),
+                ("mobile", {"width": 844, "height": 390}),
+            ]:
+                context = browser.new_context(viewport=viewport)
+                page = context.new_page()
+
+                console_errors: list[str] = []
+                page_errors: list[str] = []
+                local_failed: list[str] = []
+                external_failed: list[str] = []
+
+                def on_console(msg: Any) -> None:
+                    if msg.type == "error":
+                        console_errors.append(msg.text[:400])
+
+                def on_pageerror(err: Any) -> None:
+                    page_errors.append(str(err)[:400])
+
+                def on_response(resp: Any) -> None:
+                    if resp.status >= 400:
+                        entry = f"{resp.status} {resp.url}"
+                        if "127.0.0.1" in resp.url:
+                            local_failed.append(entry)
+                        else:
+                            external_failed.append(entry)
+
+                def on_requestfailed(req: Any) -> None:
+                    entry = f"FAILED {req.url} ({req.failure})"
+                    if "127.0.0.1" in req.url:
+                        local_failed.append(entry)
+                    else:
+                        external_failed.append(entry)
+
+                page.on("console", on_console)
+                page.on("pageerror", on_pageerror)
+                page.on("response", on_response)
+                page.on("requestfailed", on_requestfailed)
+
+                page.goto(url, wait_until="domcontentloaded", timeout=20000)
+                page.wait_for_timeout(wait_ms)
+
+                metrics = page.evaluate(
+                    """() => {
+                        const canvas = document.getElementById('game-canvas');
+                        const rect = canvas ? canvas.getBoundingClientRect() : null;
+                        const textOf = (id) => {
+                            const el = document.getElementById(id);
+                            return el ? el.textContent.trim() : null;
+                        };
+                        return {
+                            title: document.title,
+                            canvasWidth: rect ? Math.round(rect.width) : 0,
+                            canvasHeight: rect ? Math.round(rect.height) : 0,
+                            overflowX: document.documentElement.scrollWidth > window.innerWidth + 2,
+                            hudGold: textOf('hud-gold'),
+                            hudParcels: textOf('hud-parcels'),
+                            hudDay: textOf('hud-day-text'),
+                            hudTool: textOf('hud-tool-range'),
+                            hotbarCount: document.querySelectorAll('#hotbar .hotbar-slot, .hotbar-slot').length,
+                        };
+                    }"""
+                )
+
+                shot_path = SCREENSHOT_DIR / f"{label}_{mode_name}.png"
+                page.screenshot(path=str(shot_path))
+
+                # Also test opening the World Map modal via button click on desktop
+                map_modal_opened = None
+                if mode_name == "desktop":
+                    try:
+                        btn = page.locator("#btn-map")
+                        if btn.count() > 0:
+                            btn.click(timeout=2000)
+                            page.wait_for_timeout(350)
+                            map_modal_opened = page.evaluate(
+                                """() => {
+                                    const m = document.getElementById('world-map-modal');
+                                    return !!m && !m.classList.contains('hidden');
+                                }"""
+                            )
+                            map_shot = SCREENSHOT_DIR / f"{label}_map_modal.png"
+                            page.screenshot(path=str(map_shot))
+                            page.keyboard.press("Escape")
+                    except Exception:
+                        map_modal_opened = False
+
+                # Distinguish CDN offline errors (e.g. sandboxed network) from local JS/asset errors
+                cdn_offline = len(local_failed) == 0 and any(
+                    "cdn.jsdelivr.net" in e for e in external_failed
+                )
+                non_cdn_console_errors = [
+                    e
+                    for e in console_errors
+                    if "cdn.jsdelivr.net" not in e
+                    and "ERR_NAME_NOT_RESOLVED" not in e
+                    and not (cdn_offline and "ERR_INTERNET_DISCONNECTED" in e)
+                ]
+                mode_ok = (
+                    len(page_errors) == 0
+                    and len(local_failed) == 0
+                    and len(non_cdn_console_errors) == 0
+                    and metrics["canvasWidth"] > 0
+                    and metrics["canvasHeight"] > 0
+                )
+
+                report[mode_name] = {
+                    "ok": mode_ok,
+                    "cdn_offline": cdn_offline,
+                    "metrics": metrics,
+                    "map_modal_opened": map_modal_opened,
+                    "screenshot": str(shot_path.relative_to(PROJECT_ROOT)),
+                    "console_errors": console_errors,
+                    "non_cdn_console_errors": non_cdn_console_errors,
+                    "page_errors": page_errors,
+                }
+                report["local_http_errors"].extend(local_failed)
+                report["external_network_notes"].extend(external_failed)
+
+                if not mode_ok:
+                    report["ok"] = False
+
+                context.close()
+
+            browser.close()
+    except Exception as exc:
+        report["ok"] = False
+        report["fatal_error"] = str(exc)
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+    return report
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Verify TownLife JS syntax and browser runtime health.")
+    parser.add_argument("--quick", action="store_true", help="Run only static JS syntax checks (fast, no browser)")
+    parser.add_argument("--label", default="manual", help="Label prefix for saved screenshots")
+    parser.add_argument("--wait-ms", type=int, default=2500, help="Wait ms after page load before inspecting")
+    parser.add_argument("--out", default="", help="Optional path to write JSON report")
+    args = parser.parse_args()
+
+    syntax = check_js_syntax()
+    result: dict[str, Any] = {
+        "ok": syntax["ok"],
+        "syntax": syntax,
+        "browser": None,
+    }
+
+    if not args.quick and syntax["ok"]:
+        browser = run_browser_check(label=args.label, wait_ms=args.wait_ms)
+        result["browser"] = browser
+        result["ok"] = bool(syntax["ok"] and browser.get("ok", False))
+
+    text = json.dumps(result, ensure_ascii=False, indent=2)
+    if args.out:
+        out_path = Path(args.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(text, encoding="utf-8")
+    print(text)
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
