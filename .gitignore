@@ -1,0 +1,8 @@
+# Python & OS noise
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+
+# Runtime loop logs (keep CHANGELOG_LOOP.md and LOOP_STATE.md tracked!)
+loop_logs/

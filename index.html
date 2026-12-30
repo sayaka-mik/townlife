@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+  />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>TownLife — 3D 개척 · 구획 정리 타이쿤</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="game-root">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- 3D-Projected Floating Resource Gain Text -->
+    <div id="floating-text-layer"></div>
+
+    <!-- Main HUD -->
+    <div id="hud">
+      <!-- Top Left: Gold, Owned Territory, Tool Range & Stone Path Buff -->
+      <div class="top-left-dock">
+        <div class="hud-panel resource-pill">
+          <span class="res-gold" id="hud-gold">180 G</span>
+          <span class="res-sep">·</span>
+          <span class="res-parcel" id="hud-parcels">영토 1/25</span>
+          <span class="res-sep">·</span>
+          <span class="res-tool" id="hud-tool-range">도구 1×1</span>
+        </div>
+        <div class="path-buff-chip hidden" id="hud-path-buff">⚡ 돌길 이속 +35%</div>
+      </div>
+
+      <!-- Top Center: Day/Clock, Daily High-Price Featured Item & Shipping Bin Status -->
+      <div class="top-center">
+        <div class="day-time-chip phase-day" id="hud-day-chip">
+          <span class="day-icon" id="hud-day-icon">☀</span>
+          <span class="day-label" id="hud-day-text">Day 1 · 낮 07:55</span>
+          <span class="day-sep">·</span>
+          <span class="featured-pill" id="hud-featured-pill">오늘 시세 1.5×: 밀</span>
+          <span class="day-sep">·</span>
+          <span class="ship-pill" id="hud-ship-pill">출하함 비어있음</span>
+        </div>
+      </div>
+
+      <!-- Top Right: Unified Quick Action Toolbar -->
+      <div class="top-right-dock">
+        <div class="quick-toolbar" id="quick-toolbar">
+          <button class="util-btn accent-util" id="btn-map" type="button" title="영토 지도 (M)">
+            <svg class="util-svg" viewBox="0 0 24 24"><path d="M9 4L3 6.5v13l6-2.5 6 2.5 6-2.5v-13L15 6.5 9 4zm0 2.2l6 2.5v9.1l-6-2.5V6.2z"/></svg>
+            <span class="util-label">지도</span>
+          </button>
+          <div class="util-divider"></div>
+          <button class="util-btn compact-util" id="btn-zoom-in" type="button" title="확대">
+            <span class="util-icon">+</span>
+            <span class="util-label">확대</span>
+          </button>
+          <button class="util-btn compact-util" id="btn-zoom-out" type="button" title="축소">
+            <span class="util-icon">−</span>
+            <span class="util-label">축소</span>
+          </button>
+          <button class="util-btn compact-util" id="btn-fullscreen" type="button" title="전체화면">
+            <svg class="util-svg" viewBox="0 0 24 24"><path d="M4 9V4h5v2H6v3H4zm11-5h5v5h-2V6h-3V4zM4 15h2v3h3v2H4v-5zm14 3v-3h2v5h-5v-2h3z"/></svg>
+            <span class="util-label">전체</span>
+          </button>
+          <button class="util-btn compact-util" id="btn-bgm" type="button" title="음악 토글 (B)">
+            <span class="util-icon">♪</span>
+            <span class="util-label">음악</span>
+          </button>
+          <button class="util-btn compact-util" id="btn-camera-settings" type="button" title="시점 반전 설정">
+            <svg class="util-svg" viewBox="0 0 24 24"><path d="M12 8.5A3.5 3.5 0 1 0 15.5 12 3.5 3.5 0 0 0 12 8.5zm8.9 3.5a7.4 7.4 0 0 0-.1-1.2l2-1.5-2-3.4-2.4 1a7.4 7.4 0 0 0-2-.9L16 3.5h-4l-.4 2.5a7.4 7.4 0 0 0-2 .9l-2.4-1-2 3.4 2 1.5a7.4 7.4 0 0 0 0 2.4l-2 1.5 2 3.4 2.4-1a7.4 7.4 0 0 0 2 .9l.4 2.5h4l.4-2.5a7.4 7.4 0 0 0 2-.9l2.4 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/></svg>
+            <span class="util-label">시점</span>
+          </button>
+          <button class="util-btn compact-util" id="btn-touch-toggle" type="button" title="모바일 터치 패드 전환">
+            <svg class="util-svg" viewBox="0 0 24 24"><path d="M6 7h12a4 4 0 0 1 4 4v3a4 4 0 0 1-4 4h-1.8l-2-2H9.8l-2 2H6a4 4 0 0 1-4-4v-3a4 4 0 0 1 4-4zm2 3v2H6v2h2v2h2v-2h2v-2h-2v-2H8zm7.5 1a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4zm2.5 2.4a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"/></svg>
+            <span class="util-label">패드</span>
+          </button>
+          <button class="util-btn compact-util" id="btn-hud-collapse" type="button" title="상단 HUD 접기">
+            <span class="util-icon">▲</span>
+            <span class="util-label">접기</span>
+          </button>
+        </div>
+
+        <!-- Camera Axis Invert Popover -->
+        <div class="hud-panel camera-settings-popover hidden" id="camera-settings-popover">
+          <div class="cam-pop-head">
+            <span>시점 조작 방향 설정</span>
+            <button class="cam-pop-close" id="cam-pop-close" type="button">✕</button>
+          </div>
+          <div class="cam-pop-group">
+            <div class="cam-pop-group-title">데스크톱 마우스 (PC)</div>
+            <label class="cam-toggle-row">
+              <span>마우스 좌우 반전 (X)</span>
+              <input type="checkbox" id="opt-mouse-inv-x" />
+            </label>
+            <label class="cam-toggle-row">
+              <span>마우스 상하 반전 (Y)</span>
+              <input type="checkbox" id="opt-mouse-inv-y" />
+            </label>
+          </div>
+          <div class="cam-pop-group">
+            <div class="cam-pop-group-title">모바일 터치 드래그</div>
+            <label class="cam-toggle-row">
+              <span>터치 좌우 반전 (X)</span>
+              <input type="checkbox" id="opt-touch-inv-x" />
+            </label>
+            <label class="cam-toggle-row">
+              <span>터치 상하 반전 (Y)</span>
+              <input type="checkbox" id="opt-touch-inv-y" />
+            </label>
+          </div>
+        </div>
+
+        <div class="hud-panel desktop-legend-chip">
+          <div class="legend-keys">
+            <span><span class="keycap">WASD</span> 이동</span>
+            <span><span class="keycap">LMB/E</span> 사용·배치</span>
+            <span><span class="keycap">F</span> 대화·수면·출하</span>
+            <span><span class="keycap">1-7</span> 도구</span>
+          </div>
+          <div class="bgm-status" id="hud-bgm-status">♪ BGM 대기 (클릭 시작)</div>
+        </div>
+      </div>
+
+      <!-- Mini Dock when Top HUD Collapsed -->
+      <div class="hud-collapsed-dock" id="hud-collapsed-dock">
+        <button class="mini-dock-btn accent" id="btn-mini-map" type="button">지도</button>
+        <button class="mini-dock-btn" id="btn-hud-expand" type="button">▼ UI</button>
+      </div>
+
+      <div class="toast-stack" id="toast-stack"></div>
+
+      <!-- Desktop Pointer Lock Guide Banner -->
+      <div class="pointer-lock-banner" id="pointer-lock-banner">
+        <div class="pl-title">화면을 클릭해 개척 시작 (마우스 시점 고정)</div>
+        <div class="pl-sub">1~7 도구 선택 · LMB/E 개간·파종·설치 · F NPC 상점/침대 수면/출하함 · 우상단 [패드]로 터치 전환</div>
+      </div>
+
+      <!-- Bottom Center: Interact Prompt, Tile Status Hint & 7-Slot Hotbar -->
+      <div class="bottom-center">
+        <button class="interact-prompt hidden" id="interact-prompt" type="button">
+          <span class="keycap">F</span>
+          <span id="interact-prompt-text">상호작용</span>
+        </button>
+
+        <div class="cursor-hint-pill" id="cursor-hint-pill"></div>
+        <div class="hotbar" id="hotbar" role="toolbar" aria-label="도구 및 타일 핫바"></div>
+      </div>
+
+      <!-- Mobile Touch Controls Layer -->
+      <div class="mobile-controls-layer" id="mobile-controls-layer">
+        <div class="mobile-joystick-zone" id="mobile-joystick-zone" aria-label="이동 조이스틱">
+          <div class="joystick-base" id="joystick-base">
+            <span class="joy-dir joy-n">▲</span>
+            <span class="joy-dir joy-s">▼</span>
+            <span class="joy-dir joy-w">◀</span>
+            <span class="joy-dir joy-e">▶</span>
+            <div class="joystick-knob" id="joystick-knob"></div>
+          </div>
+        </div>
+
+        <button class="mobile-interact-btn hidden" id="btn-interact-float" type="button">
+          <span class="m-interact-icon">✦</span>
+          <span id="btn-interact-float-label">상호작용</span>
+        </button>
+
+        <div class="mobile-action-cluster">
+          <button class="m-btn m-btn-use" id="btn-mobile-use" type="button" aria-label="도구 사용 및 배치">
+            <svg class="m-use-svg" viewBox="0 0 24 24"><path fill="#ffe89e" d="M13.5 3.5l7 4.2-2.2 3.3-4.3-2.5L13.5 3.5z"/><path fill="#d4a36a" d="M14.2 6.8l2 1.2L7.2 21l-2.1-1.3z"/></svg>
+            <span class="m-btn-label">사용·배치</span>
+          </button>
+          <button class="m-btn m-btn-jump" id="btn-mobile-jump" type="button" aria-label="점프">
+            <span class="m-btn-icon">▲</span>
+            <span class="m-btn-label">점프</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Cozy Sleep Transition Overlay -->
+      <div class="sleep-overlay" id="sleep-overlay">
+        <div class="sleep-moon">☾</div>
+        <div class="sleep-title" id="sleep-title">편안히 잠들었습니다...</div>
+        <div class="sleep-sub" id="sleep-sub">내일 아침 작물이 자라고 출하 정산이 진행됩니다</div>
+      </div>
+    </div>
+
+    <!-- NPC 2D Standing Illustration Shop / Broker Modal (Horizontal 2-Column Landscape Layout) -->
+    <div class="modal-backdrop hidden" id="npc-modal">
+      <div class="npc-modal-card">
+        <div class="npc-portrait-col">
+          <div class="portrait-stage">
+            <img id="npc-portrait-img" class="portrait-img" src="" alt="NPC 일러스트" />
+            <div id="npc-portrait-fallback" class="portrait-fallback hidden">
+              <svg viewBox="0 0 120 180" aria-hidden="true">
+                <circle cx="60" cy="44" r="24" fill="rgba(255,255,255,0.22)" />
+                <path d="M24 168 C26 112 36 86 60 86 C84 86 94 112 96 168 Z" fill="rgba(255,255,255,0.18)" />
+              </svg>
+              <span>스탠딩 준비 중</span>
+            </div>
+          </div>
+          <div class="npc-speech-box">
+            <div class="npc-identity-row">
+              <strong id="npc-name">하나</strong>
+              <span class="npc-role-pill" id="npc-role">마을 매입상</span>
+            </div>
+            <div class="npc-tier-line" id="npc-tier">거래 등급 Lv.1 · 신입 개척자</div>
+            <p class="npc-speech-text" id="npc-speech"></p>
+          </div>
+        </div>
+
+        <div class="npc-shop-col">
+          <div class="npc-shop-header">
+            <div class="npc-gold-chip">보유 자금 <strong id="npc-modal-gold">180 G</strong></div>
+            <button class="close-btn" id="npc-close-btn" type="button">닫기 [ESC]</button>
+          </div>
+          <div class="npc-shop-scroll" id="npc-shop-content"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- M-key 2D World & Territory Map Modal -->
+    <div class="modal-backdrop hidden" id="world-map-modal">
+      <div class="map-card">
+        <div class="map-header">
+          <div>
+            <div class="map-eyebrow" id="map-seed-label">월드 시드 #202604 · 1,000×1,000 u</div>
+            <h2 class="map-title">개척 영토 지도 [M]</h2>
+          </div>
+          <button class="close-btn" id="map-close-btn" type="button">닫기</button>
+        </div>
+        <div class="map-layout">
+          <div class="map-canvas-wrap">
+            <canvas id="world-map-canvas" width="520" height="520"></canvas>
+          </div>
+          <div class="map-sidebar">
+            <div class="map-coords" id="map-player-coords">위치: (0, 0)</div>
+            <div class="map-legend">
+              <div><span class="dot dot-owned"></span> 소유 구획 (200×200u, 타일 배치 가능)</div>
+              <div><span class="dot dot-locked"></span> 미소유 구획 (세라에게 골드로 해금)</div>
+              <div><span class="dot dot-farm"></span> 개간한 경작지 · 황금 밀</div>
+              <div><span class="dot dot-pier"></span> 설치한 나무 잔교 · 돌길</div>
+              <div><span class="dot dot-hub"></span> 강변 개척 마을 (침대 · NPC 3명)</div>
+            </div>
+            <div class="map-actions">
+              <button class="accent-btn" id="map-home-warp-btn" type="button">강변 마을 거점으로 복귀</button>
+              <button class="secondary-btn" id="map-new-seed-btn" type="button">새 제약 랜덤 시드 생성</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- F3 Debug Overlay -->
+    <div class="debug-overlay hidden" id="debug-overlay">
+      <div class="debug-title">TOWNLIFE DEBUG [F3]</div>
+      <pre id="debug-content"></pre>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

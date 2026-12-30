@@ -1,0 +1,790 @@
+import * as THREE from 'three';
+import { HOTBAR_SLOTS, ITEMS, PLAYER_CONFIG, WORLD_CONFIG } from './config/constants.js';
+import { getPalette } from './config/palettes.js';
+import { TerrainEngine } from './engine/terrain.js';
+import { CollisionSystem } from './engine/collision.js';
+import { AdventureCamera } from './engine/camera.js';
+import { AudioManager } from './engine/audio.js';
+import { DayNightCycle } from './engine/dayNight.js';
+import { RegionManager } from './engine/regionManager.js';
+import { SaveSystem } from './engine/saveSystem.js';
+import { VFXManager } from './engine/vfx.js';
+import { getProceduralTextures } from './engine/proceduralTextures.js';
+import { buildConstrainedWorldMacro } from './world/townWorldMacro.js';
+import { ParcelSystem } from './world/parcelSystem.js';
+import { TileGridSystem } from './world/tileGrid.js';
+import { PropFactory } from './world/propFactory.js';
+import { buildSkylineMountainRing } from './world/skylineRing.js';
+import { Player } from './gameplay/player.js';
+import { OreNodeManager } from './gameplay/oreManager.js';
+import { NpcManager } from './gameplay/npcManager.js';
+import { EconomySystem } from './gameplay/economy.js';
+import { HUD } from './ui/hud.js';
+import { FloatingTextManager } from './ui/floatingNumbers.js';
+import { NpcShopModal } from './ui/npcShopModal.js';
+import { WorldMapModal } from './ui/worldMapModal.js';
+import { MobileControls } from './ui/mobileControls.js';
+import { DebugOverlay } from './ui/debugOverlay.js';
+
+class TownLifeApp {
+  constructor() {
+    this.canvas = document.getElementById('game-canvas');
+    this.bgmStatusEl = document.getElementById('hud-bgm-status');
+    this.saveSystem = new SaveSystem();
+    const saved = this.saveSystem.load();
+
+    this.seed = Number.isFinite(saved?.seed) ? saved.seed : 202604;
+    this.macro = buildConstrainedWorldMacro(this.seed);
+    const palette = getPalette(this.macro.palette);
+
+    // 1. Renderer, Scene, Sky Dome & Floating Origin Root
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    if ('outputColorSpace' in this.renderer && THREE.SRGBColorSpace) {
+      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    }
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.1;
+
+    this.textures = getProceduralTextures();
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(palette.sky);
+    this.scene.fog = new THREE.FogExp2(palette.fogColor, palette.fogDensity);
+    this.skyDome = this._createSkyDome(palette);
+    this.scene.add(this.skyDome);
+
+    this.worldRoot = new THREE.Group();
+    this.scene.add(this.worldRoot);
+    this.renderOrigin = { x: 0, z: 0 };
+
+    this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.25, 650);
+    this._setupLights(palette);
+
+    this.skylineRing = buildSkylineMountainRing(this.macro);
+    this.scene.add(this.skylineRing);
+
+    // 2. Core World, Terrain, Parcels, 2-Layer TileGrid & Streaming
+    this.terrain = new TerrainEngine();
+    this.collision = new CollisionSystem(this.terrain);
+    this.propFactory = new PropFactory();
+    this.vfx = new VFXManager(this.worldRoot);
+    this.audio = new AudioManager();
+    this.floatingText = new FloatingTextManager();
+    this.economy = new EconomySystem();
+    this.economy.loadState(saved?.economy);
+
+    this.regionManager = new RegionManager(this.worldRoot, this.terrain, this.collision, this.propFactory);
+    this.regionManager.initMacroWorld(this.macro);
+
+    this.parcelSystem = new ParcelSystem(this.worldRoot, this.terrain);
+    this.parcelSystem.loadOwned(saved?.ownedParcels);
+
+    this.tileGrid = new TileGridSystem(this.worldRoot, this.terrain, this.parcelSystem, this.macro);
+    this.tileGrid.loadState(saved?.modifiedTiles);
+    this.regionManager.setTileGrid(this.tileGrid);
+    this.terrain.setPierHeightProvider((x, z) => this.tileGrid.getPierDeckHeight(x, z));
+
+    // Cozy Home Bed under cottage porch
+    const bed = this.macro.bedSpot;
+    this.bedMesh = this.propFactory.buildCozyBed(bed, this.terrain.getGroundHeight(bed.x, bed.z));
+    this.worldRoot.add(this.bedMesh);
+
+    // Open-air Ore Nodes & 3 Hub NPCs
+    this.oreManager = new OreNodeManager(this.worldRoot, this.terrain, this.parcelSystem, this.macro);
+    this.oreManager.loadMinedIds(saved?.minedOres);
+
+    this.npcManager = new NpcManager(this.worldRoot, this.terrain, this.camera);
+    this._syncDynamicColliders();
+
+    // 3. Camera & Low-Poly Female Player
+    this.cameraController = new AdventureCamera(this.camera, this.canvas, this.terrain);
+    this.cameraController.applyInvertSettings(saved?.cameraSettings);
+
+    this.player = new Player(
+      this.worldRoot,
+      this.terrain,
+      this.collision,
+      this.cameraController,
+      this.tileGrid,
+      this.audio
+    );
+
+    const startPos =
+      saved?.playerPos && Number.isFinite(saved.playerPos.x) && Number.isFinite(saved.playerPos.z)
+        ? saved.playerPos
+        : this.macro.spawnPoint;
+    this._snapFloatingOrigin(startPos.x, startPos.z);
+    this.regionManager.updateStreaming(startPos.x, startPos.z, true);
+    this.player.teleportTo(startPos.x, startPos.z);
+
+    // 4. Day/Night Cycle + Village Night PointLight
+    this.townPointLight = new THREE.PointLight(0xffc26e, 0, 68, 1.35);
+    this.townPointLight.position.set(-18, this.terrain.getGroundHeight(-18, -26) + 11, -26);
+    this.townPointLight.visible = false;
+    this.worldRoot.add(this.townPointLight);
+
+    this.dayNight = new DayNightCycle({
+      scene: this.scene,
+      skyDome: this.skyDome,
+      sunLight: this.sunLight,
+      hemiLight: this.hemiLight,
+      ambientLight: this.ambientLight,
+      townPointLight: this.townPointLight,
+      onNightFactorChange: (nf) => this.propFactory.setNightGlow(nf),
+      onMiddayTick: () => this._onMiddayTick(),
+      onNewDay: (day, reason) => this._onNewDay(day, reason),
+    });
+    this.dayNight.loadState(saved?.dayNight);
+    if (!saved?.economy?.featuredItemId) {
+      this.economy.refreshDailyFeatured(this.dayNight.day, this.seed);
+    }
+
+    // 5. UI Systems (HUD, Hotbar, NPC Standing Shop Modal, 2D Map, Mobile Controls, F3 Debug)
+    this.activeSlotIdx = 0;
+    this.isSleeping = false;
+    this.input = { forward: false, backward: false, left: false, right: false, analogX: 0, analogY: 0 };
+
+    this.hud = new HUD((idx) => this._selectSlot(idx));
+    this.npcModal = new NpcShopModal(this.economy, this.parcelSystem, {
+      onOpenChange: () => this._syncModalState(),
+      onTransaction: (msg, kind) => {
+        if (kind === 'gold') this.audio.playCoin();
+        else if (kind === 'warn') this.audio.playError();
+        else this.audio.playUiClick();
+        this.hud.showToast(msg, kind);
+        this._persistState();
+      },
+      onParcelUnlocked: (parcel) => {
+        this.audio.playCoin();
+        this.hud.showToast(`영토 해금 완료! [${parcel.name}] 200×200u 개척 가능`, 'gold');
+        this.worldMapModal.invalidateBase();
+        this._persistState();
+      },
+      onNewSeedWorld: () => this._regenerateWithNewSeed(),
+    });
+
+    this.worldMapModal = new WorldMapModal(
+      this.macro,
+      this.terrain,
+      this.parcelSystem,
+      this.tileGrid,
+      {
+        onOpenChange: () => this._syncModalState(),
+        onWarpHome: () => {
+          this.audio.playUiClick();
+          const sp = this.macro.spawnPoint;
+          this._snapFloatingOrigin(sp.x, sp.z);
+          this.regionManager.updateStreaming(sp.x, sp.z, true);
+          this.player.teleportTo(sp.x, sp.z);
+          this.hud.showToast('강변 개척 마을 거점으로 이동했습니다.', 'gain');
+        },
+        onNewSeedWorld: () => this._regenerateWithNewSeed(),
+      }
+    );
+
+    this.mobileControls = new MobileControls(this.input, {
+      onUserGesture: () => this.audio.unlockAndStart(),
+      onUseTool: () => this._useActiveHotbarSlot(),
+      onJump: () => this.player.tryJump(),
+      onInteract: () => this._handleInteract(),
+      onOpenMap: () => this._toggleWorldMap(),
+      onZoom: (delta) => this.cameraController.zoomBy(delta),
+      onToggleBgm: () => {
+        const muted = this.audio.toggleMute();
+        this.mobileControls.syncBgmMuted(muted);
+        this.hud.showToast(muted ? '오디오 음소거' : '오디오 재생');
+      },
+      onTouchModeChange: (enabled) => {
+        this.cameraController.setTouchMode(enabled);
+        this.hud.setPointerLocked(this.cameraController.isLocked, this._isAnyModalOpen(), enabled);
+      },
+      onCameraInvertChange: (key, val) => {
+        this.cameraController[key] = val;
+        this._persistState();
+      },
+      onCameraPopoverToggle: (opened) => {
+        if (opened) this.cameraController.unlockPointer();
+      },
+    });
+    this.mobileControls.syncCameraInvertSettings(this.cameraController.getInvertSettings());
+    this.cameraController.setTouchMode(this.mobileControls.touchMode);
+    this.cameraController.onLockChange = (locked) => {
+      if (locked) {
+        this.audio.unlockAndStart();
+        this.mobileControls.closeCameraPopover();
+      }
+      this.hud.setPointerLocked(locked, this._isAnyModalOpen(), this.mobileControls.touchMode);
+    };
+    this.hud.setPointerLocked(false, false, this.mobileControls.touchMode);
+
+    this.debugOverlay = new DebugOverlay((visible) =>
+      this.regionManager.setDebugAnchorsVisible(visible)
+    );
+
+    this.clock = new THREE.Clock();
+    this.elapsedTime = 0;
+    this.lastBgmText = '';
+
+    this._bindInputs();
+    this._selectSlot(0, false);
+
+    window.__GAME__ = this;
+    this._animate();
+  }
+
+  _createSkyDome(palette) {
+    const geom = new THREE.SphereGeometry(600, 24, 16);
+    const sunDir = new THREE.Vector3(60, 95, 48).normalize();
+    const mat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      fog: false,
+      depthWrite: false,
+      uniforms: {
+        uZenith: { value: new THREE.Color(palette.skyZenith) },
+        uMid: { value: new THREE.Color(palette.skyMid) },
+        uHorizon: { value: new THREE.Color(palette.fogColor) },
+        uSunGlow: { value: new THREE.Color(palette.sunGlowColor) },
+        uSunDir: { value: sunDir },
+        uNightFactor: { value: 0.0 },
+      },
+      vertexShader: `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uZenith;
+        uniform vec3 uMid;
+        uniform vec3 uHorizon;
+        uniform vec3 uSunGlow;
+        uniform vec3 uSunDir;
+        uniform float uNightFactor;
+        varying vec3 vDir;
+
+        float starHash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+        }
+
+        void main() {
+          vec3 d = normalize(vDir);
+          float h = clamp(d.y, 0.0, 1.0);
+          vec3 sky = mix(uHorizon, uMid, smoothstep(0.0, 0.22, h));
+          sky = mix(sky, uZenith, smoothstep(0.18, 0.72, h));
+          float sunDot = max(dot(d, uSunDir), 0.0);
+          float halo = pow(sunDot, 7.0) * 0.26 + pow(sunDot, 96.0) * 0.55;
+          float horizonBand = (1.0 - smoothstep(0.0, 0.28, h)) * pow(sunDot, 2.5) * 0.22;
+          sky += uSunGlow * (halo + horizonBand) * (1.0 - uNightFactor * 0.65);
+
+          if (uNightFactor > 0.15 && h > 0.08) {
+            vec2 starUv = vec2(atan(d.x, d.z) * 28.0, asin(clamp(d.y, -1.0, 1.0)) * 56.0);
+            vec2 cell = floor(starUv);
+            vec2 frac = fract(starUv) - 0.5;
+            if (starHash(cell) > 0.965) {
+              float star = smoothstep(0.18, 0.02, length(frac)) * smoothstep(0.08, 0.35, h);
+              sky += vec3(0.88, 0.93, 1.0) * star * uNightFactor * 0.95;
+            }
+          }
+          gl_FragColor = vec4(sky, 1.0);
+        }
+      `,
+    });
+    const dome = new THREE.Mesh(geom, mat);
+    dome.renderOrder = -20;
+    return dome;
+  }
+
+  _setupLights(palette) {
+    this.ambientLight = new THREE.AmbientLight(palette.ambientLight, palette.ambientIntensity);
+    this.scene.add(this.ambientLight);
+
+    this.hemiLight = new THREE.HemisphereLight(
+      palette.hemiSky,
+      palette.hemiGround,
+      palette.hemiIntensity
+    );
+    this.scene.add(this.hemiLight);
+
+    this.sunLight = new THREE.DirectionalLight(palette.sunColor, palette.sunIntensity);
+    this.sunLight.position.set(60, 95, 48);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.camera.near = 10;
+    this.sunLight.shadow.camera.far = 260;
+    const d = 68;
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.sunLight.shadow.bias = -0.0005;
+    this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
+  }
+
+  _syncDynamicColliders() {
+    const list = [
+      ...this.tileGrid.getShippingBinColliders(),
+      ...this.oreManager.getActiveColliders(),
+      ...this.npcManager.getColliders(),
+      { type: 'box', x: this.macro.bedSpot.x, z: this.macro.bedSpot.z, halfW: 0.85, halfD: 1.25, yaw: 0 },
+    ];
+    this.collision.setDynamicColliders(list);
+  }
+
+  _snapFloatingOrigin(wx, wz) {
+    this.renderOrigin.x = Math.round(wx);
+    this.renderOrigin.z = Math.round(wz);
+    this.worldRoot.position.set(-this.renderOrigin.x, 0, -this.renderOrigin.z);
+    this.cameraController.setRenderOrigin(this.renderOrigin.x, this.renderOrigin.z);
+  }
+
+  _updateFloatingOrigin() {
+    const dx = this.player.position.x - this.renderOrigin.x;
+    const dz = this.player.position.z - this.renderOrigin.z;
+    if (Math.hypot(dx, dz) > WORLD_CONFIG.FLOATING_ORIGIN_THRESHOLD) {
+      this._snapFloatingOrigin(this.player.position.x, this.player.position.z);
+    }
+  }
+
+  _isAnyModalOpen() {
+    return this.npcModal.isOpen || this.worldMapModal.isOpen;
+  }
+
+  _syncModalState() {
+    const open = this._isAnyModalOpen();
+    document.body.classList.toggle('modal-open', open);
+    if (open) {
+      this.mobileControls.resetJoystick();
+      this.mobileControls.closeCameraPopover();
+    }
+    this.cameraController.setModalOpen(open);
+    this.hud.setPointerLocked(this.cameraController.isLocked, open, this.mobileControls.touchMode);
+  }
+
+  _toggleWorldMap() {
+    if (this.npcModal.isOpen) this.npcModal.close();
+    this.worldMapModal.toggle({
+      playerPos: this.player.position,
+      playerYaw: this.player.yaw,
+    });
+  }
+
+  _selectSlot(idx, playSound = true) {
+    if (idx < 0 || idx >= HOTBAR_SLOTS.length) return;
+    this.activeSlotIdx = idx;
+    const slot = HOTBAR_SLOTS[idx];
+    this.player.setEquippedTool(slot.id);
+    if (playSound) this.audio.playUiClick();
+  }
+
+  _useActiveHotbarSlot() {
+    if (this._isAnyModalOpen() || this.isSleeping) return;
+    const slot = HOTBAR_SLOTS[this.activeSlotIdx];
+    this.player.triggerToolSwing(slot.id);
+
+    // Pickaxe mines nearby open-air ore/rock veins
+    if (slot.id === 'pickaxe') {
+      const res = this.oreManager.mineNearest(this.player.position, this.economy.toolLevel);
+      if (!res.hit) {
+        this.audio.playError();
+        this.hud.showToast(res.reason, 'warn');
+        return;
+      }
+      this.cameraController.addShake(res.broken ? 0.25 : 0.14);
+      this.audio.playMine(res.broken);
+      this.vfx.spawnBurst(res.node.x, res.node.y + 0.8, res.node.z, res.node.kind === 'crystal' ? 0x6be8ff : 0xd6b88e, res.broken ? 12 : 6);
+      if (res.broken) {
+        this.economy.addItem(res.itemId, res.count);
+        this.economy.stats.totalMined += 1;
+        const item = ITEMS[res.itemId];
+        this.floatingText.spawn(
+          res.node.x,
+          res.node.y + 1.8,
+          res.node.z,
+          `+${res.count} ${item?.short || res.itemId}`,
+          'ore'
+        );
+        this._syncDynamicColliders();
+        this._persistState();
+      } else {
+        this.floatingText.spawn(res.node.x, res.node.y + 1.6, res.node.z, '채광!', 'ore');
+      }
+      return;
+    }
+
+    // Tile Grid Actions (Hoe, Scythe, Seeds, Stone Path, Wooden Pier, Shipping Bin)
+    const targets = this.tileGrid.getTargetTiles(
+      this.player.position,
+      this.player.yaw,
+      slot.id,
+      this.economy.toolLevel
+    );
+    const res = this.tileGrid.applyAction(targets, slot.id, this.economy.inventory);
+
+    if (res.actedCount === 0) {
+      this.audio.playError();
+      if (res.lastReason) this.hud.showToast(res.lastReason, 'warn');
+      return;
+    }
+
+    // Feedback SFX + VFX + Floating Text + PCG masking refresh
+    for (const [wx, wz] of res.changedCenters) {
+      const y = this.terrain.getHeight(wx, wz);
+      if (slot.id === 'hoe') {
+        this.vfx.spawnBurst(wx, y, wz, 0x7a5436, 7, 3.6);
+      } else if (slot.id === 'wheat_seed') {
+        this.vfx.spawnBurst(wx, y, wz, 0x99d966, 6, 3.0);
+      } else if (slot.id === 'scythe') {
+        this.vfx.spawnBurst(wx, y, wz, res.harvestedWheat > 0 ? 0xf5d45e : 0xb5aba0, 9, 4.0);
+      } else {
+        this.vfx.spawnBurst(wx, y, wz, 0xd9ccb4, 7, 3.5);
+      }
+      this.regionManager.refreshChunkAtWorldPos(wx, wz);
+    }
+
+    const [cx, cz] = res.changedCenters[0];
+    const cy = this.terrain.getHeight(cx, cz);
+
+    if (slot.id === 'hoe') {
+      this.audio.playTill();
+      this.cameraController.addShake(0.12);
+      this.floatingText.spawn(cx, cy + 1.2, cz, `경작지 ×${res.actedCount}`, 'gain');
+    } else if (slot.id === 'wheat_seed') {
+      this.audio.playPlant();
+      this.floatingText.spawn(cx, cy + 1.2, cz, `파종 ×${res.actedCount}`, 'gain');
+    } else if (slot.id === 'scythe') {
+      if (res.harvestedWheat > 0) {
+        this.economy.addItem('wheat', res.harvestedWheat);
+        this.economy.stats.totalHarvests += res.actedCount;
+        this.audio.playHarvest();
+        this.floatingText.spawn(cx, cy + 1.5, cz, `+${res.harvestedWheat} 황금 밀`, 'gold');
+      } else {
+        this.audio.playDemolish();
+        this.floatingText.spawn(
+          cx,
+          cy + 1.2,
+          cz,
+          res.refundedItem ? `${res.refundedItem} 회수` : '철거 완료',
+          'gain'
+        );
+      }
+    } else {
+      this.audio.playBuild();
+      this.floatingText.spawn(cx, cy + 1.2, cz, `${slot.label} 설치`, 'gain');
+    }
+
+    if (slot.id === 'shipping_bin' || slot.id === 'scythe') {
+      this._syncDynamicColliders();
+    }
+    this._persistState();
+  }
+
+  _getNearestInteractable() {
+    const pos = this.player.position;
+    const npc = this.npcManager.getNearestNpc(pos, PLAYER_CONFIG.INTERACT_RANGE);
+    if (npc) {
+      return {
+        kind: 'npc',
+        target: npc,
+        prompt: `${npc.def.name} (${npc.def.role}) — 대화 · 거래`,
+      };
+    }
+
+    const bed = this.macro.bedSpot;
+    if (Math.hypot(pos.x - bed.x, pos.z - bed.z) <= 3.3) {
+      return {
+        kind: 'bed',
+        target: bed,
+        prompt: '개척민 침대 — 수면 (다음 날 07:55 · 작물 성장 · 출하 정산)',
+      };
+    }
+
+    const bin = this.tileGrid.findNearestShippingBin(pos, 3.3);
+    if (bin) {
+      return {
+        kind: 'shipping_bin',
+        target: bin,
+        prompt: '현장 출하함 — 수확물·광물 일괄 투입 (아침 자동 정산)',
+      };
+    }
+
+    return null;
+  }
+
+  _handleInteract() {
+    if (this._isAnyModalOpen() || this.isSleeping) return;
+    const inter = this._getNearestInteractable();
+    if (!inter) return;
+
+    if (inter.kind === 'npc') {
+      this.audio.playUiClick();
+      this.npcModal.open(inter.target.def);
+    } else if (inter.kind === 'bed') {
+      this._sleepToNextMorning();
+    } else if (inter.kind === 'shipping_bin') {
+      const res = this.economy.depositAllToShippingBin();
+      if (res.count > 0) {
+        this.audio.playBuild();
+        this.vfx.spawnBurst(inter.target.x, this.terrain.getHeight(inter.target.x, inter.target.z) + 1.1, inter.target.z, 0xffe066, 10);
+        this.floatingText.spawn(
+          inter.target.x,
+          this.terrain.getHeight(inter.target.x, inter.target.z) + 1.9,
+          inter.target.z,
+          `출하 투입 +${res.estGold}G 예정`,
+          'gold'
+        );
+        this.hud.showToast(`출하함에 ${res.count}개 투입! 침대에서 자면 ${res.estGold} G 정산됩니다.`, 'gold');
+        this._persistState();
+      } else {
+        this.audio.playError();
+        this.hud.showToast('출하함에 넣을 작물이나 광물이 없습니다.', 'warn');
+      }
+    }
+  }
+
+  _sleepToNextMorning() {
+    if (this.isSleeping) return;
+    this.isSleeping = true;
+    this.audio.playSleep();
+    this.cameraController.unlockPointer();
+
+    const nextDay = this.dayNight.day + 1;
+    this.hud.setSleepOverlay(
+      true,
+      `Day ${nextDay} 아침을 맞이하는 중...`,
+      '작물 성장 · 광맥 재생성 · 출하함 정산 처리 중'
+    );
+
+    setTimeout(() => {
+      this.dayNight.sleepToNextMorning();
+      this.hud.setSleepOverlay(false);
+      this.isSleeping = false;
+    }, 950);
+  }
+
+  _onMiddayTick() {
+    const sprouted = this.tileGrid.advanceMidday();
+    if (sprouted > 0) {
+      this.hud.showToast(`오후 햇살에 밀 새싹 ${sprouted}칸이 돋아났습니다!`, 'gain');
+      this._persistState();
+    }
+  }
+
+  _onNewDay(day, reason) {
+    const ripened = this.tileGrid.advanceDay();
+    const regenOres = this.oreManager.regenerateAll();
+    const settled = this.economy.settleShippingBinOnSleep();
+    const featId = this.economy.refreshDailyFeatured(day, this.seed);
+    const featName = ITEMS[featId]?.name || '황금 밀';
+
+    if (regenOres > 0) this._syncDynamicColliders();
+
+    const parts = [`Day ${day} 아침 (07:55)`];
+    if (ripened > 0) parts.push(`황금 밀 ${ripened}칸 수확 가능`);
+    if (settled.totalGold > 0) {
+      parts.push(`출하 정산 +${settled.totalGold} G`);
+      this.audio.playCoin();
+      this.floatingText.spawn(
+        this.player.position.x,
+        this.player.position.y + 2.3,
+        this.player.position.z,
+        `출하 정산 +${settled.totalGold} G`,
+        'gold'
+      );
+    }
+    if (regenOres > 0) parts.push(`광맥 ${regenOres}곳 재생성`);
+    parts.push(`오늘 1.5× 시세: ${featName}`);
+
+    this.hud.showToast(parts.join(' · '), settled.totalGold > 0 || reason === 'sleep' ? 'gold' : 'gain');
+    this._persistState();
+  }
+
+  _regenerateWithNewSeed() {
+    const nextSeed = ((this.seed * 1664525 + 1013904223) >>> 0) % 899999 + 100000;
+    this.saveSystem.clear();
+    this.saveSystem.save({ seed: nextSeed });
+    window.location.reload();
+  }
+
+  _persistState() {
+    this.saveSystem.save({
+      seed: this.seed,
+      economy: this.economy.serialize(),
+      ownedParcels: this.parcelSystem.serialize(),
+      modifiedTiles: this.tileGrid.serialize(),
+      minedOres: this.oreManager.serializeMinedIds(),
+      dayNight: this.dayNight.serialize(),
+      playerPos: {
+        x: Number(this.player.position.x.toFixed(2)),
+        z: Number(this.player.position.z.toFixed(2)),
+      },
+      cameraSettings: this.cameraController.getInvertSettings(),
+    });
+  }
+
+  _bindInputs() {
+    window.addEventListener('resize', () => {
+      this.camera.aspect = window.innerWidth / window.innerHeight;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'F3') {
+        e.preventDefault();
+        this.debugOverlay.toggle();
+        return;
+      }
+      if (e.code === 'Escape') {
+        if (this.npcModal.isOpen) this.npcModal.close();
+        else if (this.worldMapModal.isOpen) this.worldMapModal.close();
+        return;
+      }
+      if (e.code === 'KeyM') {
+        this.audio.unlockAndStart();
+        this._toggleWorldMap();
+        return;
+      }
+      if (e.code === 'KeyB') {
+        const muted = this.audio.toggleMute();
+        this.mobileControls.syncBgmMuted(muted);
+        this.hud.showToast(muted ? '오디오 음소거' : '오디오 재생');
+        return;
+      }
+      if (this._isAnyModalOpen() || this.isSleeping) return;
+
+      if (e.code === 'KeyW' || e.code === 'ArrowUp') this.input.forward = true;
+      if (e.code === 'KeyS' || e.code === 'ArrowDown') this.input.backward = true;
+      if (e.code === 'KeyA' || e.code === 'ArrowLeft') this.input.left = true;
+      if (e.code === 'KeyD' || e.code === 'ArrowRight') this.input.right = true;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        this.player.tryJump();
+      }
+      if (e.code === 'KeyF') {
+        this.audio.unlockAndStart();
+        this._handleInteract();
+      }
+      if (e.code === 'KeyE') {
+        this.audio.unlockAndStart();
+        this._useActiveHotbarSlot();
+      }
+      if (e.code.startsWith('Digit')) {
+        const n = Number(e.code.slice(5)) - 1;
+        if (n >= 0 && n < HOTBAR_SLOTS.length) this._selectSlot(n);
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'KeyW' || e.code === 'ArrowUp') this.input.forward = false;
+      if (e.code === 'KeyS' || e.code === 'ArrowDown') this.input.backward = false;
+      if (e.code === 'KeyA' || e.code === 'ArrowLeft') this.input.left = false;
+      if (e.code === 'KeyD' || e.code === 'ArrowRight') this.input.right = false;
+    });
+
+    this.canvas.addEventListener('mousedown', (e) => {
+      if (this._isAnyModalOpen() || this.isSleeping) return;
+      this.audio.unlockAndStart();
+      if (e.button === 0 && this.cameraController.isLocked) {
+        this._useActiveHotbarSlot();
+      }
+    });
+  }
+
+  _animate() {
+    requestAnimationFrame(() => this._animate());
+
+    const rawDt = this.clock.getDelta();
+    const dt = Math.min(0.05, rawDt);
+    this.elapsedTime += dt;
+
+    if (!this._isAnyModalOpen() && !this.isSleeping) {
+      this.player.update(dt, this.input);
+      this.dayNight.update(dt);
+    }
+
+    this._updateFloatingOrigin();
+    this.regionManager.updateStreaming(this.player.position.x, this.player.position.z);
+    this.regionManager.updateAnimatedProps(this.elapsedTime, dt);
+    this.oreManager.update(dt);
+    this.npcManager.update(this.elapsedTime);
+    this.vfx.update(dt);
+    this.textures.updateWaterScroll(dt);
+    this.audio.update(dt);
+
+    // Shadow frustum follows player in quantized 2u steps
+    const rx = Math.round((this.player.position.x - this.renderOrigin.x) * 0.5) * 2;
+    const ry = Math.round(this.player.position.y * 0.5) * 2;
+    const rz = Math.round((this.player.position.z - this.renderOrigin.z) * 0.5) * 2;
+    this.sunLight.position.set(
+      rx + this.dayNight.sunOffset.x,
+      ry + this.dayNight.sunOffset.y,
+      rz + this.dayNight.sunOffset.z
+    );
+    this.sunLight.target.position.set(rx, ry, rz);
+
+    this.cameraController.update(dt, this.player.position);
+    this.skyDome.position.copy(this.camera.position);
+    this.skylineRing.position.set(
+      this.camera.position.x,
+      -10 + this.camera.position.y * 0.22,
+      this.camera.position.z
+    );
+
+    // 2.5u Tile Cursor update
+    const activeSlot = HOTBAR_SLOTS[this.activeSlotIdx];
+    const cursorEval = this.tileGrid.updateCursor(
+      this.player.position,
+      this.player.yaw,
+      activeSlot.id,
+      this.economy.toolLevel,
+      this.economy.inventory,
+      !this._isAnyModalOpen() && !this.isSleeping
+    );
+
+    // HUD & Interact prompts
+    this.hud.syncState(this.economy, this.parcelSystem, this.activeSlotIdx, this.player);
+    this.hud.updateDayNight(this.dayNight.getPhaseInfo());
+    this.hud.updateCursorHint(cursorEval, activeSlot);
+
+    const inter = !this._isAnyModalOpen() && !this.isSleeping ? this._getNearestInteractable() : null;
+    const prompt = inter ? inter.prompt : null;
+    this.hud.updateInteractPrompt(prompt);
+    this.mobileControls.syncInteractPrompt(prompt);
+    this.floatingText.update(dt, this.camera, this.renderOrigin);
+
+    const bgmText = `♪ ${this.audio.getCurrentTrackLabel()}`;
+    if (this.bgmStatusEl && bgmText !== this.lastBgmText) {
+      this.lastBgmText = bgmText;
+      this.bgmStatusEl.textContent = bgmText;
+    }
+
+    this.debugOverlay.update(rawDt || 0.016, {
+      playerPos: this.player.position,
+      terrain: this.terrain,
+      renderOrigin: this.renderOrigin,
+      activeChunkCount: this.regionManager.activeChunks.size,
+      renderer: this.renderer,
+      dayNight: this.dayNight,
+      tileGrid: this.tileGrid,
+      parcelSystem: this.parcelSystem,
+      seed: this.seed,
+      bgmLabel: this.audio.getCurrentTrackLabel(),
+    });
+
+    this.renderer.render(this.scene, this.camera);
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  new TownLifeApp();
+});

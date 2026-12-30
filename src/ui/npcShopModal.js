@@ -1,0 +1,337 @@
+import { ITEMS, SELLABLE_ITEM_IDS } from '../config/constants.js';
+import { getIconSvg } from './icons.js';
+
+/**
+ * Horizontal 2-Column NPC Shop & Territory Broker Modal with 2D Full-Body Standing Illustrations.
+ * Left: Crisp uncropped portrait from ./assets/*.webp (+ clean silhouette fallback).
+ * Right: Role-specific actions (Merchant sell/buy, Blacksmith tiles/tool upgrades, Land Broker parcels/seed).
+ */
+export class NpcShopModal {
+  constructor(economy, parcelSystem, callbacks) {
+    this.economy = economy;
+    this.parcelSystem = parcelSystem;
+    this.callbacks = callbacks || {};
+
+    this.isOpen = false;
+    this.currentNpc = null;
+
+    this.backdrop = document.getElementById('npc-modal');
+    this.closeBtn = document.getElementById('npc-close-btn');
+    this.portraitImg = document.getElementById('npc-portrait-img');
+    this.portraitFallback = document.getElementById('npc-portrait-fallback');
+    this.nameEl = document.getElementById('npc-name');
+    this.roleEl = document.getElementById('npc-role');
+    this.tierEl = document.getElementById('npc-tier');
+    this.speechEl = document.getElementById('npc-speech');
+    this.goldEl = document.getElementById('npc-modal-gold');
+    this.contentEl = document.getElementById('npc-shop-content');
+
+    if (this.closeBtn) {
+      this.closeBtn.addEventListener('click', () => this.close());
+    }
+    if (this.backdrop) {
+      this.backdrop.addEventListener('click', (e) => {
+        if (e.target === this.backdrop) this.close();
+      });
+    }
+    if (this.portraitImg) {
+      this.portraitImg.addEventListener('error', () => {
+        this.portraitImg.classList.add('hidden');
+        if (this.portraitFallback) this.portraitFallback.classList.remove('hidden');
+      });
+      this.portraitImg.addEventListener('load', () => {
+        this.portraitImg.classList.remove('hidden');
+        if (this.portraitFallback) this.portraitFallback.classList.add('hidden');
+      });
+    }
+  }
+
+  open(npcDef) {
+    this.currentNpc = npcDef;
+    this.isOpen = true;
+    this.backdrop.classList.remove('hidden');
+
+    if (this.portraitImg) {
+      this.portraitImg.classList.remove('hidden');
+      if (this.portraitFallback) this.portraitFallback.classList.add('hidden');
+      this.portraitImg.src = npcDef.portrait;
+      this.portraitImg.alt = `${npcDef.name} 스탠딩 일러스트`;
+    }
+
+    this.render();
+    if (this.callbacks.onOpenChange) this.callbacks.onOpenChange(true);
+  }
+
+  close() {
+    if (!this.isOpen) return;
+    this.isOpen = false;
+    this.backdrop.classList.add('hidden');
+    if (this.callbacks.onOpenChange) this.callbacks.onOpenChange(false);
+  }
+
+  render() {
+    if (!this.currentNpc) return;
+    const npc = this.currentNpc;
+    const tier = this.economy.getTradeTier();
+
+    if (this.nameEl) this.nameEl.textContent = npc.name;
+    if (this.roleEl) {
+      this.roleEl.textContent = npc.role;
+      this.roleEl.style.borderColor = npc.accentColor;
+      this.roleEl.style.color = npc.accentColor;
+    }
+    if (this.tierEl) this.tierEl.textContent = `거래 등급 Lv.${tier.rank} · ${tier.label}`;
+    if (this.speechEl) {
+      this.speechEl.textContent = tier.rank >= 2 ? npc.friendlyGreeting : npc.greeting;
+    }
+    if (this.goldEl) this.goldEl.textContent = `${this.economy.gold.toLocaleString()} G`;
+
+    this.contentEl.innerHTML = '';
+
+    if (npc.shopType === 'merchant') {
+      this._renderMerchant();
+    } else if (npc.shopType === 'blacksmith') {
+      this._renderBlacksmith();
+    } else if (npc.shopType === 'broker') {
+      this._renderBroker();
+    }
+  }
+
+  _renderMerchant() {
+    const feat = ITEMS[this.economy.featuredItemId];
+    const ship = this.economy.getShippingSummary();
+
+    const banner = document.createElement('div');
+    banner.className = 'shop-highlight-bar';
+    banner.innerHTML = `
+      <span>★ 오늘의 고가 매입 (<strong>1.5×</strong>): <span class="inline-svg">${getIconSvg(feat.id)}</span> <strong>${feat.name}</strong> (${this.economy.getSellUnitPrice(feat.id)}G)</span>
+      <button class="accent-btn compact-btn" id="btn-sell-all" type="button">수확물 일괄 판매</button>
+    `;
+    this.contentEl.appendChild(banner);
+    banner.querySelector('#btn-sell-all').addEventListener('click', () => {
+      const res = this.economy.sellAllProduce();
+      if (res.totalCount > 0) {
+        this.callbacks.onTransaction?.(`수확물 ${res.totalCount}개 판매 완료! +${res.totalGold} G`, 'gold');
+      } else {
+        this.callbacks.onTransaction?.('판매할 작물이나 광물이 없습니다.', 'warn');
+      }
+      this.render();
+    });
+
+    // Sell section
+    const sellSec = document.createElement('div');
+    sellSec.className = 'shop-section';
+    sellSec.innerHTML = `<div class="shop-sec-title">수확물 · 광물 매입</div>`;
+    const sellGrid = document.createElement('div');
+    sellGrid.className = 'shop-list';
+
+    for (const id of SELLABLE_ITEM_IDS) {
+      const def = ITEMS[id];
+      const have = this.economy.inventory[id] || 0;
+      const unit = this.economy.getSellUnitPrice(id);
+      const isFeat = id === this.economy.featuredItemId;
+
+      const row = document.createElement('div');
+      row.className = `shop-row ${isFeat ? 'featured-row' : ''}`;
+      row.innerHTML = `
+        <div class="sr-info">
+          <span class="sr-icon">${getIconSvg(id)}</span>
+          <div>
+            <div class="sr-name">${def.name} ${isFeat ? '<span class="feat-tag">1.5×</span>' : ''}</div>
+            <div class="sr-sub">보유 ${have}개 · 개당 ${unit}G</div>
+          </div>
+        </div>
+        <button class="secondary-btn compact-btn" type="button" ${have <= 0 ? 'disabled' : ''}>모두 팔기 (+${have * unit}G)</button>
+      `;
+      row.querySelector('button').addEventListener('click', () => {
+        const res = this.economy.sellItem(id, have);
+        if (res.ok) {
+          this.callbacks.onTransaction?.(`${def.name} ×${res.qty} 판매! +${res.earned} G`, 'gold');
+          this.render();
+        }
+      });
+      sellGrid.appendChild(row);
+    }
+    sellSec.appendChild(sellGrid);
+    this.contentEl.appendChild(sellSec);
+
+    // Seed buy section
+    const buySec = document.createElement('div');
+    buySec.className = 'shop-section';
+    buySec.innerHTML = `<div class="shop-sec-title">씨앗 구매 · 출하 대기 (${ship.totalCount}개 / 예정 ${ship.estGold}G)</div>`;
+    const seedDef = ITEMS.wheat_seed;
+    const row = document.createElement('div');
+    row.className = 'shop-row';
+    row.innerHTML = `
+      <div class="sr-info">
+        <span class="sr-icon">${getIconSvg('wheat_seed')}</span>
+        <div>
+          <div class="sr-name">${seedDef.name} <span class="sr-have">보유 ${this.economy.inventory.wheat_seed}</span></div>
+          <div class="sr-sub">1일 성장 황금 밀 · 개당 ${seedDef.buyPrice}G</div>
+        </div>
+      </div>
+      <div class="sr-actions">
+        <button class="secondary-btn compact-btn" data-qty="1" type="button">×1 (${seedDef.buyPrice}G)</button>
+        <button class="accent-btn compact-btn" data-qty="5" type="button">×5 (${seedDef.buyPrice * 5}G)</button>
+      </div>
+    `;
+    row.querySelectorAll('button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const qty = Number(btn.dataset.qty);
+        const res = this.economy.buyItem('wheat_seed', qty);
+        if (res.ok) {
+          this.callbacks.onTransaction?.(`${seedDef.name} ×${qty} 구매 완료!`, 'gain');
+        } else {
+          this.callbacks.onTransaction?.(res.reason, 'warn');
+        }
+        this.render();
+      });
+    });
+    buySec.appendChild(row);
+    this.contentEl.appendChild(buySec);
+  }
+
+  _renderBlacksmith() {
+    // 1. Tool Range Upgrade Box
+    const nextUp = this.economy.getNextToolUpgrade();
+    const curRng = this.economy.toolLevel === 3 ? '3×3' : this.economy.toolLevel === 2 ? '1×3' : '1×1';
+    const upSec = document.createElement('div');
+    upSec.className = 'shop-section';
+    upSec.innerHTML = `
+      <div class="shop-sec-title">도구 범위 업그레이드 (현재: ${curRng})</div>
+      <div class="shop-row featured-row">
+        <div class="sr-info">
+          <span class="sr-icon">${getIconSvg('pickaxe')}</span>
+          <div>
+            <div class="sr-name">${nextUp ? nextUp.name : '최고 등급 장인 도구 (3×3)'}</div>
+            <div class="sr-sub">${nextUp ? '괭이 · 낫 · 파종 범위 확장 + 채광 효율 증가' : '모든 광역 도구 업그레이드 완료!'}</div>
+          </div>
+        </div>
+        ${
+          nextUp
+            ? `<button class="accent-btn compact-btn" id="btn-up-tool" type="button">업그레이드 (${nextUp.cost}G)</button>`
+            : `<span class="done-badge">MAX</span>`
+        }
+      </div>
+    `;
+    if (nextUp) {
+      upSec.querySelector('#btn-up-tool').addEventListener('click', () => {
+        const res = this.economy.upgradeTool();
+        if (res.ok) {
+          this.callbacks.onTransaction?.(`도구 업그레이드 완료! [${res.upgrade.name}]`, 'gold');
+        } else {
+          this.callbacks.onTransaction?.(res.reason, 'warn');
+        }
+        this.render();
+      });
+    }
+    this.contentEl.appendChild(upSec);
+
+    // 2. Infrastructure Tiles Shop
+    const tileSec = document.createElement('div');
+    tileSec.className = 'shop-section';
+    tileSec.innerHTML = `<div class="shop-sec-title">인프라 타일 제작 · 구매</div>`;
+    const list = document.createElement('div');
+    list.className = 'shop-list';
+
+    const catalog = [
+      { id: 'stone_path', desc: '밟으면 이동속도 +35% · 정돈된 마을 도로', batch: 5 },
+      { id: 'wooden_pier', desc: '강가/수면 위에 이어 붙이는 수변 잔교', batch: 5 },
+      { id: 'shipping_bin', desc: '밭/광맥 옆에 두는 현장 출하함 (수면 시 정산)', batch: 1 },
+    ];
+    for (const c of catalog) {
+      const def = ITEMS[c.id];
+      const have = this.economy.inventory[c.id] || 0;
+      const row = document.createElement('div');
+      row.className = 'shop-row';
+      row.innerHTML = `
+        <div class="sr-info">
+          <span class="sr-icon">${getIconSvg(c.id)}</span>
+          <div>
+            <div class="sr-name">${def.name} <span class="sr-have">보유 ${have}</span></div>
+            <div class="sr-sub">${c.desc}</div>
+          </div>
+        </div>
+        <button class="accent-btn compact-btn" type="button">×${c.batch} (${def.buyPrice * c.batch}G)</button>
+      `;
+      row.querySelector('button').addEventListener('click', () => {
+        const res = this.economy.buyItem(c.id, c.batch);
+        if (res.ok) {
+          this.callbacks.onTransaction?.(`${def.name} ×${c.batch} 구매 완료!`, 'gain');
+        } else {
+          this.callbacks.onTransaction?.(res.reason, 'warn');
+        }
+        this.render();
+      });
+      list.appendChild(row);
+    }
+    tileSec.appendChild(list);
+    this.contentEl.appendChild(tileSec);
+  }
+
+  _renderBroker() {
+    const ownedCount = this.parcelSystem.getOwnedCount();
+    const adjacent = this.parcelSystem.getAdjacentPurchasableParcels();
+
+    const headSec = document.createElement('div');
+    headSec.className = 'shop-section';
+    headSec.innerHTML = `
+      <div class="shop-sec-title">인접 영토 구획 소유권 (보유 ${ownedCount} / 25 구획 · 각 200×200u)</div>
+    `;
+    const list = document.createElement('div');
+    list.className = 'shop-list';
+
+    for (const p of adjacent.slice(0, 6)) {
+      const row = document.createElement('div');
+      row.className = 'shop-row';
+      row.innerHTML = `
+        <div class="sr-info">
+          <span class="sr-icon">${getIconSvg('parcel')}</span>
+          <div>
+            <div class="sr-name">${p.name}</div>
+            <div class="sr-sub">${p.biome} · 개간 및 타일 배치 해금</div>
+          </div>
+        </div>
+        <button class="accent-btn compact-btn" type="button">해금 (${p.price}G)</button>
+      `;
+      row.querySelector('button').addEventListener('click', () => {
+        if (this.economy.gold < p.price) {
+          this.callbacks.onTransaction?.(`골드가 부족합니다 (필요: ${p.price} G)`, 'warn');
+          return;
+        }
+        this.economy.gold -= p.price;
+        this.parcelSystem.unlockParcel(p.px, p.pz);
+        this.callbacks.onParcelUnlocked?.(p);
+        this.render();
+      });
+      list.appendChild(row);
+    }
+    if (adjacent.length === 0) {
+      list.innerHTML = `<div class="shop-empty">모든 25개 구획을 소유했습니다!</div>`;
+    }
+    headSec.appendChild(list);
+    this.contentEl.appendChild(headSec);
+
+    // Seed regeneration utility
+    const seedSec = document.createElement('div');
+    seedSec.className = 'shop-section';
+    seedSec.innerHTML = `
+      <div class="shop-sec-title">월드 시드 관리</div>
+      <div class="shop-row">
+        <div class="sr-info">
+          <span class="sr-icon">${getIconSvg('seed_dice')}</span>
+          <div>
+            <div class="sr-name">새 제약 랜덤 시드로 시작</div>
+            <div class="sr-sub">중앙 강변 평지 규약을 유지하며 새 지형을 생성합니다</div>
+          </div>
+        </div>
+        <button class="secondary-btn compact-btn" id="btn-new-seed" type="button">새 시드 월드</button>
+      </div>
+    `;
+    seedSec.querySelector('#btn-new-seed').addEventListener('click', () => {
+      this.close();
+      this.callbacks.onNewSeedWorld?.();
+    });
+    this.contentEl.appendChild(seedSec);
+  }
+}

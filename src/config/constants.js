@@ -1,0 +1,118 @@
+export const WORLD_CONFIG = {
+  WORLD_SIZE: 1000,
+  WORLD_HALF: 500,
+  PARCEL_SIZE: 200, // 5x5 parcels across 1,000x1,000u
+  CHUNK_SIZE: 100, // 10x10 chunks; 1 parcel = exact 2x2 chunks
+  TERRAIN_SEGMENTS: 20, // Exact 5.0u terrain grid (1 cell = 2x2 logical tiles)
+  HEIGHTMAP_STEP: 2, // 2.0u baked Float32Array (501x501)
+  TILE_SIZE: 2.5, // 2.5u logical tile (80x80 tiles per 200u parcel)
+  ACTIVE_CHUNK_RADIUS: 2, // 5x5 chunk streaming window (500x500u live)
+  FLOATING_ORIGIN_THRESHOLD: 240,
+  MAX_TILE_SLOPE_DEG: 15,
+  GRAVITY: 28,
+};
+
+export const PLAYER_CONFIG = {
+  RADIUS: 0.55,
+  HEIGHT: 1.75,
+  EYE_HEIGHT: 1.52,
+  MOVE_SPEED: 7.8,
+  PATH_SPEED_MULT: 1.35, // +35% speed on stone_path tiles
+  JUMP_VELOCITY: 11.0,
+  INTERACT_RANGE: 3.6,
+  TOOL_SWING_DURATION: 0.34,
+  TILE_REACH: 3.1,
+};
+
+export const ITEMS = {
+  wheat_seed: {
+    id: 'wheat_seed',
+    name: '밀 씨앗',
+    short: '밀씨',
+    category: 'seed',
+    buyPrice: 15,
+    sellPrice: 7,
+    icon: '🌱',
+  },
+  wheat: {
+    id: 'wheat',
+    name: '황금 밀',
+    short: '밀',
+    category: 'crop',
+    buyPrice: 0,
+    sellPrice: 45,
+    icon: '🌾',
+  },
+  stone: {
+    id: 'stone',
+    name: '단단한 돌',
+    short: '돌',
+    category: 'ore',
+    buyPrice: 12,
+    sellPrice: 18,
+    icon: '🪨',
+  },
+  iron_ore: {
+    id: 'iron_ore',
+    name: '철광석',
+    short: '철광',
+    category: 'ore',
+    buyPrice: 0,
+    sellPrice: 52,
+    icon: '⛏',
+  },
+  crystal: {
+    id: 'crystal',
+    name: '청빛 수정',
+    short: '수정',
+    category: 'ore',
+    buyPrice: 0,
+    sellPrice: 95,
+    icon: '💎',
+  },
+  stone_path: {
+    id: 'stone_path',
+    name: '돌길 타일',
+    short: '돌길',
+    category: 'tile',
+    buyPrice: 10,
+    sellPrice: 5,
+    icon: '🧱',
+  },
+  wooden_pier: {
+    id: 'wooden_pier',
+    name: '나무 잔교',
+    short: '잔교',
+    category: 'tile',
+    buyPrice: 18,
+    sellPrice: 9,
+    icon: '🪵',
+  },
+  shipping_bin: {
+    id: 'shipping_bin',
+    name: '현장 출하함',
+    short: '출하함',
+    category: 'tile',
+    buyPrice: 120,
+    sellPrice: 60,
+    icon: '📦',
+  },
+};
+
+export const HOTBAR_SLOTS = [
+  { key: '1', id: 'hoe', kind: 'tool', label: '괭이', sub: '개간', icon: '⛏️', glyph: '⟋' },
+  { key: '2', id: 'scythe', kind: 'tool', label: '낫', sub: '수확/철거', icon: '🌾', glyph: '⤾' },
+  { key: '3', id: 'pickaxe', kind: 'tool', label: '곡괭이', sub: '채광', icon: '⚒', glyph: '⚒' },
+  { key: '4', id: 'wheat_seed', kind: 'place', label: '밀 씨앗', sub: '파종', icon: '🌱', itemId: 'wheat_seed' },
+  { key: '5', id: 'stone_path', kind: 'place', label: '돌길', sub: '이속+35%', icon: '🧱', itemId: 'stone_path' },
+  { key: '6', id: 'wooden_pier', kind: 'place', label: '나무 잔교', sub: '수변', icon: '🪵', itemId: 'wooden_pier' },
+  { key: '7', id: 'shipping_bin', kind: 'place', label: '출하함', sub: '납품함', icon: '📦', itemId: 'shipping_bin' },
+];
+
+export const SELLABLE_ITEM_IDS = ['wheat', 'stone', 'iron_ore', 'crystal'];
+
+export const TOOL_UPGRADES = [
+  { level: 1, name: '기본 도구 (1×1)', range: '1×1', cost: 0 },
+  { level: 2, name: '강화 도구 (1×3)', range: '1×3', cost: 320 },
+  { level: 3, name: '장인 도구 (3×3)', range: '3×3', cost: 980 },
+];
