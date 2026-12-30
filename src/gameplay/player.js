@@ -541,7 +541,21 @@ export class Player {
       PLAYER_CONFIG.RADIUS
     );
 
-    const groundY = this._sampleSupportGroundY(resolved.x, resolved.z);
+    // Block walking off piers/shores into deep water (bridges & wooden piers remain freely walkable!)
+    let nextX = resolved.x;
+    let nextZ = resolved.z;
+    if (!this._isBlockedWater(this.position.x, this.position.z) && this._isBlockedWater(nextX, nextZ)) {
+      if (!this._isBlockedWater(nextX, this.position.z)) {
+        nextZ = this.position.z;
+      } else if (!this._isBlockedWater(this.position.x, nextZ)) {
+        nextX = this.position.x;
+      } else {
+        nextX = this.position.x;
+        nextZ = this.position.z;
+      }
+    }
+
+    const groundY = this._sampleSupportGroundY(nextX, nextZ);
     if (!this.isGrounded) {
       this.vy -= WORLD_CONFIG.GRAVITY * dt;
       let nextY = this.position.y + this.vy * dt;
@@ -550,20 +564,28 @@ export class Player {
         this.vy = 0;
         this.isGrounded = true;
       }
-      this.position.set(resolved.x, nextY, resolved.z);
+      this.position.set(nextX, nextY, nextZ);
       this.leftLeg.rotation.x = 0.32;
       this.rightLeg.rotation.x = -0.25;
     } else if (groundY < this.position.y - 1.15) {
       this.isGrounded = false;
       this.vy = 0;
-      this.position.set(resolved.x, this.position.y, resolved.z);
+      this.position.set(nextX, this.position.y, nextZ);
     } else {
-      this.position.set(resolved.x, groundY, resolved.z);
+      this.position.set(nextX, groundY, nextZ);
     }
 
     this.root.position.copy(this.position);
     this.root.rotation.y = this.yaw;
     this._updatePonytail(dt, moveMag);
+  }
+
+  _isBlockedWater(x, z) {
+    if (!this.terrain?.getWaterInfo) return false;
+    if (this.terrain.getBridgeDeckHeight?.(x, z) > -100) return false;
+    if (this.tileGrid?.getPierDeckHeight?.(x, z) > -100) return false;
+    const wInfo = this.terrain.getWaterInfo(x, z);
+    return Boolean(wInfo && wInfo.submerged);
   }
 
   _sampleSupportGroundY(px, pz) {

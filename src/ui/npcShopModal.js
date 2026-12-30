@@ -28,9 +28,11 @@ export class NpcShopModal {
     this.isOutpostHub = false;
     this.outpostContext = null;
     this.activeHubTab = 'merchant'; // 'merchant' | 'blacksmith' | 'broker' | 'helper'
+    this.showBagView = false;
 
     this.backdrop = document.getElementById('npc-modal');
     this.closeBtn = document.getElementById('npc-close-btn');
+    this.bagBtn = document.getElementById('npc-bag-toggle-btn');
     this.portraitImg = document.getElementById('npc-portrait-img');
     this.portraitFallback = document.getElementById('npc-portrait-fallback');
     this.nameEl = document.getElementById('npc-name');
@@ -43,6 +45,12 @@ export class NpcShopModal {
 
     if (this.closeBtn) {
       this.closeBtn.addEventListener('click', () => this.close());
+    }
+    if (this.bagBtn) {
+      this.bagBtn.addEventListener('click', () => {
+        this.showBagView = !this.showBagView;
+        this.render();
+      });
     }
     if (this.backdrop) {
       this.backdrop.addEventListener('click', (e) => {
@@ -112,6 +120,7 @@ export class NpcShopModal {
     this.isOpen = false;
     this.isOutpostHub = false;
     this.outpostContext = null;
+    this.showBagView = false;
     this.hubTabsEl?.classList.add('hidden');
     this.backdrop.classList.add('hidden');
     if (this.callbacks.onOpenChange) this.callbacks.onOpenChange(false);
@@ -141,6 +150,7 @@ export class NpcShopModal {
       btn.textContent = t.label;
       btn.addEventListener('click', () => {
         this.activeHubTab = t.id;
+        this.showBagView = false;
         this.render();
       });
       this.hubTabsEl.appendChild(btn);
@@ -172,7 +182,7 @@ export class NpcShopModal {
         const hs = this.callbacks.getHelperState();
         this.tierEl.innerHTML = `
           <div class="tier-row">
-            <span>${hs.name || '미요'} · <strong>Lv.${hs.level} ${hs.tierName}</strong></span>
+            <span>${hs.name || '미요'} · <strong>${hs.tierName}</strong></span>
             <span class="tier-score">반경 ${hs.radius}u · ${hs.roster?.count || 1}/${hs.roster?.maxCount || 26}명</span>
           </div>
           <div class="tier-progress-track"><div class="tier-progress-fill rank-${hs.level}" style="width:${Math.round((hs.level / 3) * 100)}%"></div></div>
@@ -215,8 +225,19 @@ export class NpcShopModal {
       }
     }
     if (this.goldEl) this.goldEl.textContent = `${this.economy.gold.toLocaleString()} G`;
+    if (this.bagBtn) {
+      this.bagBtn.classList.toggle('active', this.showBagView);
+      this.bagBtn.innerHTML = this.showBagView
+        ? '← 메뉴로'
+        : `<span class="bag-btn-ic">${getIconSvg('shipping_bin')}</span><span>가방</span>`;
+    }
 
     this.contentEl.innerHTML = '';
+
+    if (this.showBagView) {
+      this._renderBagView();
+      return;
+    }
 
     if (effectiveType === 'merchant') {
       this._renderMerchant();
@@ -929,13 +950,21 @@ export class NpcShopModal {
 
     const statsSec = document.createElement('div');
     statsSec.className = 'shop-highlight-bar miyo-status-bar';
+    const autoShipOn = hs.autoShip !== false;
     statsSec.innerHTML = `
       <span class="miyo-stat-summary">
         <strong style="color:${hs.accentColor || '#7eb2f5'}">${hs.name || '미요'}</strong> ·
         수확 <strong>${hs.stats.harvested}</strong> · 통발 <strong>${hs.stats.trapped}</strong> · 재파종 <strong>${hs.stats.replanted}</strong> · 채광 <strong>${hs.stats.mined}</strong> · 벌목 <strong>${hs.stats.chopped || 0}</strong> · 출하 <strong>${hs.stats.shipped}</strong>
       </span>
-      <button class="secondary-btn compact-btn" id="btn-miyo-summon" type="button">곁으로 부르기</button>
+      <div class="miyo-status-btns">
+        <button class="secondary-btn compact-btn ${autoShipOn ? 'toggle-on' : ''}" id="btn-miyo-autoship" type="button" title="본인이 수확한 작물·어획물 중 일퀘 외 초과분만 출하함에 투입 (목재·광물 보호)">${autoShipOn ? '자동출하 ON' : '자동출하 OFF'}</button>
+        <button class="secondary-btn compact-btn" id="btn-miyo-summon" type="button">곁으로 부르기</button>
+      </div>
     `;
+    statsSec.querySelector('#btn-miyo-autoship')?.addEventListener('click', () => {
+      this.callbacks.onHelperAutoShipToggle?.(!autoShipOn, hs.id);
+      this.render();
+    });
     statsSec.querySelector('#btn-miyo-summon')?.addEventListener('click', () => {
       this.callbacks.onHelperSummon?.(hs.id);
       this.render();
@@ -1127,5 +1156,80 @@ export class NpcShopModal {
     }
     rosterSec.appendChild(rosterList);
     this.contentEl.appendChild(rosterSec);
+  }
+
+  _renderBagView() {
+    const inv = this.economy.inventory || {};
+    const queue = this.economy.shippingQueue || {};
+    const reserve = this.economy.getActiveQuestReserveMap ? this.economy.getActiveQuestReserveMap() : {};
+    const ship = this.economy.getShippingSummary();
+
+    const banner = document.createElement('div');
+    banner.className = 'shop-highlight-bar bag-summary-bar';
+    banner.innerHTML = `
+      <span><strong>보유 가방 · 수확물 & 자재 잔량</strong> · 출하 대기 <strong>${ship.totalCount}개</strong> (${ship.estGold.toLocaleString()}G 예정)</span>
+      <button class="secondary-btn compact-btn" id="btn-bag-back" type="button">← 돌아가기</button>
+    `;
+    banner.querySelector('#btn-bag-back')?.addEventListener('click', () => {
+      this.showBagView = false;
+      this.render();
+    });
+    this.contentEl.appendChild(banner);
+
+    const groups = [
+      {
+        title: '작물 · 어획물 (수확물)',
+        ids: ['wheat', 'pumpkin', 'apple', 'river_fish', 'silver_trout'],
+      },
+      {
+        title: '목재 · 광물 (건축·복제 자재)',
+        ids: ['wood', 'stone', 'iron_ore', 'crystal'],
+      },
+      {
+        title: '씨앗 · 묘목 · 설비 · 인테리어',
+        ids: [
+          'wheat_seed',
+          'pumpkin_seed',
+          'apple_sapling',
+          'stone_path',
+          'wooden_pier',
+          'fish_trap',
+          'shipping_bin',
+          'fence',
+          'street_lamp',
+          'warp_obelisk',
+          ...INTERIOR_ITEM_IDS,
+        ],
+      },
+    ];
+
+    for (const grp of groups) {
+      const sec = document.createElement('div');
+      sec.className = 'shop-section bag-section';
+      sec.innerHTML = `<div class="shop-sec-title">${grp.title}</div><div class="bag-grid"></div>`;
+      const grid = sec.querySelector('.bag-grid');
+      for (const id of grp.ids) {
+        const def = ITEMS[id];
+        if (!def) continue;
+        const have = inv[id] || 0;
+        const inBin = queue[id] || 0;
+        const qNeed = reserve[id] || 0;
+        const card = document.createElement('div');
+        card.className = `bag-chip ${have === 0 && inBin === 0 ? 'empty' : ''}`;
+        const subParts = [];
+        if (inBin > 0) subParts.push(`출하 ${inBin}`);
+        if (qNeed > 0) subParts.push(`의뢰 ${qNeed}`);
+        card.innerHTML = `
+          <span class="bag-icon">${getIconSvg(id)}</span>
+          <div class="bag-meta">
+            <div class="bag-name">${def.short || def.name}</div>
+            ${subParts.length > 0 ? `<div class="bag-sub">${subParts.join(' · ')}</div>` : ''}
+          </div>
+          <strong class="bag-qty">${have}</strong>
+        `;
+        grid.appendChild(card);
+      }
+      this.contentEl.appendChild(sec);
+    }
   }
 }

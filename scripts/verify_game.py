@@ -776,13 +776,14 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 const miyoHarvestScore = scoreEco.getTradeScore(); // 60
                                 const miyoHalfWeightOk = playerHarvestScore === 120 && miyoHarvestScore === 60;
 
-                                // 4-tier thresholds
+                                // 4-tier thresholds (Lv.2=2,800, Lv.3=27,000, Lv.4 VIP=120,000)
                                 const tierEco = new app.economy.constructor();
                                 tierEco.stats.totalEarned = 0; const r1 = tierEco.getTradeTier().rank;
                                 tierEco.stats.totalEarned = 2800; const r2 = tierEco.getTradeTier().rank;
-                                tierEco.stats.totalEarned = 9000; const r3 = tierEco.getTradeTier().rank;
-                                tierEco.stats.totalEarned = 24000; const r4 = tierEco.getTradeTier().rank;
-                                const fourTiersOk = r1 === 1 && r2 === 2 && r3 === 3 && r4 === 4;
+                                tierEco.stats.totalEarned = 9000; const r2Still = tierEco.getTradeTier().rank;
+                                tierEco.stats.totalEarned = 27000; const r3 = tierEco.getTradeTier().rank;
+                                tierEco.stats.totalEarned = 120000; const r4 = tierEco.getTradeTier().rank;
+                                const fourTiersOk = r1 === 1 && r2 === 2 && r2Still === 2 && r3 === 3 && r4 === 4;
 
                                 // Parcel pricing curve sanity (base ring1 550~750, diag 1100, ring2 1800~3200, corner 4200)
                                 // + E2 (v0.20) owned-count escalation verification

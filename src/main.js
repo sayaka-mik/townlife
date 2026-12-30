@@ -35,6 +35,7 @@ import { WorldMapModal } from './ui/worldMapModal.js';
 import { MorningReportModal } from './ui/morningReportModal.js';
 import { GuideModal } from './ui/guideModal.js';
 import { CalendarModal } from './ui/calendarModal.js';
+import { ShippingBinModal } from './ui/shippingBinModal.js';
 import { MobileControls } from './ui/mobileControls.js';
 import { DebugOverlay } from './ui/debugOverlay.js';
 
@@ -275,6 +276,7 @@ class TownLifeApp {
       this.parcelSystem,
       {
         isCropsFrozen: () => Boolean(getCalendarInfo(this.dayNight?.day || 1).effects?.freezeCrops),
+        isPositionBlocked: (x, z, pad = 0.55) => Boolean(this.collision?.isPositionBlocked?.(x, z, pad)),
         getParcelBonusesAtWorld: (x, z) => this.parcelBuildings?.getParcelBonusesAtWorld?.(x, z),
         findChoppableTreeForHelper: (centerPos, maxRadius, sortFromPos) => {
           const trees = this.regionManager.getActiveTreesNear(centerPos, maxRadius);
@@ -527,6 +529,7 @@ class TownLifeApp {
           level: target.level,
           mode: target.mode,
           joined: target.joined,
+          autoShip: Boolean(target.autoShip),
           assignedParcel: target.assignedParcel,
           anchor: target.anchor,
           tierName: tier.name,
@@ -627,6 +630,19 @@ class TownLifeApp {
         target.setAnchorHere(this.player.position);
         this.audio.playUiClick();
         this.hud.showToast(`${target.displayName} 구획 전담 위치를 현재 자리로 지정했습니다.`, 'gain');
+        this._persistState();
+      },
+      onHelperAutoShipToggle: (enabled, miyoId = null) => {
+        const target = (miyoId ? this.miyoManager.getById(miyoId) : null) || this.miyoManager.getSelected();
+        if (!target) return;
+        target.setAutoShip(enabled);
+        this.audio.playUiClick();
+        this.hud.showToast(
+          enabled
+            ? `${target.displayName} 자동출하 ON (본인 수확 작물·어획 초과분만 투입)`
+            : `${target.displayName} 자동출하 OFF (모든 수확물 가방 보관)`,
+          'gain'
+        );
         this._persistState();
       },
       onHelperSummon: (miyoId = null) => {
@@ -751,6 +767,20 @@ class TownLifeApp {
 
     this.calendarModal = new CalendarModal(() => this.dayNight.day, {
       onOpenChange: () => this._syncModalState(),
+    });
+
+    this.shippingBinModal = new ShippingBinModal(this.economy, {
+      onOpenChange: () => this._syncModalState(),
+      onChanged: (msg, kind) => {
+        if (this.economy.getShippingSummary().totalCount > 0) {
+          this._recordTutorialFlag('soldOrShipped');
+        }
+        if (msg) {
+          this.audio.playUiClick();
+          this.hud.showToast(msg, kind || 'gain');
+        }
+        this._persistState();
+      },
     });
 
     this.guideModal = new GuideModal(this.tutorial, {
@@ -1051,7 +1081,8 @@ class TownLifeApp {
       this.worldMapModal.isOpen ||
       Boolean(this.morningReportModal?.isOpen) ||
       Boolean(this.guideModal?.isOpen) ||
-      Boolean(this.calendarModal?.isOpen)
+      Boolean(this.calendarModal?.isOpen) ||
+      Boolean(this.shippingBinModal?.isOpen)
     );
   }
 
@@ -1072,6 +1103,7 @@ class TownLifeApp {
     if (this.morningReportModal?.isOpen) this.morningReportModal.close();
     if (this.guideModal?.isOpen) this.guideModal.close();
     if (this.calendarModal?.isOpen) this.calendarModal.close();
+    if (this.shippingBinModal?.isOpen) this.shippingBinModal.close();
     this.worldMapModal.toggle({
       playerPos: this.player.position,
       playerYaw: this.player.yaw,
@@ -1085,6 +1117,7 @@ class TownLifeApp {
     if (this.worldMapModal.isOpen) this.worldMapModal.close();
     if (this.morningReportModal?.isOpen) this.morningReportModal.close();
     if (this.calendarModal?.isOpen) this.calendarModal.close();
+    if (this.shippingBinModal?.isOpen) this.shippingBinModal.close();
     if (this.guideModal?.isOpen && !tabId) {
       this.guideModal.close();
       return;
@@ -1097,6 +1130,7 @@ class TownLifeApp {
     if (this.worldMapModal.isOpen) this.worldMapModal.close();
     if (this.morningReportModal?.isOpen) this.morningReportModal.close();
     if (this.guideModal?.isOpen) this.guideModal.close();
+    if (this.shippingBinModal?.isOpen) this.shippingBinModal.close();
     this.calendarModal?.toggle();
   }
 
@@ -1865,7 +1899,7 @@ class TownLifeApp {
         kind: 'shipping_bin',
         target: bin,
         barnBonus,
-        prompt: `현장 출하함${barnTag} — 수확물·광물 일괄 투입 (아침 자동 정산)`,
+        prompt: `현장 출하함${barnTag} — 수확물 입출고 (취침 전 자유 이동)`,
       };
     }
 
@@ -1932,25 +1966,8 @@ class TownLifeApp {
     } else if (inter.kind === 'shipping_bin') {
       const barnBonus =
         this.parcelBuildings?.getParcelBonusesAtWorld?.(inter.target.x, inter.target.z)?.shippingBonus || 0;
-      const res = this.economy.depositAllToShippingBin(barnBonus);
-      if (res.count > 0) {
-        this.audio.playBuild();
-        this.vfx.spawnBurst(inter.target.x, this.terrain.getHeight(inter.target.x, inter.target.z) + 1.1, inter.target.z, 0xffe066, 10);
-        this.floatingText.spawn(
-          inter.target.x,
-          this.terrain.getHeight(inter.target.x, inter.target.z) + 1.9,
-          inter.target.z,
-          `출하 투입 +${res.estGold}G 예정`,
-          'gold'
-        );
-        const barnNote = res.hasBarnBonus ? ` (구획 창고 +${Math.round(barnBonus * 100)}% 적용!)` : '';
-        this.hud.showToast(`출하함에 ${res.count}개 투입! 침대에서 자면 ${res.estGold} G 정산됩니다.${barnNote}`, 'gold');
-        this._recordTutorialFlag('soldOrShipped');
-        this._persistState();
-      } else {
-        this.audio.playError();
-        this.hud.showToast('출하함에 넣을 작물이나 광물이 없습니다.', 'warn');
-      }
+      this.audio.playUiClick();
+      this.shippingBinModal.open(barnBonus);
     } else if (inter.kind === 'fish_trap') {
       const collected = this.tileGrid.collectFishTrap(inter.target.tx, inter.target.tz);
       if (collected.ok) {
@@ -2298,12 +2315,13 @@ class TownLifeApp {
         prev.setMode('assist', this.player.position);
       }
     }
+    const safeStaff = target._findSafeSpotNear(outpost.staffX, outpost.staffZ, null, 0.75);
     target.joined = true;
     target.mode = 'staff';
     target.assignedParcel = outpost.key;
-    target.anchor = { x: outpost.staffX, z: outpost.staffZ };
+    target.anchor = { x: safeStaff.x, z: safeStaff.z };
     target.pendingTarget = null;
-    target.teleportTo(outpost.staffX, outpost.staffZ);
+    target.teleportTo(safeStaff.x, safeStaff.z);
     target._refreshNameplate();
     this.audio.playBuild();
     const followReleaseNote = wasFollowing ? ' · 동행 보조에서 해제됨' : '';
@@ -2361,7 +2379,8 @@ class TownLifeApp {
         return;
       }
       if (e.code === 'Escape') {
-        if (this.calendarModal?.isOpen) this.calendarModal.close();
+        if (this.shippingBinModal?.isOpen) this.shippingBinModal.close();
+        else if (this.calendarModal?.isOpen) this.calendarModal.close();
         else if (this.guideModal?.isOpen) this.guideModal.close();
         else if (this.morningReportModal?.isOpen) this.morningReportModal.close();
         else if (this.npcModal.isOpen) this.npcModal.close();

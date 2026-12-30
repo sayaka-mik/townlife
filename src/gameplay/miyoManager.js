@@ -354,6 +354,7 @@ export class MiyoManager {
           modeLabel: mDef.label,
           modeShort: mDef.short,
           joined: c.joined,
+          autoShip: Boolean(c.autoShip),
           assignedParcel: c.assignedParcel,
           assignedParcelName: parcelName,
           anchor: c.anchor ? { ...c.anchor } : null,

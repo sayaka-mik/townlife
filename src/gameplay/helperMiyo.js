@@ -76,6 +76,7 @@ export class HelperMiyo {
     this.level = 1;
     this.mode = 'assist'; // 'assist' | 'zone' | 'staff' | 'stroll'
     this.joined = false; // Joins automatically after tutorial step 3 or manual opt-in (legacy saves default true)
+    this.autoShip = true; // Only ships Miyo's own freshly harvested crops/fish (protects wood/ores/quests)
     this.assignedParcel = null; // "px,pz" for zone/staff assignment
     this.anchor = null; // { x, z } for zone/staff mode
     this.stats = {
@@ -352,6 +353,40 @@ export class HelperMiyo {
     return pierY !== null && pierY !== undefined ? Math.max(gY, pierY) : gY;
   }
 
+  _isBlockedWater(x, z) {
+    if (!this.terrain?.getWaterInfo) return false;
+    if (this.terrain.getBridgeDeckHeight?.(x, z) > -100) return false;
+    const pierY = this.tileGrid?.getPierDeckHeight?.(x, z);
+    if (pierY !== null && pierY !== undefined && pierY > -100) return false;
+    const wInfo = this.terrain.getWaterInfo(x, z);
+    return Boolean(wInfo && wInfo.submerged);
+  }
+
+  _isSafeSpot(x, z, pad = 0.65) {
+    if (this._isBlockedWater(x, z)) return false;
+    if (this.callbacks.isPositionBlocked?.(x, z, pad)) return false;
+    return true;
+  }
+
+  _findSafeSpotNear(x, z, bounds = null, pad = 0.75) {
+    const clampX = (v) => (bounds ? Math.max(bounds.minX + 10, Math.min(bounds.maxX - 10, v)) : v);
+    const clampZ = (v) => (bounds ? Math.max(bounds.minZ + 10, Math.min(bounds.maxZ - 10, v)) : v);
+    const cx = clampX(x);
+    const cz = clampZ(z);
+    if (this._isSafeSpot(cx, cz, pad)) return { x: Number(cx.toFixed(1)), z: Number(cz.toFixed(1)) };
+    for (let r = 2.5; r <= 48; r += 3.0) {
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const tx = clampX(cx + Math.cos(a) * r);
+        const tz = clampZ(cz + Math.sin(a) * r);
+        if (this._isSafeSpot(tx, tz, pad)) {
+          return { x: Number(tx.toFixed(1)), z: Number(tz.toFixed(1)) };
+        }
+      }
+    }
+    return { x: Number(cx.toFixed(1)), z: Number(cz.toFixed(1)) };
+  }
+
   teleportTo(x, z) {
     const y = Math.max(this._sampleGroundY(x, z), -0.45);
     this.position.set(x, y, z);
@@ -365,8 +400,10 @@ export class HelperMiyo {
       this.mode = validModes.has(saved.mode) ? saved.mode : 'assist';
       // Backward compatibility: legacy saves with a miyo block already had her active.
       this.joined = saved.joined !== undefined ? Boolean(saved.joined) : true;
+      this.autoShip = saved.autoShip !== undefined ? Boolean(saved.autoShip) : true;
       if (saved.anchor && Number.isFinite(saved.anchor.x) && Number.isFinite(saved.anchor.z)) {
-        this.anchor = { x: Number(saved.anchor.x), z: Number(saved.anchor.z) };
+        const safeAnchor = this._findSafeSpotNear(Number(saved.anchor.x), Number(saved.anchor.z));
+        this.anchor = safeAnchor;
       } else {
         this.anchor = null;
       }
@@ -384,19 +421,23 @@ export class HelperMiyo {
         }
       }
       if (saved.pos && Number.isFinite(saved.pos.x) && Number.isFinite(saved.pos.z)) {
-        this.teleportTo(saved.pos.x, saved.pos.z);
+        const safePos = this._findSafeSpotNear(saved.pos.x, saved.pos.z);
+        this.teleportTo(safePos.x, safePos.z);
       } else if (this.anchor && (this.mode === 'zone' || this.mode === 'staff')) {
         this.teleportTo(this.anchor.x, this.anchor.z);
       } else {
-        this.teleportTo(fallbackPos.x, fallbackPos.z);
+        const safeFb = this._findSafeSpotNear(fallbackPos.x, fallbackPos.z);
+        this.teleportTo(safeFb.x, safeFb.z);
       }
     } else {
       this.level = 1;
       this.mode = 'assist';
       this.joined = false;
+      this.autoShip = true;
       this.assignedParcel = null;
       this.anchor = null;
-      this.teleportTo(fallbackPos.x, fallbackPos.z);
+      const safeFb = this._findSafeSpotNear(fallbackPos.x, fallbackPos.z);
+      this.teleportTo(safeFb.x, safeFb.z);
     }
     this._refreshNameplate();
   }
@@ -407,6 +448,7 @@ export class HelperMiyo {
       level: this.level,
       mode: this.mode,
       joined: this.joined,
+      autoShip: this.autoShip,
       assignedParcel: this.assignedParcel,
       anchor: this.anchor ? { x: Number(this.anchor.x.toFixed(1)), z: Number(this.anchor.z.toFixed(1)) } : null,
       pos: { x: Number(this.position.x.toFixed(2)), z: Number(this.position.z.toFixed(2)) },
@@ -479,8 +521,9 @@ export class HelperMiyo {
 
   setAnchorHere(playerPos) {
     if (!playerPos) return;
-    this.anchor = { x: playerPos.x, z: playerPos.z };
-    const [px, pz] = worldToParcel(playerPos.x, playerPos.z);
+    const safe = this._findSafeSpotNear(playerPos.x, playerPos.z);
+    this.anchor = safe;
+    const [px, pz] = worldToParcel(safe.x, safe.z);
     this.assignedParcel = parcelKey(px, pz);
     this.pendingTarget = null;
     this._refreshNameplate();
@@ -489,38 +532,17 @@ export class HelperMiyo {
   assignToParcel(px, pz, targetMode = 'zone', teleport = true) {
     const b = getParcelBounds(px, pz);
     const key = parcelKey(px, pz);
-    // Avoid dropping right into central river/pond if possible; pick slightly offset dry point inside parcel
-    let ax = px === 0 && pz === 0 ? -18 : b.cx;
-    let az = px === 0 && pz === 0 ? -14 : b.cz;
-    const isSubmerged = (x, z) => Boolean(this.terrain?.getWaterInfo?.(x, z)?.submerged);
-    if (isSubmerged(ax, az)) {
-      const offsets = [
-        [28, 0],
-        [-28, 0],
-        [0, 28],
-        [0, -28],
-        [40, 40],
-        [-40, -40],
-        [40, -40],
-        [-40, 40],
-      ];
-      for (const [ox, oz] of offsets) {
-        const tx = Math.max(b.minX + 12, Math.min(b.maxX - 12, b.cx + ox));
-        const tz = Math.max(b.minZ + 12, Math.min(b.maxZ - 12, b.cz + oz));
-        if (!isSubmerged(tx, tz)) {
-          ax = tx;
-          az = tz;
-          break;
-        }
-      }
-    }
+    // Hub (0,0) uses open sunny farm yard (-10, 12), NEVER inside home cottage (-18, -13)!
+    const baseX = px === 0 && pz === 0 ? -10 : b.cx;
+    const baseZ = px === 0 && pz === 0 ? 12 : b.cz;
+    const safe = this._findSafeSpotNear(baseX, baseZ, b, 0.9);
     this.joined = true;
     this.mode = targetMode === 'staff' ? 'staff' : 'zone';
     this.assignedParcel = key;
-    this.anchor = { x: Number(ax.toFixed(1)), z: Number(az.toFixed(1)) };
+    this.anchor = { x: safe.x, z: safe.z };
     this.pendingTarget = null;
     if (teleport) {
-      this.teleportTo(ax, az);
+      this.teleportTo(safe.x, safe.z);
     }
     this._refreshNameplate();
     return { ok: true, key, anchor: { ...this.anchor } };
@@ -543,7 +565,8 @@ export class HelperMiyo {
     if (!playerPos) return;
     const sx = playerPos.x - Math.sin(playerYaw) * 1.9 + Math.cos(playerYaw) * 1.2;
     const sz = playerPos.z - Math.cos(playerYaw) * 1.9 - Math.sin(playerYaw) * 1.2;
-    this.teleportTo(sx, sz);
+    const safe = this._findSafeSpotNear(sx, sz);
+    this.teleportTo(safe.x, safe.z);
     this.pendingTarget = null;
     this.workTimer = 0.45;
   }
@@ -613,7 +636,7 @@ export class HelperMiyo {
           );
           this.callbacks.onWorkDone?.('tree', res, this);
         }
-        this._maybeAutoDeposit(playerPos, quiet);
+        // Timber stays in bag for buildings & Miyo cloning (never auto-shipped!)
         return true;
       }
       return Boolean(res?.hit);
@@ -638,7 +661,7 @@ export class HelperMiyo {
           );
           this.callbacks.onWorkDone?.('ore', res, this);
         }
-        this._maybeAutoDeposit(playerPos, quiet);
+        // Ores (stone/iron/crystal) stay in bag for construction/upgrades (never auto-shipped!)
         return true;
       }
       return res.hit;
@@ -686,19 +709,25 @@ export class HelperMiyo {
     if (!quiet) {
       this.callbacks.onWorkDone?.(res.kind, res, this);
     }
-    this._maybeAutoDeposit(playerPos, quiet);
+    this._maybeAutoDeposit(playerPos, quiet, res.events);
     return true;
   }
 
-  _maybeAutoDeposit(playerPos, quiet = false) {
-    // Zone mode always auto-deposits into a nearby shipping bin; Lv.3 also auto-deposits in assist mode!
+  setAutoShip(enabled) {
+    this.autoShip = Boolean(enabled);
+    return this.autoShip;
+  }
+
+  _maybeAutoDeposit(playerPos, quiet = false, gatheredEvents = []) {
+    // Only ship Miyo's own freshly gathered crops/fish (never player's bag, wood/ores, or active quest reserves)
+    if (!this.autoShip || !Array.isArray(gatheredEvents) || gatheredEvents.length === 0) return;
     const allowed = this.mode === 'zone' || (this.mode === 'assist' && this.level >= 3);
     if (!allowed) return;
     const center = this._getWorkCenter(playerPos || this.position);
     const bin = this.tileGrid?.findNearestShippingBin?.(center, this.getWorkRadius() + 6);
     if (!bin) return;
     const barnBonus = this.callbacks.getParcelBonusesAtWorld?.(bin.x, bin.z)?.shippingBonus || 0;
-    const res = this.economy.depositAllToShippingBin(barnBonus);
+    const res = this.economy.depositMiyoGatheredToShippingBin(gatheredEvents, barnBonus);
     if (res.count > 0) {
       this.stats.shipped += res.count;
       this.lastActionLabel = `출하 투입 (${res.count}개)`;
@@ -822,19 +851,40 @@ export class HelperMiyo {
     const dist = Math.hypot(dx, dz);
 
     if (dist > stopDist) {
-      this.isMoving = true;
       const speedMult = this.getSpeedMultiplier();
       const baseSpeed = dist > 10 ? tier.speed * 1.4 : tier.speed;
       const moveSpeed = baseSpeed * speedMult;
       const step = Math.min(dist - stopDist * 0.45, moveSpeed * dt);
-      this.position.x += (dx / dist) * step;
-      this.position.z += (dz / dist) * step;
-      const targetYaw = Math.atan2(dx, dz);
-      let diff = targetYaw - this.yaw;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      this.yaw += diff * Math.min(1, dt * 10);
-      this.walkCycle += dt * (moveSpeed * 2.1);
+      const stepX = (dx / dist) * step;
+      const stepZ = (dz / dist) * step;
+      const candX = this.position.x + stepX;
+      const candZ = this.position.z + stepZ;
+
+      let moved = false;
+      if (this._isSafeSpot(candX, candZ, 0.48)) {
+        this.position.x = candX;
+        this.position.z = candZ;
+        moved = true;
+      } else if (this._isSafeSpot(candX, this.position.z, 0.48)) {
+        this.position.x = candX;
+        moved = true;
+      } else if (this._isSafeSpot(this.position.x, candZ, 0.48)) {
+        this.position.z = candZ;
+        moved = true;
+      }
+
+      this.isMoving = moved;
+      if (moved) {
+        const targetYaw = Math.atan2(dx, dz);
+        let diff = targetYaw - this.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.yaw += diff * Math.min(1, dt * 10);
+        this.walkCycle += dt * (moveSpeed * 2.1);
+      } else if (this.pendingTarget) {
+        // Target is unreachable across water/building: clear to avoid getting stuck
+        this.pendingTarget = null;
+      }
     } else {
       this.isMoving = false;
       // Execute pending work action when in range!

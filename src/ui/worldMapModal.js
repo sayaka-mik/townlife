@@ -269,6 +269,10 @@ export class WorldMapModal {
     }
     this.isOpen = true;
     this.backdrop.classList.remove('hidden');
+    const legendDetails = document.getElementById('map-legend-details');
+    if (legendDetails) {
+      legendDetails.open = window.innerHeight > 520;
+    }
     this.render(state);
     this.callbacks.onOpenChange?.(true);
   }

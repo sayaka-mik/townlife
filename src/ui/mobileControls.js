@@ -257,10 +257,26 @@ export class MobileControls {
 
   async toggleFullscreen() {
     try {
-      if (!document.fullscreenElement) {
-        await (document.documentElement.requestFullscreen?.() || Promise.resolve());
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (!fsEl) {
+        const req = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
+        if (req) await req.call(document.documentElement);
+        // Auto-lock landscape orientation on mobile fullscreen!
+        if (screen.orientation && typeof screen.orientation.lock === 'function') {
+          try {
+            await screen.orientation.lock('landscape');
+          } catch {
+            // Desktop or unsupported browser — safely ignore
+          }
+        }
       } else {
-        await document.exitFullscreen?.();
+        const exit = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exit) await exit.call(document);
+        if (screen.orientation && typeof screen.orientation.unlock === 'function') {
+          try {
+            screen.orientation.unlock();
+          } catch {}
+        }
       }
     } catch {}
   }

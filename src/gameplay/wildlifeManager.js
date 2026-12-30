@@ -262,7 +262,10 @@ export class WildlifeManager {
       z: pos.z,
       yaw: Math.atan2(targetCrop.wx - pos.x, targetCrop.wz - pos.z),
       target: targetCrop,
-      state: 'approach', // 'approach' | 'sniff_blocked' | 'nibble' | 'flee'
+      state: 'approach', // 'approach' | 'detour' | 'sniff_blocked' | 'nibble' | 'flee'
+      detourTarget: null,
+      detourAttempts: 0,
+      detourTimer: 0,
       stateTimer: 0,
       animPhase: Math.random() * Math.PI * 2,
       fleeDirX: 0,
@@ -300,6 +303,51 @@ export class WildlifeManager {
       this._lastNoticeAt = now;
       this.callbacks.onBlocked?.(c, label, y);
     }
+  }
+
+  /**
+   * Scans perpendicular to the hit fence within +-4 tiles for an open non-fence gap
+   * so critters naturally try to go around incomplete fences instead of instantly giving up.
+   */
+  _findFenceDetourWaypoint(c, fenceHit, tgt) {
+    if (!fenceHit || !tgt) return null;
+    const dx = tgt.wx - c.x;
+    const dz = tgt.wz - c.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const fx = dx / len;
+    const fz = dz / len;
+    // Perpendicular unit vector
+    const px = -fz;
+    const pz = fx;
+    const maxScanTiles = 4;
+
+    let best = null;
+    let bestScore = Infinity;
+
+    for (let offset = 1; offset <= maxScanTiles; offset++) {
+      for (const side of [-1, 1]) {
+        const gapX = fenceHit.wx + px * (offset * TILE_SIZE * side);
+        const gapZ = fenceHit.wz + pz * (offset * TILE_SIZE * side);
+        const [gx, gz] = [Math.floor(gapX / TILE_SIZE), Math.floor(gapZ / TILE_SIZE)];
+        if (this.tileGrid.isFenceTile(gx, gz)) continue;
+        // Skip water tiles
+        if (this.terrain?.getWaterInfo?.(gapX, gapZ)?.submerged) continue;
+        // Waypoint just past the fence plane through the gap
+        const pastX = gapX + fx * (TILE_SIZE * 0.9);
+        const pastZ = gapZ + fz * (TILE_SIZE * 0.9);
+        if (this.tileGrid.isFenceAtWorld(pastX, pastZ)) continue;
+        if (this.terrain?.getWaterInfo?.(pastX, pastZ)?.submerged) continue;
+        // Ensure path from critter -> gap doesn't immediately hit another fence
+        if (this.tileGrid.findFenceOnSegment(c.x, c.z, gapX, gapZ)) continue;
+        const score = Math.hypot(gapX - c.x, gapZ - c.z) + Math.hypot(tgt.wx - pastX, tgt.wz - pastZ) * 0.5;
+        if (score < bestScore) {
+          bestScore = score;
+          best = { x: pastX, z: pastZ, gapX, gapZ };
+        }
+      }
+      if (best) break;
+    }
+    return best;
   }
 
   _disposeCritter(c) {
@@ -390,14 +438,27 @@ export class WildlifeManager {
             const nextX = c.x + dirX * step;
             const nextZ = c.z + dirZ * step;
 
-            // Hard fence barrier check — wildlife NEVER crosses fence tiles!
+            // Hard fence barrier check — wildlife NEVER crosses fence tiles,
+            // but tries to detour around gaps within +-4 tiles if the field is NOT fully enclosed!
             const fenceHit = this.tileGrid.findFenceOnSegment(c.x, c.z, nextX + dirX * 1.1, nextZ + dirZ * 1.1);
             if (fenceHit) {
-              c.state = 'sniff_blocked';
-              c.stateTimer = 0;
-              c.blockedReason = '울타리';
-              this.nightBlockedByFence++;
-              this._emitBlockedNotice(c, '울타리');
+              const detour =
+                !prot.protected && c.detourAttempts < 2
+                  ? this._findFenceDetourWaypoint(c, fenceHit, tgt)
+                  : null;
+              if (detour) {
+                c.state = 'detour';
+                c.detourTarget = detour;
+                c.detourAttempts += 1;
+                c.detourTimer = 0;
+                c.stateTimer = 0;
+              } else {
+                c.state = 'sniff_blocked';
+                c.stateTimer = 0;
+                c.blockedReason = '울타리';
+                this.nightBlockedByFence++;
+                this._emitBlockedNotice(c, '울타리');
+              }
             } else if (prot.protected && dist <= 3.6) {
               const label = prot.label || '울타리';
               c.state = 'sniff_blocked';
@@ -412,6 +473,48 @@ export class WildlifeManager {
             } else {
               c.x = nextX;
               c.z = nextZ;
+              c.yaw = Math.atan2(dirX, dirZ);
+              movingSpeed = spec.speed;
+            }
+          }
+        }
+      } else if (c.state === 'detour') {
+        c.detourTimer += dt;
+        const wp = c.detourTarget;
+        if (!wp || c.detourTimer > 4.2) {
+          c.detourTarget = null;
+          c.state = 'sniff_blocked';
+          c.stateTimer = 0;
+          c.blockedReason = '울타리';
+          this.nightBlockedByFence++;
+          this._emitBlockedNotice(c, '울타리');
+        } else {
+          const ddx = wp.x - c.x;
+          const ddz = wp.z - c.z;
+          const ddist = Math.hypot(ddx, ddz);
+          if (ddist <= 0.9) {
+            c.detourTarget = null;
+            c.state = 'approach';
+            c.stateTimer = 0;
+          } else {
+            const dirX = ddx / ddist;
+            const dirZ = ddz / ddist;
+            const step = spec.speed * dt;
+            const nx = c.x + dirX * step;
+            const nz = c.z + dirZ * step;
+            if (
+              this.tileGrid.findFenceOnSegment(c.x, c.z, nx + dirX * 0.8, nz + dirZ * 0.8) ||
+              this.terrain?.getWaterInfo?.(nx, nz)?.submerged
+            ) {
+              c.detourTarget = null;
+              c.state = 'sniff_blocked';
+              c.stateTimer = 0;
+              c.blockedReason = '울타리';
+              this.nightBlockedByFence++;
+              this._emitBlockedNotice(c, '울타리');
+            } else {
+              c.x = nx;
+              c.z = nz;
               c.yaw = Math.atan2(dirX, dirZ);
               movingSpeed = spec.speed;
             }

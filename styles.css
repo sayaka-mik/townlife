@@ -1417,29 +1417,45 @@ body.modal-open .mobile-controls-layer {
 }
 
 .npc-portrait-col {
-  background: radial-gradient(circle at 50% 42%, rgba(242, 200, 100, 0.18), rgba(14, 22, 34, 0.96) 72%);
+  position: relative;
+  background: radial-gradient(circle at 50% 34%, rgba(242, 200, 100, 0.2), rgba(14, 22, 34, 0.96) 74%);
   border-right: 1px solid rgba(255, 255, 255, 0.12);
   display: flex;
   flex-direction: column;
+  justify-content: flex-end;
   min-height: 0;
-  padding: 10px 12px 12px;
-}
-
-.portrait-stage {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
+  padding: 0 10px 10px;
   overflow: hidden;
 }
 
+.npc-portrait-col::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 48%;
+  background: linear-gradient(180deg, rgba(10, 16, 24, 0) 0%, rgba(10, 16, 24, 0.72) 55%, rgba(10, 16, 24, 0.94) 100%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.portrait-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  overflow: hidden;
+  padding: 6px 4px 0;
+  z-index: 0;
+}
+
 .portrait-img {
-  max-width: 100%;
-  max-height: 100%;
-  width: auto;
+  width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
+  object-position: 50% 6%;
   filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.5));
 }
 
@@ -1459,12 +1475,15 @@ body.modal-open .mobile-controls-layer {
 }
 
 .npc-speech-box {
+  position: relative;
+  z-index: 2;
   flex: 0 0 auto;
-  margin-top: 8px;
-  padding: 9px 11px;
+  margin-top: auto;
+  padding: 8px 10px;
   border-radius: 12px;
-  background: rgba(10, 16, 24, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(10, 16, 24, 0.82);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .npc-identity-row {
@@ -2860,18 +2879,32 @@ body.modal-open .mobile-controls-layer {
   .map-eyebrow {
     font-size: 10px;
   }
-  .map-obelisk-list {
-    max-height: 46px;
-  }
   .map-obelisk-section {
-    padding: 4px 7px;
-    gap: 2px;
+    flex: 1 1 auto;
+    min-height: 92px;
+    padding: 5px 8px;
+    gap: 4px;
+    display: flex;
+    flex-direction: column;
+  }
+  .map-obelisk-list {
+    flex: 1 1 auto;
+    min-height: 68px;
+    max-height: none;
   }
   .map-obelisk-head {
     font-size: 11px;
   }
   .map-obelisk-empty {
     font-size: 10px;
+  }
+  .map-legend-details {
+    flex: 0 0 auto;
+  }
+  .map-legend-summary {
+    display: block;
+    font-size: 10.5px;
+    padding: 3px 8px;
   }
   .map-parcel-panel {
     padding: 4px 7px;
@@ -2900,6 +2933,7 @@ body.modal-open .mobile-controls-layer {
     gap: 2px 6px;
     font-size: 9px;
     line-height: 1.25;
+    padding-top: 4px;
   }
   .map-actions {
     flex-direction: row;
@@ -2910,6 +2944,88 @@ body.modal-open .mobile-controls-layer {
     padding: 5px 6px;
     font-size: 10.5px;
     white-space: nowrap;
+  }
+  /* Compact NPC & Miyo modal interior on mobile landscape */
+  .npc-modal-card {
+    grid-template-columns: minmax(195px, 33%) 1fr;
+  }
+  .npc-portrait-col {
+    padding: 0 7px 7px;
+  }
+  .npc-speech-box {
+    padding: 6px 8px;
+  }
+  .npc-identity-row strong {
+    font-size: 14px;
+  }
+  .npc-role-pill {
+    font-size: 9.5px;
+    padding: 1px 6px;
+  }
+  .npc-speech-text {
+    font-size: 10.5px;
+    line-height: 1.3;
+    margin-top: 3px;
+  }
+  .npc-shop-header {
+    padding: 6px 10px;
+  }
+  .npc-gold-chip {
+    font-size: 12px;
+    padding: 4px 9px;
+  }
+  .npc-shop-scroll {
+    padding: 6px 10px 10px;
+    gap: 6px;
+  }
+  .shop-highlight-bar {
+    padding: 6px 8px;
+    font-size: 11px;
+    gap: 6px;
+  }
+  .shop-sec-title {
+    font-size: 11px;
+  }
+  .shop-row {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .sr-name {
+    font-size: 12px;
+  }
+  .sr-sub {
+    font-size: 10px;
+  }
+  .miyo-mode-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .miyo-mode-card {
+    padding: 5px 6px;
+    gap: 2px;
+  }
+  .mmc-top strong {
+    font-size: 11px;
+  }
+  .mmc-badge {
+    font-size: 9px;
+    padding: 1px 4px;
+  }
+  .mmc-desc {
+    font-size: 9.5px;
+    line-height: 1.22;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .miyo-pin-row {
+    padding: 5px 7px;
+    font-size: 10.5px;
+  }
+  .bag-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
   }
   .quest-tracker-chip {
     padding: 3px 8px 3px 4px;
@@ -3838,5 +3954,378 @@ body.modal-open .mobile-controls-layer {
   .mpp-chip {
     font-size: 9.5px;
     padding: 1px 5px;
+  }
+}
+
+
+/* ===== v0.22 Polish: NPC Header Bag Button, Bag Grid, Map Legend Toggle & Shipping Bin Slider Modal ===== */
+.npc-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.npc-bag-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.bag-btn-ic {
+  width: 15px;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bag-btn-ic .ui-svg {
+  width: 15px;
+  height: 15px;
+}
+
+.npc-bag-btn.active {
+  background: rgba(242, 200, 100, 0.22);
+  border-color: rgba(242, 200, 100, 0.72);
+  color: #ffe8a6;
+}
+
+.miyo-status-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.secondary-btn.toggle-on {
+  border-color: rgba(114, 224, 152, 0.65);
+  color: #b7ffcf;
+  background: rgba(65, 168, 106, 0.2);
+}
+
+.bag-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  gap: 7px;
+}
+
+.bag-chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.bag-chip.empty {
+  opacity: 0.42;
+}
+
+.bag-icon {
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.bag-meta {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.bag-name {
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bag-sub {
+  font-size: 10px;
+  color: #ffd57e;
+}
+
+.bag-qty {
+  font-size: 14px;
+  color: #ffe59e;
+  flex-shrink: 0;
+}
+
+/* Collapsible Map Legend (open on desktop, collapsed on mobile so warp list gets plenty of room) */
+.map-legend-details {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  padding: 4px 8px;
+}
+
+.map-legend-summary {
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-dim);
+  list-style: none;
+  user-select: none;
+}
+
+.map-legend-summary::-webkit-details-marker {
+  display: none;
+}
+
+.map-legend-details[open] .map-legend {
+  margin-top: 5px;
+}
+
+/* Shipping Bin Slider Modal (Zero-Keyboard Gauge Bar Transfer) */
+.ship-modal-card {
+  width: min(760px, 95vw);
+  height: min(560px, calc(100dvh - 20px));
+  background: var(--bg-glass-strong);
+  border: 1px solid rgba(242, 200, 100, 0.42);
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px;
+  gap: 8px;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.58);
+  overflow: hidden;
+}
+
+.ship-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex: 0 0 auto;
+}
+
+.ship-head-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ship-head-title h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.ship-barn-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(107, 227, 159, 0.16);
+  border: 1px solid rgba(107, 227, 159, 0.55);
+  color: #b7ffcf;
+}
+
+.ship-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(242, 200, 100, 0.1);
+  border: 1px solid rgba(242, 200, 100, 0.3);
+  flex: 0 0 auto;
+}
+
+.ship-est-pill {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffe59e;
+}
+
+.ship-quick-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ship-sub-note {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  flex: 0 0 auto;
+}
+
+.ship-item-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 4px;
+}
+
+.ship-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ship-group-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--text-dim);
+  padding-left: 2px;
+}
+
+.ship-item-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.ship-item-row.has-in-bin {
+  border-color: rgba(242, 200, 100, 0.48);
+  background: rgba(242, 200, 100, 0.075);
+}
+
+.ship-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ship-item-id {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ship-counts {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.ship-bag-pill {
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: rgba(126, 178, 245, 0.14);
+  border: 1px solid rgba(126, 178, 245, 0.35);
+  color: #cbe4ff;
+}
+
+.ship-bin-pill {
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: rgba(242, 200, 100, 0.16);
+  border: 1px solid rgba(242, 200, 100, 0.45);
+  color: #ffe59e;
+}
+
+.ship-arrow {
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.ship-quest-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(114, 224, 152, 0.16);
+  border: 1px solid rgba(114, 224, 152, 0.5);
+  color: #b7ffcf;
+}
+
+.ship-mat-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(168, 184, 204, 0.16);
+  border: 1px solid rgba(168, 184, 204, 0.45);
+  color: #d6e2f0;
+}
+
+.ship-slider-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ship-range {
+  flex: 1 1 auto;
+  height: 22px;
+  accent-color: #f2c86b;
+  cursor: pointer;
+}
+
+.ship-qbtn {
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-main);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ship-qbtn.accent {
+  border-color: rgba(242, 200, 100, 0.55);
+  background: rgba(242, 200, 100, 0.18);
+  color: #ffe59e;
+}
+
+@media (max-height: 520px) {
+  .ship-modal-card {
+    padding: 8px 12px;
+    gap: 5px;
+  }
+  .ship-head-title h2 {
+    font-size: 14.5px;
+  }
+  .ship-summary-bar {
+    padding: 5px 8px;
+  }
+  .ship-sub-note {
+    font-size: 10px;
+  }
+  .ship-item-row {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+}
+
+@media (max-height: 520px) {
+  .miyo-mode-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 4px !important;
+  }
+  .miyo-mode-card {
+    padding: 5px 6px !important;
+  }
+  .mmc-desc {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font-size: 9.5px;
+    line-height: 1.22;
   }
 }

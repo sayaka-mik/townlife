@@ -45,6 +45,8 @@ export class TileGridSystem {
     this.villageBonusProvider = null;
     this.parcelBuildingProvider = null;
     this._dummy = new THREE.Object3D();
+    this._normalTmp = new THREE.Vector3(0, 1, 0);
+    this._upVec = new THREE.Vector3(0, 1, 0);
 
     this.group = new THREE.Group();
     this.group.name = 'delta_tile_grid';
@@ -1493,7 +1495,7 @@ export class TileGridSystem {
     return best;
   }
 
-  _isInsideClosedFenceEnclosure(tx, tz, maxSpan = 10, maxVisited = 240) {
+  _isInsideClosedFenceEnclosure(tx, tz, maxSpan = 16, maxVisited = 420) {
     if (this.isFenceTile(tx, tz)) return true;
     const minX = tx - maxSpan;
     const maxX = tx + maxSpan;
@@ -1527,8 +1529,7 @@ export class TileGridSystem {
   /**
    * Determines if a crop tile `(tx, tz)` is protected from dusk/night wildlife raids:
    *  1) Within `SCARECROW_PROTECT_RADIUS` (5) tiles of a `scarecrow`, OR
-   *  2) Inside a closed `fence` enclosure, OR
-   *  3) Within `WILDLIFE_FENCE_NEAR_RADIUS` (2) tiles of >= 2 `fence` tiles forming a defense line.
+   *  2) Inside a truly closed `fence` enclosure (BFS cannot escape without crossing fences).
    */
   isCropProtectedFromWildlife(tx, tz) {
     const sc = this.findProtectingScarecrow(tx, tz, SCARECROW_PROTECT_RADIUS);
@@ -1537,16 +1538,6 @@ export class TileGridSystem {
     }
     if (this._isInsideClosedFenceEnclosure(tx, tz)) {
       return { protected: true, reason: 'fence_enclosure', label: '울타리', defender: null };
-    }
-    let fenceCount = 0;
-    for (let dx = -WILDLIFE_FENCE_NEAR_RADIUS; dx <= WILDLIFE_FENCE_NEAR_RADIUS; dx++) {
-      for (let dz = -WILDLIFE_FENCE_NEAR_RADIUS; dz <= WILDLIFE_FENCE_NEAR_RADIUS; dz++) {
-        if (dx === 0 && dz === 0) continue;
-        if (this.isFenceTile(tx + dx, tz + dz)) fenceCount++;
-      }
-    }
-    if (fenceCount >= 2) {
-      return { protected: true, reason: 'fence_line', label: '울타리', fenceCount, defender: null };
     }
     return { protected: false, reason: 'unprotected', label: null, defender: null };
   }
@@ -2263,10 +2254,33 @@ export class TileGridSystem {
       if (slope > WORLD_CONFIG.MAX_TILE_SLOPE_DEG) {
         return { valid: false, mode: 'invalid', reason: '경사 15° 이하 평지에만 설치 가능합니다' };
       }
-      if (existing && (existing.floor === 'stone_path' || existing.obj)) {
-        return { valid: false, mode: 'invalid', reason: '이미 설치되어 있습니다' };
+      if (existing?.floor === 'stone_path') {
+        return { valid: false, mode: 'invalid', reason: '이미 돌길이 깔려 있습니다' };
       }
-      return { valid: true, mode: 'valid', reason: '돌길 배치 (이동속도 +35%)' };
+      if (existing?.floor === 'wooden_pier') {
+        return { valid: false, mode: 'invalid', reason: '잔교 위에는 돌길을 깔 수 없습니다' };
+      }
+      // Allow placing stone_path UNDERNEATH existing structures (fence, street_lamp, obelisk, bin, interiors)!
+      // Only block under crops/trees/fish_trap.
+      const pathCompatibleObjs = new Set([
+        'fence',
+        'street_lamp',
+        'warp_obelisk',
+        'shipping_bin',
+        'wood_bench',
+        'flower_planter',
+        'stone_well',
+        'wooden_arch',
+        'scarecrow',
+      ]);
+      if (existing?.obj && !pathCompatibleObjs.has(existing.obj)) {
+        return { valid: false, mode: 'invalid', reason: '작물·통발 위에는 돌길을 깔 수 없습니다' };
+      }
+      return {
+        valid: true,
+        mode: 'valid',
+        reason: existing?.obj ? '구조물 아래 돌길 깔기 (이속 +35%)' : '돌길 배치 (이동속도 +35%)',
+      };
     }
 
     if (slotId === 'wooden_pier') {
@@ -2862,7 +2876,14 @@ export class TileGridSystem {
       } else if (slotId === 'stone_path') {
         if ((inventory.stone_path || 0) <= 0) break;
         inventory.stone_path -= 1;
-        this.tiles.set(key, { floor: 'stone_path', obj: null, stage: 0, watered: false, meta: null });
+        if (existing && existing.obj) {
+          existing.floor = 'stone_path';
+          if (existing.obj === 'shipping_bin') {
+            existing.meta = { ...(existing.meta || {}), hadStonePath: true };
+          }
+        } else {
+          this.tiles.set(key, { floor: 'stone_path', obj: null, stage: 0, watered: false, meta: null });
+        }
         actedCount++;
         changedCenters.push([wx, wz]);
       } else if (slotId === 'wooden_pier') {
@@ -3357,10 +3378,12 @@ export class TileGridSystem {
         this.soilInst.setMatrixAt(cSoil++, d.matrix);
       } else if (t.floor === 'stone_path' && cPath < MAX_INSTANCES) {
         d.position.set(wx, groundY + 0.04, wz);
-        d.rotation.set(0, 0, 0);
+        const normal = this.terrain.getNormal(wx, wz, this._normalTmp);
+        d.quaternion.setFromUnitVectors(this._upVec, normal);
         d.scale.set(1, 1, 1);
         d.updateMatrix();
         this.pathInst.setMatrixAt(cPath++, d.matrix);
+        d.quaternion.identity();
       } else if (t.floor === 'wooden_pier' && cPier < MAX_INSTANCES) {
         const deckY = PIER_DECK_Y;
         d.position.set(wx, deckY, wz);

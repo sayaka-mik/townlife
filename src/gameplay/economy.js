@@ -1,4 +1,6 @@
 import {
+  AUTO_SHIP_PRODUCE_IDS,
+  AUTO_SHIP_PROTECTED_IDS,
   INTERIOR_RECIPES,
   ITEM_UNLOCK_RANKS,
   ITEM_WOOD_RECIPES,
@@ -642,25 +644,136 @@ export class EconomySystem {
   }
 
   /**
-   * Deposits all sellable crops & ores into the shipping bin queue for morning settlement!
-   * When deposited in a parcel with `parcel_barn`, records those items for local +10% bonus.
+   * Returns a map of itemId -> required quantity for all incomplete daily quests today.
    */
-  depositAllToShippingBin(parcelShipBonusPct = 0) {
+  getActiveQuestReserveMap() {
+    const reserve = {};
+    for (const q of this.dailyQuests || []) {
+      if (!q || q.completed) continue;
+      reserve[q.itemId] = (reserve[q.itemId] || 0) + (q.qty || 0);
+    }
+    return reserve;
+  }
+
+  /**
+   * Moves `qty` of a specific sellable item from bag -> shipping bin.
+   */
+  depositItemToShippingBin(itemId, qty, parcelShipBonusPct = 0) {
+    if (!SELLABLE_ITEM_IDS.includes(itemId)) return { ok: false, moved: 0 };
+    const have = this.inventory[itemId] || 0;
+    const move = Math.max(0, Math.min(have, Math.floor(Number(qty) || 0)));
+    if (move <= 0) return { ok: false, moved: 0 };
+    this.inventory[itemId] = have - move;
+    this.shippingQueue[itemId] = (this.shippingQueue[itemId] || 0) + move;
+    if (parcelShipBonusPct > 0) {
+      this.shippingBarnBonusByItem[itemId] = (this.shippingBarnBonusByItem[itemId] || 0) + move;
+    }
+    return { ok: true, moved: move, hasBarnBonus: parcelShipBonusPct > 0 };
+  }
+
+  /**
+   * Moves `qty` of a specific item BACK from shipping bin -> bag before sleep!
+   */
+  withdrawItemFromShippingBin(itemId, qty) {
+    const inBin = this.shippingQueue[itemId] || 0;
+    const move = Math.max(0, Math.min(inBin, Math.floor(Number(qty) || 0)));
+    if (move <= 0) return { ok: false, moved: 0 };
+    this.shippingQueue[itemId] = inBin - move;
+    if (this.shippingQueue[itemId] <= 0) delete this.shippingQueue[itemId];
+    if (this.shippingBarnBonusByItem[itemId]) {
+      this.shippingBarnBonusByItem[itemId] = Math.min(
+        this.shippingQueue[itemId] || 0,
+        this.shippingBarnBonusByItem[itemId]
+      );
+      if (this.shippingBarnBonusByItem[itemId] <= 0) delete this.shippingBarnBonusByItem[itemId];
+    }
+    this.inventory[itemId] = (this.inventory[itemId] || 0) + move;
+    return { ok: true, moved: move };
+  }
+
+  /**
+   * Sets exact target quantity in shipping bin for `itemId` (moves delta between bag & bin).
+   * Used by the slider (gauge bar) in the Shipping Bin modal.
+   */
+  setShippingQuantity(itemId, targetShippingQty, parcelShipBonusPct = 0) {
+    if (!SELLABLE_ITEM_IDS.includes(itemId)) return { ok: false, inBin: 0, inBag: 0 };
+    const inBin = this.shippingQueue[itemId] || 0;
+    const inBag = this.inventory[itemId] || 0;
+    const total = inBin + inBag;
+    const clamped = Math.max(0, Math.min(total, Math.floor(Number(targetShippingQty) || 0)));
+    if (clamped > inBin) {
+      this.depositItemToShippingBin(itemId, clamped - inBin, parcelShipBonusPct);
+    } else if (clamped < inBin) {
+      this.withdrawItemFromShippingBin(itemId, inBin - clamped);
+    }
+    return {
+      ok: true,
+      inBin: this.shippingQueue[itemId] || 0,
+      inBag: this.inventory[itemId] || 0,
+    };
+  }
+
+  /**
+   * Deposits ONLY crops & fish into shipping bin while protecting:
+   *  1) Construction/cloning materials (wood, stone, iron_ore, crystal)
+   *  2) Quantities needed for incomplete daily quests today!
+   */
+  depositSafeProduceToShippingBin(parcelShipBonusPct = 0) {
+    const reserve = this.getActiveQuestReserveMap();
+    let count = 0;
+    let estGold = 0;
+    let reservedCount = 0;
+    const hasBarnBonus = parcelShipBonusPct > 0;
+    for (const id of AUTO_SHIP_PRODUCE_IDS) {
+      const have = this.inventory[id] || 0;
+      if (have <= 0) continue;
+      const keep = reserve[id] || 0;
+      const shippable = Math.max(0, have - keep);
+      if (keep > 0) reservedCount += Math.min(have, keep);
+      if (shippable <= 0) continue;
+      this.depositItemToShippingBin(id, shippable, parcelShipBonusPct);
+      count += shippable;
+      estGold += shippable * this.getSellUnitPrice(id) * (hasBarnBonus ? 1 + parcelShipBonusPct : 1);
+    }
+    return { count, estGold: Math.round(estGold), hasBarnBonus, reservedCount };
+  }
+
+  /**
+   * Deposits ONLY items that Miyo herself freshly gathered (`events: [{ itemId, count }]`).
+   * Never touches player-gathered items, never ships build materials (wood/stone/iron/crystal),
+   * and always preserves active daily quest requirements in the bag!
+   */
+  depositMiyoGatheredToShippingBin(events = [], parcelShipBonusPct = 0) {
+    if (!Array.isArray(events) || events.length === 0) {
+      return { count: 0, estGold: 0, hasBarnBonus: false };
+    }
+    const protectedSet = new Set(AUTO_SHIP_PROTECTED_IDS);
+    const reserve = this.getActiveQuestReserveMap();
     let count = 0;
     let estGold = 0;
     const hasBarnBonus = parcelShipBonusPct > 0;
-    for (const id of SELLABLE_ITEM_IDS) {
-      const qty = this.inventory[id] || 0;
-      if (qty <= 0) continue;
-      this.inventory[id] = 0;
-      this.shippingQueue[id] = (this.shippingQueue[id] || 0) + qty;
-      if (hasBarnBonus) {
-        this.shippingBarnBonusByItem[id] = (this.shippingBarnBonusByItem[id] || 0) + qty;
-      }
-      count += qty;
-      estGold += qty * this.getSellUnitPrice(id) * (hasBarnBonus ? 1 + parcelShipBonusPct : 1);
+    for (const ev of events) {
+      const id = ev?.itemId;
+      const gathered = Math.max(0, Math.floor(Number(ev?.count) || 0));
+      if (!id || gathered <= 0) continue;
+      if (protectedSet.has(id) || !SELLABLE_ITEM_IDS.includes(id)) continue;
+      const have = this.inventory[id] || 0;
+      const keep = reserve[id] || 0;
+      const excessInBag = Math.max(0, have - keep);
+      const shipQty = Math.min(gathered, excessInBag);
+      if (shipQty <= 0) continue;
+      this.depositItemToShippingBin(id, shipQty, parcelShipBonusPct);
+      count += shipQty;
+      estGold += shipQty * this.getSellUnitPrice(id) * (hasBarnBonus ? 1 + parcelShipBonusPct : 1);
     }
     return { count, estGold: Math.round(estGold), hasBarnBonus };
+  }
+
+  /**
+   * Safe default deposit helper (protects build materials and active daily quest reserves).
+   */
+  depositAllToShippingBin(parcelShipBonusPct = 0) {
+    return this.depositSafeProduceToShippingBin(parcelShipBonusPct);
   }
 
   getShippingSummary() {

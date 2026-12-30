@@ -87,10 +87,19 @@ export class ParcelBuildingManager {
     const clampX = (v) => Math.max(b.minX + minMargin, Math.min(b.maxX - minMargin, v));
     const clampZ = (v) => Math.max(b.minZ + minMargin, Math.min(b.maxZ - minMargin, v));
     const isGood = (x, z) => {
-      const wInfo = this.terrain?.getWaterInfo?.(x, z);
-      if (wInfo && wInfo.submerged) return false;
-      const gY = this.terrain?.getGroundHeight?.(x, z) ?? 0;
-      return gY > -0.2;
+      const checkPts = [
+        [x, z],
+        [x, z + 5.2], // staff & front yard clearance
+        [x, z + 6.8], // warp landing clearance
+        [x - 3.3, z + 3.0], // porch bed clearance
+      ];
+      for (const [px0, pz0] of checkPts) {
+        const wInfo = this.terrain?.getWaterInfo?.(px0, pz0);
+        if (wInfo && wInfo.submerged) return false;
+        const gY = this.terrain?.getGroundHeight?.(px0, pz0) ?? 0;
+        if (gY <= -0.2) return false;
+      }
+      return true;
     };
 
     const cx = clampX(b.cx + offsetX);
@@ -129,10 +138,11 @@ export class ParcelBuildingManager {
       z: Number(z.toFixed(1)),
       bedX: Number((x - 3.3).toFixed(1)),
       bedZ: Number((z + 3.0).toFixed(1)),
-      staffX: Number((x + 2.6).toFixed(1)),
-      staffZ: Number((z + 4.1).toFixed(1)),
-      warpX: Number(x.toFixed(1)),
-      warpZ: Number((z + 6.4).toFixed(1)),
+      // Place staff Miyo clearly out in front of the porch (away from wall z+1.7 & signboard x+3.8, z+4.65)
+      staffX: Number((x + 1.5).toFixed(1)),
+      staffZ: Number((z + 5.1).toFixed(1)),
+      warpX: Number((x - 0.6).toFixed(1)),
+      warpZ: Number((z + 6.8).toFixed(1)),
       staffMiyoId: staffMiyoId ? String(staffMiyoId).toUpperCase() : null,
     };
   }

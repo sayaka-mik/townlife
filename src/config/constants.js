@@ -470,6 +470,10 @@ export const SELLABLE_ITEM_IDS = [
   'wood',
 ];
 
+// Materials protected from automatic shipping (kept in bag for buildings, tools & Miyo cloning)
+export const AUTO_SHIP_PROTECTED_IDS = ['wood', 'stone', 'iron_ore', 'crystal'];
+export const AUTO_SHIP_PRODUCE_IDS = ['wheat', 'pumpkin', 'apple', 'river_fish', 'silver_trout'];
+
 export const TOOL_UPGRADES = [
   { level: 1, name: '기본 도구 (1×1)', range: '1×1', cost: 0 },
   { level: 2, name: '강화 도구 (1×3)', range: '1×3', cost: 650 },
@@ -496,7 +500,7 @@ export const TRADE_TIERS = [
   {
     rank: 3,
     label: '숙련 개척자',
-    minScore: 9000,
+    minScore: 27000,
     buyDiscount: 0.08,
     questBonusMult: 1.2,
     perkText: '상점 8% 할인 · 의뢰 보상 +20% · 중반 영토 경영 우대',
@@ -504,7 +508,7 @@ export const TRADE_TIERS = [
   {
     rank: 4,
     label: 'VIP 개척자',
-    minScore: 24000,
+    minScore: 120000,
     buyDiscount: 0.12,
     questBonusMult: 1.3,
     perkText: '상점 12% 특급 할인 · 의뢰 보상 +30% · 최고 등급 개척자',
