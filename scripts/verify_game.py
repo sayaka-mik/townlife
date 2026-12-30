@@ -191,7 +191,11 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                         obelisk_list_text = map_info["obeliskListText"]
                         obelisk_count_text = map_info["obeliskCountText"]
                         parcel_panel_text = map_info["parcelPanelText"]
-                        map_shot = SCREENSHOT_DIR / f"{label}_{mode_name}_map_modal.png"
+                        map_shot = (
+                            SCREENSHOT_DIR / f"{label}_map_modal.png"
+                            if mode_name == "desktop"
+                            else SCREENSHOT_DIR / f"{label}_{mode_name}_map_modal.png"
+                        )
                         page.screenshot(path=str(map_shot))
                         map_modal_screenshot = str(map_shot.relative_to(PROJECT_ROOT))
                         if mode_name == "desktop":
@@ -225,10 +229,122 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                         const qb = document.getElementById('hud-quest-body');
                         return {
                             visible: !!qt && !qt.classList.contains('hidden'),
+                            label: qt ? (qt.querySelector('.qt-label')?.textContent?.trim() || null) : null,
                             text: qb ? qb.textContent.trim() : null,
                         };
                     }"""
                 )
+
+                # Functional checks on desktop: Highland flatten protection + Village Decor 5-slot upgrade + Save/Reload persistence
+                functional_checks = None
+                if mode_name == "desktop":
+                    try:
+                        fc = page.evaluate(
+                            """() => {
+                                const app = window.__GAME__;
+                                if (!app) return { ok: false, reason: 'no __GAME__' };
+
+                                // 1. Highland parcel flatten target & ore-zone protection check on (0, -1)
+                                app.parcelSystem.unlockParcel(0, -1);
+                                const targetY = app.terrain.getParcelFlattenTarget(0, -1);
+                                const targetY2 = app.terrain.getParcelFlattenTarget(0, -2);
+                                const oresInParcel = app.oreManager.nodes.filter(
+                                    (n) => n.x >= -100 && n.x <= 100 && n.z >= -300 && n.z <= -100
+                                );
+                                const oreHeightsBefore = oresInParcel.map((n) => app.terrain.getGroundHeight(n.x, n.z));
+                                app._applyParcelClearToggle(0, -1, true, { name: '북쪽 구획 (0,-1)' });
+                                const oreHeightsAfter = oresInParcel.map((n) => app.terrain.getGroundHeight(n.x, n.z));
+                                let maxOreDelta = 0;
+                                for (let i = 0; i < oresInParcel.length; i++) {
+                                    maxOreDelta = Math.max(maxOreDelta, Math.abs(oreHeightsAfter[i] - oreHeightsBefore[i]));
+                                }
+                                app._applyParcelClearToggle(0, -1, false, { name: '북쪽 구획 (0,-1)' });
+
+                                // 2. Village decor upgrade purchase + 3D visibility + passive bonus check
+                                app.economy.gold = 5000;
+                                const upgradeIds = ['market_awning', 'harvest_gazebo', 'river_lighthouse', 'forge_furnace', 'pioneer_monument'];
+                                const bought = [];
+                                for (const id of upgradeIds) {
+                                    const r = app.economy.buyVillageUpgrade(id);
+                                    if (r.ok) bought.push(id);
+                                }
+                                app.villageDecor.syncOwned(app.economy.villageUpgrades);
+                                app._syncDynamicColliders();
+                                app._persistState();
+
+                                const visibleCount = [...app.villageDecor.slots.values()].filter((s) => s.group.visible).length;
+                                const bonuses = app.economy.getVillageBonuses();
+
+                                // 3. Shipping settlement bonus check (+15%)
+                                app.economy.inventory.wheat = 10;
+                                app.economy.depositAllToShippingBin();
+                                const shipSummary = app.economy.getShippingSummary();
+
+                                // Move camera/player slightly back to inspect hub decor
+                                app.player.teleportTo(-12, -19);
+                                app.npcModal.open({
+                                    id: 'npc_sera',
+                                    name: '세라',
+                                    role: '토지 브로커',
+                                    shopType: 'broker',
+                                    portrait: './assets/char/sera.webp',
+                                    accentColor: '#b59ce6',
+                                    greetings: ['테스트'],
+                                });
+
+                                return {
+                                    ok: true,
+                                    highlandParcel0m1TargetY: targetY,
+                                    highlandParcel0m2TargetY: targetY2,
+                                    highlandOreCount: oresInParcel.length,
+                                    highlandOreMaxDelta: Number(maxOreDelta.toFixed(4)),
+                                    highlandOreProtected: maxOreDelta < 0.05,
+                                    decorBoughtCount: bought.length,
+                                    decorVisibleCount: visibleCount,
+                                    shippingBonusPct: bonuses.shippingBonusPct,
+                                    cropBonusChance: bonuses.cropBonusChance,
+                                    troutBonusChance: bonuses.troutBonusChance,
+                                    mineBonusChance: bonuses.mineBonusChance,
+                                    shippingBonusGoldPreview: shipSummary.villageBonusGold,
+                                };
+                            }"""
+                        )
+                        page.wait_for_timeout(350)
+                        sera_shot = SCREENSHOT_DIR / f"{label}_sera_shop.png"
+                        page.screenshot(path=str(sera_shot))
+                        page.keyboard.press("Escape")
+                        page.wait_for_timeout(250)
+                        village_shot = SCREENSHOT_DIR / f"{label}_village_upgraded.png"
+                        page.screenshot(path=str(village_shot))
+
+                        # Verify save/reload persistence
+                        page.reload(wait_until="domcontentloaded", timeout=20000)
+                        page.wait_for_timeout(wait_ms)
+                        persisted = page.evaluate(
+                            """() => {
+                                const app = window.__GAME__;
+                                if (!app) return null;
+                                return {
+                                    ownedDecor: [...(app.economy.villageUpgrades || [])],
+                                    visibleDecorCount: [...app.villageDecor.slots.values()].filter((s) => s.group.visible).length,
+                                    ownedParcels: app.parcelSystem.serialize(),
+                                };
+                            }"""
+                        )
+                        page.evaluate("() => localStorage.removeItem('townlife_save_v1')")
+                        functional_checks = {
+                            **fc,
+                            "sera_shop_screenshot": str(sera_shot.relative_to(PROJECT_ROOT)),
+                            "village_upgraded_screenshot": str(village_shot.relative_to(PROJECT_ROOT)),
+                            "persisted_after_reload": persisted,
+                            "persistence_ok": bool(
+                                persisted
+                                and len(persisted.get("ownedDecor", [])) == 5
+                                and persisted.get("visibleDecorCount") == 5
+                            ),
+                        }
+                    except Exception as exc:
+                        functional_checks = {"ok": False, "error": str(exc)}
 
                 # Distinguish CDN offline errors (e.g. sandboxed network) from local JS/asset errors
                 cdn_offline = len(local_failed) == 0 and any(
@@ -261,7 +377,9 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                     "hotbar_tab_switched": hotbar_tab_switched,
                     "hotbar_infra_screenshot": hotbar_infra_screenshot,
                     "quest_tracker_visible": quest_info["visible"],
+                    "quest_tracker_label": quest_info["label"],
                     "quest_tracker_text": quest_info["text"],
+                    "functional_checks": functional_checks,
                     "screenshot": str(shot_path.relative_to(PROJECT_ROOT)),
                     "console_errors": console_errors,
                     "non_cdn_console_errors": non_cdn_console_errors,

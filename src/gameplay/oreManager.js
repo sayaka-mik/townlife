@@ -16,6 +16,7 @@ export class OreNodeManager {
     this.worldRoot = worldRoot;
     this.terrain = terrain;
     this.parcelSystem = parcelSystem;
+    this.villageBonusProvider = null;
     this.nodes = [];
     this._dummy = new THREE.Object3D();
 
@@ -122,6 +123,10 @@ export class OreNodeManager {
     return count;
   }
 
+  setVillageBonusProvider(fn) {
+    this.villageBonusProvider = fn;
+  }
+
   getActiveColliders() {
     const out = [];
     for (const node of this.nodes) {
@@ -161,7 +166,8 @@ export class OreNodeManager {
       node.mined = true;
       this.syncVisuals();
       const biomeBonus = this.parcelSystem?.getBiomeBonusAt?.(node.x, node.z);
-      const mineChance = biomeBonus?.mineBonusChance || 0;
+      const villageBonus = this.villageBonusProvider ? this.villageBonusProvider() : null;
+      const mineChance = (biomeBonus?.mineBonusChance || 0) + (villageBonus?.mineBonusChance || 0);
       const bonusDropped = mineChance > 0 && Math.random() < mineChance;
       const count = cfg.dropCount + (bonusDropped ? 1 : 0);
       return {
@@ -171,7 +177,11 @@ export class OreNodeManager {
         itemId: cfg.itemId,
         count,
         bonusDropped,
-        biomeName: bonusDropped ? biomeBonus.name : null,
+        biomeName: bonusDropped
+          ? (biomeBonus?.mineBonusChance || 0) > 0
+            ? biomeBonus.name
+            : '대장간 화로'
+          : null,
         label: cfg.label,
       };
     }

@@ -14,6 +14,7 @@ import { buildConstrainedWorldMacro } from './world/townWorldMacro.js';
 import { ParcelSystem } from './world/parcelSystem.js';
 import { TileGridSystem } from './world/tileGrid.js';
 import { PropFactory } from './world/propFactory.js';
+import { VillageDecorManager } from './world/villageDecorManager.js';
 import { buildSkylineMountainRing } from './world/skylineRing.js';
 import { Player } from './gameplay/player.js';
 import { OreNodeManager } from './gameplay/oreManager.js';
@@ -94,9 +95,14 @@ class TownLifeApp {
 
     this.tileGrid = new TileGridSystem(this.worldRoot, this.terrain, this.parcelSystem, this.macro);
     this.tileGrid.loadState(saved?.modifiedTiles);
+    this.tileGrid.setVillageBonusProvider(() => this.economy.getVillageBonuses());
     this.regionManager.setTileGrid(this.tileGrid);
     this.regionManager.setParcelSystem(this.parcelSystem);
     this.terrain.setPierHeightProvider((x, z) => this.tileGrid.getPierDeckHeight(x, z));
+
+    // Fixed-Slot Village Hub Decor Upgrades (revealed immediately on purchase & persisted)
+    this.villageDecor = new VillageDecorManager(this.worldRoot, this.terrain);
+    this.villageDecor.syncOwned(this.economy.villageUpgrades);
 
     // Cozy Home Bed under cottage porch
     const bed = this.macro.bedSpot;
@@ -105,6 +111,7 @@ class TownLifeApp {
 
     // Open-air Ore Nodes & 3 Hub NPCs
     this.oreManager = new OreNodeManager(this.worldRoot, this.terrain, this.parcelSystem, this.macro);
+    this.oreManager.setVillageBonusProvider(() => this.economy.getVillageBonuses());
     this.oreManager.loadMinedIds(saved?.minedOres);
 
     this.npcManager = new NpcManager(this.worldRoot, this.terrain, this.camera);
@@ -161,7 +168,11 @@ class TownLifeApp {
           isPerfect ? 20 : 14,
           isPerfect ? 5.2 : 4.4
         );
-        const floatLabel = isPerfect ? `완벽! +1 ${fishName}` : `+1 ${fishName}`;
+        const floatLabel = isPerfect
+          ? `완벽! +1 ${fishName}`
+          : biomeBonusActive
+            ? `송어+! +1 ${fishName}`
+            : `+1 ${fishName}`;
         this.floatingText.spawn(
           spot.waterX,
           spot.waterY + 1.6,
@@ -236,6 +247,7 @@ class TownLifeApp {
       onNightFactorChange: (nf) => {
         this.propFactory.setNightGlow(nf);
         this.tileGrid?.setNightGlow(nf);
+        this.villageDecor?.setNightGlow(nf);
       },
       onMiddayTick: () => this._onMiddayTick(),
       onNewDay: (day, reason) => this._onNewDay(day, reason),
@@ -275,6 +287,21 @@ class TownLifeApp {
       },
       onToggleParcelClear: (px, pz, cleared, parcel) => {
         this._applyParcelClearToggle(px, pz, cleared, parcel);
+      },
+      onVillageUpgradeBought: (upgrade) => {
+        this.villageDecor.syncOwned(this.economy.villageUpgrades);
+        this._syncDynamicColliders();
+        this.audio.playPerfectCatch();
+        this.vfx.spawnBurst(this.player.position.x, this.player.position.y + 1.5, this.player.position.z, 0xffe066, 22, 5.2);
+        this.floatingText.spawn(
+          this.player.position.x,
+          this.player.position.y + 2.3,
+          this.player.position.z,
+          `${upgrade.short} 완공! (${upgrade.effectTag})`,
+          'gold'
+        );
+        this.hud.showToast(`거점 업그레이드 완공! [${upgrade.name}] · 효과: ${upgrade.effectTag}`, 'gold');
+        this._persistState();
       },
       onNewSeedWorld: () => this._regenerateWithNewSeed(),
     });
@@ -483,6 +510,7 @@ class TownLifeApp {
       ...this.tileGrid.getShippingBinColliders(),
       ...this.tileGrid.getTreeColliders(),
       ...this.tileGrid.getInfraColliders(),
+      ...(this.villageDecor ? this.villageDecor.getActiveColliders() : []),
       ...this.oreManager.getActiveColliders(),
       ...this.npcManager.getColliders(),
       { type: 'box', x: this.macro.bedSpot.x, z: this.macro.bedSpot.z, halfW: 0.85, halfD: 1.25, yaw: 0 },
@@ -715,6 +743,7 @@ class TownLifeApp {
         const bonusTag = (res.cropBonusCount || 0) > 0 ? ` · 풍작 +${res.cropBonusCount}!` : '';
         this.floatingText.spawn(cx, Math.max(cy, -0.4) + 1.6, cz, labels.join(' · ') + bonusTag, totalFish > 0 && totalHarvested === 0 ? 'ore' : 'gold');
         if ((res.cropBonusCount || 0) > 0) {
+          this.floatingText.spawn(cx, Math.max(cy, -0.4) + 2.35, cz, `풍작! +${res.cropBonusCount}`, 'gold');
           this.hud.showToast(`${res.cropBonusBiome || '초원'} 풍작 보너스! 작물 +${res.cropBonusCount}개 추가 수확`, 'gold');
         }
       } else {
@@ -1133,6 +1162,7 @@ class TownLifeApp {
     this.regionManager.updateAnimatedProps(this.elapsedTime, dt);
     this.tileGrid.updateAnimations(this.elapsedTime);
     this.tileGrid.updateLights(this.player.position);
+    this.villageDecor?.update(this.elapsedTime);
     this.oreManager.update(dt);
     this.npcManager.update(this.elapsedTime);
     this.vfx.update(dt);

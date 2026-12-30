@@ -5,6 +5,7 @@ import {
   SELLABLE_ITEM_IDS,
   TOOL_UPGRADES,
   TRADE_TIERS,
+  VILLAGE_DECOR_UPGRADES,
 } from '../config/constants.js';
 
 /**
@@ -42,6 +43,7 @@ export class EconomySystem {
     this.featuredItemId = 'wheat';
     this.dailyQuests = [];
     this.questDay = 1;
+    this.villageUpgrades = [];
     this.stats = {
       totalEarned: 0,
       totalHarvests: 0,
@@ -94,6 +96,10 @@ export class EconomySystem {
     if (Number.isFinite(saved.questDay)) {
       this.questDay = Math.max(1, Math.floor(saved.questDay));
     }
+    if (Array.isArray(saved.villageUpgrades)) {
+      const validIds = new Set(VILLAGE_DECOR_UPGRADES.map((u) => u.id));
+      this.villageUpgrades = [...new Set(saved.villageUpgrades.filter((id) => validIds.has(id)))];
+    }
     if (saved.stats && typeof saved.stats === 'object') {
       this.stats = { ...this.stats, ...saved.stats };
     }
@@ -108,6 +114,7 @@ export class EconomySystem {
       featuredItemId: this.featuredItemId,
       dailyQuests: this.dailyQuests.map((q) => ({ ...q })),
       questDay: this.questDay,
+      villageUpgrades: [...this.villageUpgrades],
       stats: { ...this.stats },
     };
   }
@@ -154,10 +161,54 @@ export class EconomySystem {
     return ITEM_UNLOCK_RANKS[itemId] || 1;
   }
 
+  hasVillageUpgrade(id) {
+    return this.villageUpgrades.includes(id);
+  }
+
+  buyVillageUpgrade(id) {
+    const def = VILLAGE_DECOR_UPGRADES.find((u) => u.id === id);
+    if (!def) return { ok: false, reason: '존재하지 않는 꾸미기 항목입니다.' };
+    if (this.hasVillageUpgrade(id)) return { ok: false, reason: '이미 설치한 거점 업그레이드입니다.' };
+    if (this.gold < def.cost) {
+      return { ok: false, reason: `골드가 부족합니다 (필요: ${def.cost.toLocaleString()} G)` };
+    }
+    this.gold -= def.cost;
+    this.villageUpgrades.push(id);
+    return { ok: true, upgrade: def };
+  }
+
+  getVillageBonuses() {
+    let shippingBonusPct = 0;
+    let cropBonusChance = 0;
+    let troutBonusChance = 0;
+    let mineBonusChance = 0;
+    let buyDiscount = 0;
+    let questBonusMultAdd = 0;
+    for (const def of VILLAGE_DECOR_UPGRADES) {
+      if (!this.villageUpgrades.includes(def.id)) continue;
+      shippingBonusPct += def.shippingBonusPct || 0;
+      cropBonusChance += def.cropBonusChance || 0;
+      troutBonusChance += def.troutBonusChance || 0;
+      mineBonusChance += def.mineBonusChance || 0;
+      buyDiscount += def.buyDiscount || 0;
+      questBonusMultAdd += def.questBonusMultAdd || 0;
+    }
+    return {
+      shippingBonusPct,
+      cropBonusChance,
+      troutBonusChance,
+      mineBonusChance,
+      buyDiscount,
+      questBonusMultAdd,
+      ownedCount: this.villageUpgrades.length,
+      totalCount: VILLAGE_DECOR_UPGRADES.length,
+    };
+  }
+
   getBuyUnitPrice(itemId) {
     const base = ITEMS[itemId]?.buyPrice || 0;
     if (base <= 0) return 0;
-    const discount = this.getTradeTier().buyDiscount || 0;
+    const discount = Math.min(0.3, (this.getTradeTier().buyDiscount || 0) + this.getVillageBonuses().buyDiscount);
     if (discount <= 0) return base;
     return Math.max(1, Math.floor(base * (1 - discount)));
   }
@@ -224,7 +275,7 @@ export class EconomySystem {
 
   getQuestRewardGold(quest) {
     if (!quest) return 0;
-    const mult = this.getTradeTier().questBonusMult || 1;
+    const mult = (this.getTradeTier().questBonusMult || 1) + this.getVillageBonuses().questBonusMultAdd;
     return Math.round((quest.rewardGold * mult) / 5) * 5;
   }
 
@@ -370,13 +421,15 @@ export class EconomySystem {
 
   getShippingSummary() {
     let totalCount = 0;
-    let estGold = 0;
+    let baseEstGold = 0;
     for (const [id, qty] of Object.entries(this.shippingQueue)) {
       if (qty <= 0) continue;
       totalCount += qty;
-      estGold += qty * this.getSellUnitPrice(id);
+      baseEstGold += qty * this.getSellUnitPrice(id);
     }
-    return { totalCount, estGold };
+    const villageShipPct = this.getVillageBonuses().shippingBonusPct;
+    const villageBonusGold = villageShipPct > 0 ? Math.round(baseEstGold * villageShipPct) : 0;
+    return { totalCount, estGold: baseEstGold + villageBonusGold, villageBonusGold, villageShipPct };
   }
 
   settleShippingBinOnSleep() {
@@ -413,6 +466,9 @@ export class EconomySystem {
       });
       breakdown.push(`${def?.short || id} ×${qty} (${earned}G)`);
     }
+    const villageShipPct = this.getVillageBonuses().shippingBonusPct;
+    const villageBonusGold = totalGold > 0 && villageShipPct > 0 ? Math.round(totalGold * villageShipPct) : 0;
+    totalGold += villageBonusGold;
     const settledFeaturedId = this.featuredItemId;
     this.shippingQueue = {};
     if (totalGold > 0) {
@@ -424,6 +480,8 @@ export class EconomySystem {
       totalGold,
       totalBaseGold,
       totalBonusGold,
+      villageBonusGold,
+      villageShipPct,
       totalItems,
       featuredItemId: settledFeaturedId,
       items,

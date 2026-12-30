@@ -206,10 +206,10 @@ export class HUD {
 
     if (this.questTrackerLabelEl) {
       this.questTrackerLabelEl.textContent = summary.allCompleted
-        ? '납품'
+        ? '의뢰'
         : summary.readyCount > 0
-          ? '납품 가능'
-          : '보유';
+          ? '의뢰(납품 가능)'
+          : '의뢰(보유)';
     }
 
     if (summary.allCompleted) {

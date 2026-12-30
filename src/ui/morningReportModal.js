@@ -108,6 +108,11 @@ export class MorningReportModal {
                   ? `<span class="mr-bonus-pill">1.5× 시세 보너스 +${settled.totalBonusGold.toLocaleString()} G</span>`
                   : ''
               }
+              ${
+                (settled.villageBonusGold || 0) > 0
+                  ? `<span class="mr-bonus-pill mr-village-pill">마을 꾸미기 +${Math.round((settled.villageShipPct || 0) * 100)}% (+${settled.villageBonusGold.toLocaleString()} G)</span>`
+                  : ''
+              }
             </div>
             <div class="mr-grand-total">+${(settled.totalGold || 0).toLocaleString()} G</div>
           </div>

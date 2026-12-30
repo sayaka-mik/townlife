@@ -1,4 +1,4 @@
-import { ITEMS, SELLABLE_ITEM_IDS, TRADE_TIERS } from '../config/constants.js';
+import { ITEMS, SELLABLE_ITEM_IDS, TRADE_TIERS, VILLAGE_DECOR_UPGRADES } from '../config/constants.js';
 import { getIconSvg } from './icons.js';
 
 /**
@@ -323,11 +323,13 @@ export class NpcShopModal {
 
     // 2. Infrastructure Tiles Shop
     const tier = this.economy.getTradeTier();
+    const vBonus = this.economy.getVillageBonuses ? this.economy.getVillageBonuses() : { buyDiscount: 0 };
+    const totalDiscPct = Math.round(Math.min(0.3, (tier.buyDiscount || 0) + (vBonus.buyDiscount || 0)) * 100);
     const tileSec = document.createElement('div');
     tileSec.className = 'shop-section';
     const perkNote =
-      tier.buyDiscount > 0
-        ? ` <span class="disc-tag">${tier.label} -${Math.round(tier.buyDiscount * 100)}% 할인 적용</span>`
+      totalDiscPct > 0
+        ? ` <span class="disc-tag">합산 -${totalDiscPct}% 할인 적용</span>`
         : '';
     tileSec.innerHTML = `<div class="shop-sec-title">인프라 타일 제작 · 구매${perkNote}</div>`;
     const list = document.createElement('div');
@@ -389,7 +391,52 @@ export class NpcShopModal {
     const adjacent = this.parcelSystem.getAdjacentPurchasableParcels();
     const ownedParcels = this.parcelSystem.getOwnedParcels ? this.parcelSystem.getOwnedParcels() : [];
 
-    // 1. Owned Parcel Terrain Clear / Gentle Flatten Management
+    // 1. Village Hub Fixed-Slot Decor Upgrades (visual evolution + passive bonuses)
+    const vBonus = this.economy.getVillageBonuses
+      ? this.economy.getVillageBonuses()
+      : { ownedCount: 0, totalCount: VILLAGE_DECOR_UPGRADES.length };
+    const decorSec = document.createElement('div');
+    decorSec.className = 'shop-section village-decor-section';
+    decorSec.innerHTML = `
+      <div class="shop-sec-title">거점 마을 꾸미기 업그레이드 (완공 ${vBonus.ownedCount} / ${vBonus.totalCount})</div>
+    `;
+    const decorList = document.createElement('div');
+    decorList.className = 'shop-list';
+    for (const u of VILLAGE_DECOR_UPGRADES) {
+      const owned = this.economy.hasVillageUpgrade ? this.economy.hasVillageUpgrade(u.id) : false;
+      const row = document.createElement('div');
+      row.className = `shop-row ${owned ? 'featured-row decor-owned-row' : ''}`;
+      row.innerHTML = `
+        <div class="sr-info">
+          <span class="sr-icon">${getIconSvg(u.iconId)}</span>
+          <div>
+            <div class="sr-name">${u.name} <span class="decor-effect-pill">${u.effectTag}</span></div>
+            <div class="sr-sub">${u.desc}</div>
+          </div>
+        </div>
+        ${
+          owned
+            ? `<span class="done-badge">완공 ✓</span>`
+            : `<button class="accent-btn compact-btn" type="button">건설 (${u.cost.toLocaleString()}G)</button>`
+        }
+      `;
+      if (!owned) {
+        row.querySelector('button').addEventListener('click', () => {
+          const res = this.economy.buyVillageUpgrade(u.id);
+          if (!res.ok) {
+            this.callbacks.onTransaction?.(res.reason, 'warn');
+            return;
+          }
+          this.callbacks.onVillageUpgradeBought?.(res.upgrade);
+          this.render();
+        });
+      }
+      decorList.appendChild(row);
+    }
+    decorSec.appendChild(decorList);
+    this.contentEl.appendChild(decorSec);
+
+    // 2. Owned Parcel Terrain Clear / Gentle Flatten Management
     const manageSec = document.createElement('div');
     manageSec.className = 'shop-section';
     manageSec.innerHTML = `
@@ -398,7 +445,12 @@ export class NpcShopModal {
     const manageList = document.createElement('div');
     manageList.className = 'shop-list';
     for (const p of ownedParcels) {
-      const subText = p.isHub ? p.bonusLabel : `${p.bonusLabel} · 강/연못/도로 보호`;
+      const isMineBiome = p.biomeId === 'highland_mine' || p.biomeId === 'outer_plateau';
+      const subText = p.isHub
+        ? p.bonusLabel
+        : isMineBiome
+          ? `${p.bonusLabel} · 고원 광맥 지대·강 자동 보호`
+          : `${p.bonusLabel} · 강/연못/도로 보호`;
       const row = document.createElement('div');
       row.className = `shop-row ${p.cleared ? 'featured-row' : ''}`;
       row.innerHTML = `
@@ -422,7 +474,7 @@ export class NpcShopModal {
     manageSec.appendChild(manageList);
     this.contentEl.appendChild(manageSec);
 
-    // 2. Adjacent Purchasable Parcels with Biome Bonus Display
+    // 3. Adjacent Purchasable Parcels with Biome Bonus Display
     const headSec = document.createElement('div');
     headSec.className = 'shop-section';
     headSec.innerHTML = `

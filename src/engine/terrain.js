@@ -294,6 +294,19 @@ export class TerrainEngine {
         protect = Math.max(protect, d <= inner ? 1 : smoothstep(1 - (d - inner) / (outer - inner)));
       }
     }
+    // Protect rocky ore vein outcrops (especially on highland_mine / outer_plateau)
+    // so flattening clears scrub/slopes without burying or erasing mineral plateaus!
+    for (const ore of macro.oreNodes || []) {
+      const dx = wx - ore.x;
+      const dz = wz - ore.z;
+      if (Math.abs(dx) > 22 || Math.abs(dz) > 22) continue;
+      const d = Math.hypot(dx, dz);
+      const inner = 11;
+      const outer = 21;
+      if (d < outer) {
+        protect = Math.max(protect, d <= inner ? 1 : smoothstep(1 - (d - inner) / (outer - inner)));
+      }
+    }
     return protect;
   }
 
@@ -309,7 +322,7 @@ export class TerrainEngine {
     const minX = px * pSize - half + 20;
     const maxX = px * pSize + half - 20;
     const minZ = pz * pSize - half + 20;
-    const maxZ = pz * pSize - half - 20;
+    const maxZ = pz * pSize + half - 20;
     const samples = [];
     for (let x = minX; x <= maxX; x += 16) {
       for (let z = minZ; z <= maxZ; z += 16) {
@@ -325,9 +338,9 @@ export class TerrainEngine {
       return 2.4;
     }
     samples.sort((a, b) => a - b);
-    // Use lower-median (~40th percentile) clamped gently so cleared land is easy to farm
-    const raw = samples[Math.floor(samples.length * 0.4)];
-    const target = clamp(Math.round(raw * 2) / 2, 2.2, 18.0);
+    // Use lower-median (~45th percentile) keeping highlands genuinely elevated above lowland basins
+    const raw = samples[Math.floor(samples.length * 0.45)];
+    const target = clamp(Math.round(raw * 2) / 2, 2.2, 28.0);
     this._parcelFlattenTargets.set(key, target);
     return target;
   }

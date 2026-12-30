@@ -1425,6 +1425,29 @@ body.modal-open .mobile-controls-layer {
   vertical-align: middle;
 }
 
+.decor-effect-pill {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(108, 240, 255, 0.14);
+  border: 1px solid rgba(108, 240, 255, 0.45);
+  color: #a8f4ff;
+  margin-left: 5px;
+  vertical-align: middle;
+}
+
+.mr-village-pill {
+  background: rgba(108, 240, 255, 0.2);
+  color: #b8f6ff;
+}
+
+.mpp-protect-note {
+  color: #9ce6ff;
+  font-weight: 700;
+}
+
 .lock-tag {
   background: rgba(255, 160, 102, 0.18);
   color: #ffd0ad;
@@ -2302,7 +2325,12 @@ body.modal-open .mobile-controls-layer {
   }
   .bottom-center {
     bottom: max(6px, env(safe-area-inset-bottom));
-    gap: 4px;
+    gap: 5px;
+  }
+  .cursor-hint-pill {
+    margin-bottom: 4px;
+    padding: 2px 9px;
+    font-size: 10.5px;
   }
   .fishing-panel {
     width: min(260px, 50vw);

@@ -428,16 +428,19 @@ export class WorldMapModal {
 
     this.parcelNameEl.textContent = meta.name;
     if (owned) {
+      const isMineBiome = meta.biomeId === 'highland_mine' || meta.biomeId === 'outer_plateau';
       this.parcelStatusEl.textContent = cleared ? '소유 · 평탄화' : '소유 · 원형';
       this.parcelStatusEl.className = `mpp-status ${cleared ? 'cleared' : 'owned'}`;
-      this.parcelBiomeEl.innerHTML = `<span style="color:${meta.bonusColor};font-weight:700">${meta.biome}</span> · ${meta.bonusLabel}`;
+      this.parcelBiomeEl.innerHTML = `<span style="color:${meta.bonusColor};font-weight:700">${meta.biome}</span> · ${meta.bonusLabel}${isMineBiome ? ' <span class="mpp-protect-note">(광맥 지대 보호)</span>' : ''}`;
       this.parcelToggleBtn.disabled = false;
       this.parcelToggleBtn.className = `${cleared ? 'secondary-btn' : 'accent-btn'} compact-btn`;
       this.parcelToggleBtn.textContent = cleared
         ? '원형 지형 복구'
         : px === 0 && pz === 0
           ? '외곽 잡목 정리 · 평탄화 (거점·강 보호)'
-          : '잡목 정리 · 완만 평탄화';
+          : isMineBiome
+            ? '잡목 정리 · 평탄화 (광맥 지대 보호)'
+            : '잡목 정리 · 완만 평탄화';
     } else if (isAdj) {
       this.parcelStatusEl.textContent = `인접 · ${meta.price}G`;
       this.parcelStatusEl.className = 'mpp-status adj';

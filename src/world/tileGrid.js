@@ -41,6 +41,7 @@ export class TileGridSystem {
 
     // Delta map: "tx,tz" -> { floor, obj, stage, watered, meta }
     this.tiles = new Map();
+    this.villageBonusProvider = null;
     this._dummy = new THREE.Object3D();
 
     this.group = new THREE.Group();
@@ -49,6 +50,10 @@ export class TileGridSystem {
 
     this._buildInstancedPools();
     this._buildHighlightCursor();
+  }
+
+  setVillageBonusProvider(fn) {
+    this.villageBonusProvider = fn;
   }
 
   _buildInstancedPools() {
@@ -1141,7 +1146,8 @@ export class TileGridSystem {
   _rollFishTrapCatch(tx, tz, day = 1) {
     const [wx, wz] = tileToWorldCenter(tx, tz);
     const bonus = this.parcelSystem?.getBiomeBonusAt?.(wx, wz);
-    const troutThreshold = Math.round((bonus?.troutTrapChance ?? 0.15) * 100);
+    const vBonus = this.villageBonusProvider ? this.villageBonusProvider() : null;
+    const troutThreshold = Math.round(((bonus?.troutTrapChance ?? 0.15) + (vBonus?.troutBonusChance || 0)) * 100);
     const h = Math.abs(tx * 17 + tz * 31 + day * 13) % 100;
     if (h < troutThreshold) return { silver_trout: 1 };
     if (h < Math.max(45, troutThreshold + 25)) return { river_fish: 2 };
@@ -1222,8 +1228,14 @@ export class TileGridSystem {
           dirZ: dz,
           biomeId: biomeBonus?.id || 'hub_river',
           biomeName: biomeBonus?.name || '강변 평지',
-          troutFishChance: biomeBonus?.troutFishChance ?? 0.15,
-          troutPerfectChance: biomeBonus?.troutPerfectChance ?? 0.55,
+          troutFishChance:
+            (biomeBonus?.troutFishChance ?? 0.15) +
+            ((this.villageBonusProvider ? this.villageBonusProvider()?.troutBonusChance : 0) || 0),
+          troutPerfectChance: Math.min(
+            0.95,
+            (biomeBonus?.troutPerfectChance ?? 0.55) +
+              ((this.villageBonusProvider ? this.villageBonusProvider()?.troutBonusChance : 0) || 0)
+          ),
         };
       }
     }
@@ -1842,10 +1854,12 @@ export class TileGridSystem {
           existing.stage = 0;
           existing.meta = null;
           const b = this.parcelSystem?.getBiomeBonusAt?.(wx, wz);
-          const extra = (b?.cropBonusChance || 0) > 0 && Math.random() < b.cropBonusChance ? 1 : 0;
+          const vb = this.villageBonusProvider ? this.villageBonusProvider() : null;
+          const cropChance = (b?.cropBonusChance || 0) + (vb?.cropBonusChance || 0);
+          const extra = cropChance > 0 && Math.random() < cropChance ? 1 : 0;
           if (extra > 0) {
             cropBonusCount += extra;
-            cropBonusBiome = b.name;
+            cropBonusBiome = (b?.cropBonusChance || 0) > 0 ? b.name : '수확 창고';
           }
           harvestedWheat += 2 + extra;
           harvested.wheat += 2 + extra;
@@ -1856,10 +1870,12 @@ export class TileGridSystem {
           existing.stage = 0;
           existing.meta = null;
           const b = this.parcelSystem?.getBiomeBonusAt?.(wx, wz);
-          const extra = (b?.cropBonusChance || 0) > 0 && Math.random() < b.cropBonusChance ? 1 : 0;
+          const vb = this.villageBonusProvider ? this.villageBonusProvider() : null;
+          const cropChance = (b?.cropBonusChance || 0) + (vb?.cropBonusChance || 0);
+          const extra = cropChance > 0 && Math.random() < cropChance ? 1 : 0;
           if (extra > 0) {
             cropBonusCount += extra;
-            cropBonusBiome = b.name;
+            cropBonusBiome = (b?.cropBonusChance || 0) > 0 ? b.name : '수확 창고';
           }
           harvested.pumpkin += 1 + extra;
           actedCount++;
@@ -1877,10 +1893,12 @@ export class TileGridSystem {
         } else if (existing.obj === 'apple_tree' && existing.stage >= 3) {
           const spaced = this._countNearbyAppleTrees(tx, tz) === 0;
           const b = this.parcelSystem?.getBiomeBonusAt?.(wx, wz);
-          const extra = (b?.cropBonusChance || 0) > 0 && Math.random() < b.cropBonusChance ? 1 : 0;
+          const vb = this.villageBonusProvider ? this.villageBonusProvider() : null;
+          const cropChance = (b?.cropBonusChance || 0) + (vb?.cropBonusChance || 0);
+          const extra = cropChance > 0 && Math.random() < cropChance ? 1 : 0;
           if (extra > 0) {
             cropBonusCount += extra;
-            cropBonusBiome = b.name;
+            cropBonusBiome = (b?.cropBonusChance || 0) > 0 ? b.name : '수확 창고';
           }
           const qty = (spaced ? 3 : 1) + extra;
           existing.stage = 2; // Perennial stays mature and fruits again tomorrow!
