@@ -166,6 +166,7 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                 map_modal_screenshot = None
                 obelisk_list_text = None
                 obelisk_count_text = None
+                parcel_panel_text = None
                 try:
                     btn = page.locator("#btn-map")
                     if btn.count() > 0:
@@ -177,16 +178,19 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 const m = document.getElementById('world-map-modal');
                                 const obList = document.getElementById('map-obelisk-list');
                                 const obCount = document.getElementById('map-obelisk-count');
+                                const pp = document.getElementById('map-parcel-panel');
                                 return {
                                     opened: !!m && !m.classList.contains('hidden'),
                                     obeliskListText: obList ? obList.textContent.trim() : null,
                                     obeliskCountText: obCount ? obCount.textContent.trim() : null,
+                                    parcelPanelText: pp ? pp.textContent.replace(/\\s+/g, ' ').trim() : null,
                                 };
                             }"""
                         )
                         map_modal_opened = map_info["opened"]
                         obelisk_list_text = map_info["obeliskListText"]
                         obelisk_count_text = map_info["obeliskCountText"]
+                        parcel_panel_text = map_info["parcelPanelText"]
                         map_shot = SCREENSHOT_DIR / f"{label}_{mode_name}_map_modal.png"
                         page.screenshot(path=str(map_shot))
                         map_modal_screenshot = str(map_shot.relative_to(PROJECT_ROOT))
@@ -198,7 +202,7 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                 except Exception:
                     map_modal_opened = False
 
-                # Check hotbar tab toggle & mobile non-overlap metrics
+                # Check hotbar tab toggle & capture infra tab screenshot on BOTH desktop and mobile
                 hotbar_tab_switched = None
                 hotbar_infra_screenshot = None
                 try:
@@ -209,10 +213,9 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                         page.wait_for_timeout(180)
                         after_lbl = tab_btn.inner_text()
                         hotbar_tab_switched = before_lbl != after_lbl
-                        if mode_name == "desktop":
-                            tab_shot = SCREENSHOT_DIR / f"{label}_hotbar_infra.png"
-                            page.screenshot(path=str(tab_shot))
-                            hotbar_infra_screenshot = str(tab_shot.relative_to(PROJECT_ROOT))
+                        tab_shot = SCREENSHOT_DIR / f"{label}_{mode_name}_hotbar_infra.png"
+                        page.screenshot(path=str(tab_shot))
+                        hotbar_infra_screenshot = str(tab_shot.relative_to(PROJECT_ROOT))
                 except Exception:
                     hotbar_tab_switched = False
 
@@ -254,6 +257,7 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                     "map_modal_screenshot": map_modal_screenshot,
                     "obelisk_count_text": obelisk_count_text,
                     "obelisk_list_text": obelisk_list_text,
+                    "parcel_panel_text": parcel_panel_text,
                     "hotbar_tab_switched": hotbar_tab_switched,
                     "hotbar_infra_screenshot": hotbar_infra_screenshot,
                     "quest_tracker_visible": quest_info["visible"],

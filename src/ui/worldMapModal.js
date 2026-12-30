@@ -1,5 +1,5 @@
 import { WORLD_CONFIG } from '../config/constants.js';
-import { getParcelBounds, parcelKey } from '../world/parcelSystem.js';
+import { getParcelBounds, getParcelMeta, parcelKey, worldToParcel } from '../world/parcelSystem.js';
 import { tileToWorldCenter } from '../world/tileGrid.js';
 
 /**
@@ -21,11 +21,17 @@ export class WorldMapModal {
     this.ctx = this.canvas.getContext('2d');
     this.coordsEl = document.getElementById('map-player-coords');
     this.seedEl = document.getElementById('map-seed-label');
+    this.parcelNameEl = document.getElementById('map-parcel-name');
+    this.parcelStatusEl = document.getElementById('map-parcel-status');
+    this.parcelBiomeEl = document.getElementById('map-parcel-biome');
+    this.parcelToggleBtn = document.getElementById('map-parcel-toggle-btn');
     this.obeliskListEl = document.getElementById('map-obelisk-list');
     this.obeliskCountEl = document.getElementById('map-obelisk-count');
     this.homeWarpBtn = document.getElementById('map-home-warp-btn');
     this.newSeedBtn = document.getElementById('map-new-seed-btn');
     this._renderedObelisks = [];
+    this.selectedParcel = [0, 0];
+    this._lastRenderState = null;
 
     this.baseLayer = document.createElement('canvas');
     this.baseLayer.width = this.canvas.width;
@@ -38,6 +44,26 @@ export class WorldMapModal {
     this.backdrop.addEventListener('click', (e) => {
       if (e.target === this.backdrop) this.close();
     });
+    if (this.parcelToggleBtn) {
+      this.parcelToggleBtn.addEventListener('click', () => {
+        if (!this.isOpen) return;
+        const [px, pz] = this.selectedParcel;
+        const owned = this.parcelSystem.isParcelOwned(px, pz);
+        const meta = getParcelMeta(px, pz);
+        if (owned) {
+          const cleared = this.parcelSystem.isParcelCleared(px, pz);
+          this.callbacks.onToggleParcelClear?.(px, pz, !cleared, meta);
+        } else {
+          const isAdj = this.parcelSystem
+            .getAdjacentPurchasableParcels()
+            .some((c) => c.px === px && c.pz === pz);
+          if (isAdj) {
+            this.callbacks.onUnlockParcel?.({ px, pz, key: parcelKey(px, pz), ...meta });
+          }
+        }
+        if (this._lastRenderState) this.render(this._lastRenderState);
+      });
+    }
     if (this.homeWarpBtn) {
       this.homeWarpBtn.addEventListener('click', () => {
         this.close();
@@ -46,7 +72,7 @@ export class WorldMapModal {
     }
     if (this.canvas) {
       this.canvas.addEventListener('click', (e) => {
-        if (!this.isOpen || this._renderedObelisks.length === 0) return;
+        if (!this.isOpen) return;
         const rect = this.canvas.getBoundingClientRect();
         const scaleX = this.canvas.width / Math.max(1, rect.width);
         const scaleY = this.canvas.height / Math.max(1, rect.height);
@@ -64,7 +90,14 @@ export class WorldMapModal {
         if (hit) {
           this.close();
           this.callbacks.onWarpToObelisk?.(hit);
+          return;
         }
+        // Otherwise select the clicked 5x5 parcel to inspect biome bonus & clear/flatten
+        const b = this.macro.bounds;
+        const wx = b.minX + (mx / this.canvas.width) * (b.maxX - b.minX);
+        const wz = b.minZ + (my / this.canvas.height) * (b.maxZ - b.minZ);
+        this.selectedParcel = worldToParcel(wx, wz);
+        if (this._lastRenderState) this.render(this._lastRenderState);
       });
     }
     if (this.newSeedBtn) {
@@ -157,6 +190,9 @@ export class WorldMapModal {
       this._bakeBaseMap();
       this.baseBaked = true;
     }
+    if (state?.playerPos) {
+      this.selectedParcel = worldToParcel(state.playerPos.x, state.playerPos.z);
+    }
     this.isOpen = true;
     this.backdrop.classList.remove('hidden');
     this.render(state);
@@ -177,26 +213,77 @@ export class WorldMapModal {
   }
 
   render(state) {
+    this._lastRenderState = state;
+    if (!this.baseBaked) {
+      this._bakeBaseMap();
+      this.baseBaked = true;
+    }
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.drawImage(this.baseLayer, 0, 0);
 
-    // Draw 5x5 Parcel Grid (200x200u)
+    // Draw 5x5 Parcel Grid (200x200u) with biome short badges & cleared markers
     const pSizePx = (WORLD_CONFIG.PARCEL_SIZE / WORLD_CONFIG.WORLD_SIZE) * this.canvas.width;
+    const adjSet = new Set(
+      this.parcelSystem.getAdjacentPurchasableParcels().map((c) => c.key)
+    );
+    const [selX, selZ] = this.selectedParcel || [0, 0];
+
     for (let px = -2; px <= 2; px++) {
       for (let pz = -2; pz <= 2; pz++) {
-        const owned = this.parcelSystem.owned.has(parcelKey(px, pz));
+        const key = parcelKey(px, pz);
+        const owned = this.parcelSystem.owned.has(key);
+        const cleared = this.parcelSystem.isParcelCleared(px, pz);
+        const isSelected = px === selX && pz === selZ;
+        const meta = getParcelMeta(px, pz);
         const b = getParcelBounds(px, pz);
         const [x0, y0] = this.worldToCanvas(b.minX, b.minZ);
         if (!owned) {
-          ctx.fillStyle = 'rgba(12, 18, 26, 0.42)';
+          ctx.fillStyle = adjSet.has(key)
+            ? 'rgba(18, 28, 38, 0.34)'
+            : 'rgba(12, 18, 26, 0.5)';
+          ctx.fillRect(x0, y0, pSizePx, pSizePx);
+        } else if (cleared) {
+          ctx.fillStyle = 'rgba(244, 223, 140, 0.09)';
           ctx.fillRect(x0, y0, pSizePx, pSizePx);
         }
-        ctx.strokeStyle = owned ? '#f4df8c' : 'rgba(255,255,255,0.22)';
-        ctx.lineWidth = owned ? 2.4 : 1;
+
+        ctx.strokeStyle = isSelected
+          ? '#6cf0ff'
+          : owned
+            ? '#f4df8c'
+            : adjSet.has(key)
+              ? 'rgba(255,230,158,0.45)'
+              : 'rgba(255,255,255,0.18)';
+        ctx.lineWidth = isSelected ? 3.0 : owned ? 2.2 : 1;
         ctx.strokeRect(x0 + 0.5, y0 + 0.5, pSizePx - 1, pSizePx - 1);
+
+        // Biome short badge in top corner of non-hub parcels
+        if (!(px === 0 && pz === 0)) {
+          ctx.font = '700 10.5px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = owned ? meta.bonusColor : adjSet.has(key) ? '#ffe8a8' : 'rgba(220,232,244,0.58)';
+          ctx.fillText(meta.shortBadge, x0 + pSizePx * 0.5, y0 + 16);
+          if (!owned && adjSet.has(key)) {
+            ctx.font = '700 10px sans-serif';
+            ctx.fillStyle = 'rgba(255,238,180,0.9)';
+            ctx.fillText(`${meta.price}G`, x0 + pSizePx * 0.5, y0 + pSizePx - 8);
+          } else if (owned && cleared) {
+            ctx.font = '700 9.5px sans-serif';
+            ctx.fillStyle = '#a8ffd0';
+            ctx.fillText('평탄', x0 + pSizePx * 0.5, y0 + pSizePx - 8);
+          }
+        } else if (cleared) {
+          ctx.font = '700 9.5px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#a8ffd0';
+          ctx.fillText('외곽평탄', x0 + pSizePx * 0.5, y0 + pSizePx - 8);
+        }
       }
     }
+
+    // Update Selected Parcel Inspector Panel
+    this._renderSelectedParcelPanel(selX, selZ, adjSet);
 
     // Draw player-modified tiles (tiny colored pixels!)
     for (const [k, t] of this.tileGrid.tiles.entries()) {
@@ -268,7 +355,7 @@ export class WorldMapModal {
       if (obelisks.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'map-obelisk-empty';
-        empty.textContent = '설치된 비석 없음 · [건축] 탭에서 워프 비석을 배치하세요';
+        empty.textContent = '설치된 비석 없음 · [단골 등급] 달성 후 니나에게 구매';
         this.obeliskListEl.appendChild(empty);
       } else {
         for (const ob of obelisks) {
@@ -326,6 +413,45 @@ export class WorldMapModal {
     }
     if (this.seedEl) {
       this.seedEl.textContent = `월드 시드 #${this.macro.seed} · 1,000×1,000 u`;
+    }
+  }
+
+  _renderSelectedParcelPanel(px, pz, adjSet) {
+    if (!this.parcelNameEl || !this.parcelStatusEl || !this.parcelBiomeEl || !this.parcelToggleBtn) {
+      return;
+    }
+    const key = parcelKey(px, pz);
+    const meta = getParcelMeta(px, pz);
+    const owned = this.parcelSystem.isParcelOwned(px, pz);
+    const cleared = this.parcelSystem.isParcelCleared(px, pz);
+    const isAdj = adjSet.has(key);
+
+    this.parcelNameEl.textContent = meta.name;
+    if (owned) {
+      this.parcelStatusEl.textContent = cleared ? '소유 · 평탄화' : '소유 · 원형';
+      this.parcelStatusEl.className = `mpp-status ${cleared ? 'cleared' : 'owned'}`;
+      this.parcelBiomeEl.innerHTML = `<span style="color:${meta.bonusColor};font-weight:700">${meta.biome}</span> · ${meta.bonusLabel}`;
+      this.parcelToggleBtn.disabled = false;
+      this.parcelToggleBtn.className = `${cleared ? 'secondary-btn' : 'accent-btn'} compact-btn`;
+      this.parcelToggleBtn.textContent = cleared
+        ? '원형 지형 복구'
+        : px === 0 && pz === 0
+          ? '외곽 잡목 정리 · 평탄화 (거점·강 보호)'
+          : '잡목 정리 · 완만 평탄화';
+    } else if (isAdj) {
+      this.parcelStatusEl.textContent = `인접 · ${meta.price}G`;
+      this.parcelStatusEl.className = 'mpp-status adj';
+      this.parcelBiomeEl.innerHTML = `<span style="color:${meta.bonusColor};font-weight:700">${meta.biome}</span> · ${meta.bonusDesc}`;
+      this.parcelToggleBtn.disabled = false;
+      this.parcelToggleBtn.className = 'accent-btn compact-btn';
+      this.parcelToggleBtn.textContent = `소유권 해금 (${meta.price}G)`;
+    } else {
+      this.parcelStatusEl.textContent = '미소유';
+      this.parcelStatusEl.className = 'mpp-status locked';
+      this.parcelBiomeEl.innerHTML = `<span style="color:${meta.bonusColor};font-weight:700">${meta.biome}</span> · ${meta.bonusDesc}`;
+      this.parcelToggleBtn.disabled = true;
+      this.parcelToggleBtn.className = 'secondary-btn compact-btn';
+      this.parcelToggleBtn.textContent = '인접 구획부터 구매 가능';
     }
   }
 }

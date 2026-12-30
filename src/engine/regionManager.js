@@ -8,12 +8,13 @@ import { BiomePCG } from '../world/biomePcg.js';
  * Integrates TerrainEngine, BiomePCG (with TileGrid masking), Bridges, and Village Hub POIs.
  */
 export class RegionManager {
-  constructor(worldRoot, terrain, collision, propFactory, tileGrid = null) {
+  constructor(worldRoot, terrain, collision, propFactory, tileGrid = null, parcelSystem = null) {
     this.worldRoot = worldRoot;
     this.terrain = terrain;
     this.collision = collision;
     this.propFactory = propFactory;
     this.tileGrid = tileGrid;
+    this.parcelSystem = parcelSystem;
     this.biomePcg = new BiomePCG();
 
     this.macro = null;
@@ -29,6 +30,10 @@ export class RegionManager {
 
   setTileGrid(tileGrid) {
     this.tileGrid = tileGrid;
+  }
+
+  setParcelSystem(parcelSystem) {
+    this.parcelSystem = parcelSystem;
   }
 
   initMacroWorld(macro) {
@@ -149,7 +154,8 @@ export class RegionManager {
       cz,
       this.macro,
       this.terrain,
-      this.tileGrid
+      this.tileGrid,
+      this.parcelSystem
     );
     group.add(pcgResult.group);
     colliders.push(...pcgResult.colliders);

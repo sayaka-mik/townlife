@@ -136,6 +136,7 @@ export class TerrainEngine {
     this.pierHeightProvider = null;
 
     this.bakedHeights = null;
+    this._baseBakedHeights = null;
     this.bakedRoad = null;
     this.bakedShore = null;
     this.bakedWater = null;
@@ -146,10 +147,12 @@ export class TerrainEngine {
     this.bakeRows = 0;
 
     this.meshHeights = null;
+    this._baseMeshHeights = null;
     this.meshStep = WORLD_CONFIG.CHUNK_SIZE / WORLD_CONFIG.TERRAIN_SEGMENTS;
     this.meshCols = 0;
     this.meshRows = 0;
     this.bakeTimeMs = 0;
+    this._parcelFlattenTargets = new Map();
   }
 
   setPierHeightProvider(fn) {
@@ -203,6 +206,7 @@ export class TerrainEngine {
     this.bakeCols = cols;
     this.bakeRows = rows;
     this.bakedHeights = heights;
+    this._baseBakedHeights = new Float32Array(heights);
     this.bakedRoad = road;
     this.bakedShore = shore;
     this.bakedWater = water;
@@ -224,7 +228,182 @@ export class TerrainEngine {
     this.meshCols = mCols;
     this.meshRows = mRows;
     this.meshHeights = mHeights;
+    this._baseMeshHeights = new Float32Array(mHeights);
+    this._parcelFlattenTargets.clear();
     this.bakeTimeMs = typeof performance !== 'undefined' ? +(performance.now() - t0).toFixed(1) : 0;
+  }
+
+  /**
+   * Computes a smooth protection factor in [0, 1] where 1 means NEVER flatten
+   * (Village Hub, starter meadow, rivers, ponds, sandy banks, roads, bridges).
+   */
+  _getFlattenProtectFactor(wx, wz, bakedIdx) {
+    const wFlag = this.bakedWater[bakedIdx];
+    if (wFlag > 0) return 1.0;
+
+    const shore = this.bakedShore[bakedIdx] / 255;
+    if (shore > 0.08) return clamp((shore - 0.08) / 0.22, 0, 1);
+
+    const road = this.bakedRoad[bakedIdx] / 255;
+    if (road > 0.05) return clamp((road - 0.05) / 0.25, 0, 1);
+
+    const macro = this.macro;
+    if (!macro) return 0;
+
+    let protect = 0;
+    for (const poi of macro.pois || []) {
+      const inner = (poi.padRadius || 29) + 12;
+      const outer = inner + 16;
+      const d = Math.hypot(wx - poi.x, wz - poi.z);
+      if (d < outer) {
+        protect = Math.max(protect, d <= inner ? 1 : smoothstep(1 - (d - inner) / (outer - inner)));
+      }
+    }
+    if (macro.bedSpot) {
+      const d = Math.hypot(wx - macro.bedSpot.x, wz - macro.bedSpot.z);
+      if (d < 14) protect = Math.max(protect, d <= 8 ? 1 : smoothstep(1 - (d - 8) / 6));
+    }
+    if (macro.starterMeadow) {
+      const sm = macro.starterMeadow;
+      const dx = (wx - sm.x) / (sm.rx + 8);
+      const dz = (wz - sm.z) / (sm.rz + 8);
+      const d = Math.hypot(dx, dz);
+      if (d < 1.12) protect = Math.max(protect, d <= 0.88 ? 1 : smoothstep(1 - (d - 0.88) / 0.24));
+    }
+    for (const br of macro.bridges || []) {
+      const d = Math.hypot(wx - br.x, wz - br.z);
+      const inner = br.length * 0.72;
+      const outer = inner + 14;
+      if (d < outer) {
+        protect = Math.max(protect, d <= inner ? 1 : smoothstep(1 - (d - inner) / (outer - inner)));
+      }
+    }
+    for (const r of macro.rivers || []) {
+      const d = pointToPolyline(wx, wz, r.points);
+      const inner = r.width * 0.5 + 10;
+      const outer = inner + 16;
+      if (d < outer) {
+        protect = Math.max(protect, d <= inner ? 1 : smoothstep(1 - (d - inner) / (outer - inner)));
+      }
+    }
+    for (const pond of macro.ponds || []) {
+      const d = Math.hypot(wx - pond.x, wz - pond.z);
+      const inner = (pond.waterRadius || 24) + 10;
+      const outer = inner + 16;
+      if (d < outer) {
+        protect = Math.max(protect, d <= inner ? 1 : smoothstep(1 - (d - inner) / (outer - inner)));
+      }
+    }
+    return protect;
+  }
+
+  getParcelFlattenTarget(px, pz) {
+    const key = `${px},${pz}`;
+    if (this._parcelFlattenTargets.has(key)) return this._parcelFlattenTargets.get(key);
+    if (px === 0 && pz === 0) {
+      this._parcelFlattenTargets.set(key, 2.2);
+      return 2.2;
+    }
+    const pSize = WORLD_CONFIG.PARCEL_SIZE;
+    const half = pSize * 0.5;
+    const minX = px * pSize - half + 20;
+    const maxX = px * pSize + half - 20;
+    const minZ = pz * pSize - half + 20;
+    const maxZ = pz * pSize - half - 20;
+    const samples = [];
+    for (let x = minX; x <= maxX; x += 16) {
+      for (let z = minZ; z <= maxZ; z += 16) {
+        const ix = clamp(Math.round((x - this.bakeMinX) / this.bakeStep), 0, this.bakeCols - 1);
+        const iz = clamp(Math.round((z - this.bakeMinZ) / this.bakeStep), 0, this.bakeRows - 1);
+        const idx = iz * this.bakeCols + ix;
+        if (this.bakedWater[idx] > 0 || this.bakedShore[idx] > 60) continue;
+        samples.push(this._baseBakedHeights[idx]);
+      }
+    }
+    if (samples.length === 0) {
+      this._parcelFlattenTargets.set(key, 2.4);
+      return 2.4;
+    }
+    samples.sort((a, b) => a - b);
+    // Use lower-median (~40th percentile) clamped gently so cleared land is easy to farm
+    const raw = samples[Math.floor(samples.length * 0.4)];
+    const target = clamp(Math.round(raw * 2) / 2, 2.2, 18.0);
+    this._parcelFlattenTargets.set(key, target);
+    return target;
+  }
+
+  /**
+   * Non-destructively applies gentle terrain flattening for the given delta Set of cleared parcels.
+   * Restores from immutable base snapshot so toggling between "원형 유지" and "평탄화" is exact.
+   */
+  applyClearedParcels(clearedSet) {
+    if (!this._baseBakedHeights || !this._baseMeshHeights) return;
+    this.bakedHeights.set(this._baseBakedHeights);
+    this.meshHeights.set(this._baseMeshHeights);
+
+    if (!clearedSet || clearedSet.size === 0) return;
+
+    const pSize = WORLD_CONFIG.PARCEL_SIZE;
+    const half = pSize * 0.5;
+    const edgeBlend = 18;
+    const cols = this.bakeCols;
+    const rows = this.bakeRows;
+
+    for (const k of clearedSet) {
+      const [px, pz] = String(k).split(',').map(Number);
+      if (!Number.isFinite(px) || !Number.isFinite(pz)) continue;
+      const minX = px * pSize - half;
+      const maxX = px * pSize + half;
+      const minZ = pz * pSize - half;
+      const maxZ = pz * pSize + half;
+      const targetY = this.getParcelFlattenTarget(px, pz);
+
+      const ix0 = clamp(Math.floor((minX - this.bakeMinX) / this.bakeStep), 0, cols - 1);
+      const ix1 = clamp(Math.ceil((maxX - this.bakeMinX) / this.bakeStep), 0, cols - 1);
+      const iz0 = clamp(Math.floor((minZ - this.bakeMinZ) / this.bakeStep), 0, rows - 1);
+      const iz1 = clamp(Math.ceil((maxZ - this.bakeMinZ) / this.bakeStep), 0, rows - 1);
+
+      for (let iz = iz0; iz <= iz1; iz++) {
+        const wz = this.bakeMinZ + iz * this.bakeStep;
+        if (wz < minZ || wz > maxZ) continue;
+        const dZ = Math.min(wz - minZ, maxZ - wz);
+        const rowOff = iz * cols;
+        for (let ix = ix0; ix <= ix1; ix++) {
+          const wx = this.bakeMinX + ix * this.bakeStep;
+          if (wx < minX || wx > maxX) continue;
+          const dX = Math.min(wx - minX, maxX - wx);
+          const edgeT = smoothstep(Math.min(dX, dZ) / edgeBlend);
+          if (edgeT <= 0.001) continue;
+
+          const idx = rowOff + ix;
+          const protect = this._getFlattenProtectFactor(wx, wz, idx);
+          if (protect >= 0.999) continue;
+
+          const blend = edgeT * (1 - protect) * 0.92;
+          const baseH = this._baseBakedHeights[idx];
+          this.bakedHeights[idx] = lerp(baseH, targetY, blend);
+        }
+      }
+    }
+
+    // Resample exact 5.0u mesh height buffer from updated bakedHeights
+    const mCols = this.meshCols;
+    const mRows = this.meshRows;
+    for (let iz = 0; iz < mRows; iz++) {
+      const wz = this.bakeMinZ + iz * this.meshStep;
+      const rowOff = iz * mCols;
+      for (let ix = 0; ix < mCols; ix++) {
+        const wx = this.bakeMinX + ix * this.meshStep;
+        this.meshHeights[rowOff + ix] = this.sampleBakedFast(wx, wz).height;
+      }
+    }
+  }
+
+  isProtectedFromFlatten(wx, wz) {
+    if (!this.bakedWater) return false;
+    const ix = clamp(Math.round((wx - this.bakeMinX) / this.bakeStep), 0, this.bakeCols - 1);
+    const iz = clamp(Math.round((wz - this.bakeMinZ) / this.bakeStep), 0, this.bakeRows - 1);
+    return this._getFlattenProtectFactor(wx, wz, iz * this.bakeCols + ix) >= 0.5;
   }
 
   sampleAnalytic(x, z) {

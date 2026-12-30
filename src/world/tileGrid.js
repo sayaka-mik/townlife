@@ -1139,9 +1139,12 @@ export class TileGridSystem {
   }
 
   _rollFishTrapCatch(tx, tz, day = 1) {
+    const [wx, wz] = tileToWorldCenter(tx, tz);
+    const bonus = this.parcelSystem?.getBiomeBonusAt?.(wx, wz);
+    const troutThreshold = Math.round((bonus?.troutTrapChance ?? 0.15) * 100);
     const h = Math.abs(tx * 17 + tz * 31 + day * 13) % 100;
-    if (h < 15) return { silver_trout: 1 };
-    if (h < 45) return { river_fish: 2 };
+    if (h < troutThreshold) return { silver_trout: 1 };
+    if (h < Math.max(45, troutThreshold + 25)) return { river_fish: 2 };
     return { river_fish: 1 };
   }
 
@@ -1204,6 +1207,7 @@ export class TileGridSystem {
       const dot = dx * fx + dz * fz;
       if (dot > bestScore) {
         bestScore = dot;
+        const biomeBonus = this.parcelSystem?.getBiomeBonusAt?.(finalX, finalZ);
         bestSpot = {
           tx,
           tz,
@@ -1216,6 +1220,10 @@ export class TileGridSystem {
           waterY: finalY,
           dirX: dx,
           dirZ: dz,
+          biomeId: biomeBonus?.id || 'hub_river',
+          biomeName: biomeBonus?.name || '강변 평지',
+          troutFishChance: biomeBonus?.troutFishChance ?? 0.15,
+          troutPerfectChance: biomeBonus?.troutPerfectChance ?? 0.55,
         };
       }
     }
@@ -1692,6 +1700,8 @@ export class TileGridSystem {
     let harvestedWheat = 0;
     const harvested = { wheat: 0, pumpkin: 0, apple: 0 };
     const harvestedFish = { river_fish: 0, silver_trout: 0 };
+    let cropBonusCount = 0;
+    let cropBonusBiome = null;
     let refundedItem = null;
     let lastReason = '';
     const changedCenters = [];
@@ -1831,15 +1841,27 @@ export class TileGridSystem {
           existing.obj = null;
           existing.stage = 0;
           existing.meta = null;
-          harvestedWheat += 2;
-          harvested.wheat += 2;
+          const b = this.parcelSystem?.getBiomeBonusAt?.(wx, wz);
+          const extra = (b?.cropBonusChance || 0) > 0 && Math.random() < b.cropBonusChance ? 1 : 0;
+          if (extra > 0) {
+            cropBonusCount += extra;
+            cropBonusBiome = b.name;
+          }
+          harvestedWheat += 2 + extra;
+          harvested.wheat += 2 + extra;
           actedCount++;
           changedCenters.push([wx, wz]);
         } else if (existing.obj === 'pumpkin_fruit') {
           existing.obj = null;
           existing.stage = 0;
           existing.meta = null;
-          harvested.pumpkin += 1;
+          const b = this.parcelSystem?.getBiomeBonusAt?.(wx, wz);
+          const extra = (b?.cropBonusChance || 0) > 0 && Math.random() < b.cropBonusChance ? 1 : 0;
+          if (extra > 0) {
+            cropBonusCount += extra;
+            cropBonusBiome = b.name;
+          }
+          harvested.pumpkin += 1 + extra;
           actedCount++;
           changedCenters.push([wx, wz]);
         } else if (existing.obj === 'pumpkin') {
@@ -1854,7 +1876,13 @@ export class TileGridSystem {
           changedCenters.push([wx, wz]);
         } else if (existing.obj === 'apple_tree' && existing.stage >= 3) {
           const spaced = this._countNearbyAppleTrees(tx, tz) === 0;
-          const qty = spaced ? 3 : 1;
+          const b = this.parcelSystem?.getBiomeBonusAt?.(wx, wz);
+          const extra = (b?.cropBonusChance || 0) > 0 && Math.random() < b.cropBonusChance ? 1 : 0;
+          if (extra > 0) {
+            cropBonusCount += extra;
+            cropBonusBiome = b.name;
+          }
+          const qty = (spaced ? 3 : 1) + extra;
           existing.stage = 2; // Perennial stays mature and fruits again tomorrow!
           harvested.apple += qty;
           actedCount++;
@@ -1946,6 +1974,8 @@ export class TileGridSystem {
       harvestedWheat,
       harvested,
       harvestedFish,
+      cropBonusCount,
+      cropBonusBiome,
       refundedItem,
       lastReason,
       changedCenters,

@@ -40,7 +40,7 @@
         <div class="path-buff-chip hidden" id="hud-path-buff">⚡ 돌길 이속 +35%</div>
         <div class="hud-panel quest-tracker-chip hidden" id="hud-quest-tracker">
           <button class="qt-toggle" id="hud-quest-toggle" type="button" title="의뢰 접기/펼치기" aria-label="의뢰 접기/펼치기">▾</button>
-          <span class="qt-label">의뢰</span>
+          <span class="qt-label">보유</span>
           <span class="qt-body" id="hud-quest-body"></span>
         </div>
       </div>
@@ -262,6 +262,16 @@
           </div>
           <div class="map-sidebar">
             <div class="map-coords" id="map-player-coords">위치: (0, 0)</div>
+            <div class="map-parcel-panel" id="map-parcel-panel">
+              <div class="mpp-head">
+                <span class="mpp-name" id="map-parcel-name">중앙 강변 구획 (거점)</span>
+                <span class="mpp-status owned" id="map-parcel-status">소유</span>
+              </div>
+              <div class="mpp-biome" id="map-parcel-biome">강변 평지 · 거점 · 강 · 도로 자동 보호</div>
+              <div class="mpp-actions">
+                <button class="secondary-btn compact-btn" id="map-parcel-toggle-btn" type="button">잡목 정리 · 완만 평탄화</button>
+              </div>
+            </div>
             <div class="map-obelisk-section">
               <div class="map-obelisk-head">
                 <span>워프 비석 이동</span>

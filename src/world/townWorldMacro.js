@@ -1,5 +1,6 @@
 import { WORLD_CONFIG } from '../config/constants.js';
 import { hash2D } from '../engine/terrain.js';
+import { getParcelBiomeId } from './parcelSystem.js';
 
 /**
  * Constrained Random Seed World Generator (1,000 x 1,000 u, -500 ~ +500).
@@ -110,20 +111,31 @@ export function buildConstrainedWorldMacro(seed = 202604) {
   });
 
   // Procedural outer-parcel ore veins across the 1,000x1,000 world
+  // Highland mine parcels spawn denser iron & crystal veins!
   let outerIdx = 0;
   for (let px = -2; px <= 2; px++) {
     for (let pz = -2; pz <= 2; pz++) {
       if (px === 0 && pz === 0) continue;
       const cx = px * WORLD_CONFIG.PARCEL_SIZE;
       const cz = pz * WORLD_CONFIG.PARCEL_SIZE;
-      const count = 4 + Math.floor(hash2D(px + 10, pz + 10, s + 313) * 3);
+      const biomeId = getParcelBiomeId(px, pz);
+      const isMineBiome = biomeId === 'highland_mine';
+      const isOuterPlateau = biomeId === 'outer_plateau';
+      const count = isMineBiome
+        ? 8 + Math.floor(hash2D(px + 10, pz + 10, s + 313) * 3)
+        : 4 + Math.floor(hash2D(px + 10, pz + 10, s + 313) * 3);
       const distRing = Math.max(Math.abs(px), Math.abs(pz));
       for (let k = 0; k < count; k++) {
         const ox = cx + (hash2D(outerIdx, 1, s + 409) - 0.5) * 155;
         const oz = cz + (hash2D(outerIdx, 2, s + 521) - 0.5) * 155;
         const roll = hash2D(outerIdx, 3, s + 617);
-        const kind =
-          distRing >= 2 && roll > 0.52
+        const kind = isMineBiome
+          ? roll > 0.5
+            ? 'crystal'
+            : roll > 0.14
+              ? 'iron'
+              : 'stone'
+          : (distRing >= 2 || isOuterPlateau) && roll > 0.52
             ? 'crystal'
             : roll > 0.35
               ? 'iron'

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WORLD_CONFIG } from '../config/constants.js';
+import { PARCEL_BIOME_BONUSES, WORLD_CONFIG } from '../config/constants.js';
 
 export function parcelKey(px, pz) {
   return `${px},${pz}`;
@@ -25,9 +25,39 @@ export function getParcelBounds(px, pz) {
   };
 }
 
+export function getParcelBiomeId(px, pz) {
+  if (px === 0 && pz === 0) return 'hub_river';
+  const ring = Math.max(Math.abs(px), Math.abs(pz));
+  if (pz <= -2 || (px === 0 && pz === -1)) return 'highland_mine';
+  if (px >= 1 && pz === 0) return 'fertile_meadow';
+  if (px <= -1 && pz >= 0) return 'pond_forest';
+  if (ring >= 2) return 'outer_plateau';
+  return 'open_plains';
+}
+
+export function getParcelBiomeBonus(px, pz) {
+  const biomeId = getParcelBiomeId(px, pz);
+  return PARCEL_BIOME_BONUSES[biomeId] || PARCEL_BIOME_BONUSES.open_plains;
+}
+
+export function getParcelBiomeBonusAtWorld(x, z) {
+  const [px, pz] = worldToParcel(x, z);
+  return getParcelBiomeBonus(px, pz);
+}
+
 export function getParcelMeta(px, pz) {
+  const bonus = getParcelBiomeBonus(px, pz);
   if (px === 0 && pz === 0) {
-    return { name: '중앙 강변 구획 (거점)', biome: '강변 평지', price: 0 };
+    return {
+      name: '중앙 강변 구획 (거점)',
+      biome: bonus.name,
+      biomeId: bonus.id,
+      shortBadge: bonus.shortBadge,
+      bonusLabel: bonus.bonusLabel,
+      bonusDesc: bonus.bonusDesc,
+      bonusColor: bonus.color,
+      price: 0,
+    };
   }
   const dist = Math.abs(px) + Math.abs(pz);
   const ring = Math.max(Math.abs(px), Math.abs(pz));
@@ -37,27 +67,22 @@ export function getParcelMeta(px, pz) {
   if (px < 0) dir += '서';
   else if (px > 0) dir += '동';
 
-  const biome =
-    pz <= -2
-      ? '북부 고원 광산지대'
-      : px >= 1 && pz === 0
-        ? '강 건너 비옥한 초원'
-        : px <= -1 && pz >= 1
-          ? '연못가 숲 지대'
-          : ring >= 2
-            ? '외곽 암반 고원'
-            : '완만한 개척 평원';
-
-  const price = dist === 1 ? 450 : dist === 2 && ring === 1 ? 750 : ring === 2 ? 1200 : 1600;
+  // First adjacent parcels (dist===1) tuned for Day 1.5~2 unlock pace
+  const price = dist === 1 ? 380 : dist === 2 && ring === 1 ? 680 : ring === 2 ? 1100 : 1500;
   return {
     name: `${dir}쪽 구획 (${px},${pz})`,
-    biome,
+    biome: bonus.name,
+    biomeId: bonus.id,
+    shortBadge: bonus.shortBadge,
+    bonusLabel: bonus.bonusLabel,
+    bonusDesc: bonus.bonusDesc,
+    bonusColor: bonus.color,
     price,
   };
 }
 
 /**
- * 5x5 Territory Parcel Ownership System (200x200u per parcel).
+ * 5x5 Territory Parcel Ownership & Delta Terrain-Clear System (200x200u per parcel).
  * Renders crisp low-poly perimeter boundary stakes & subtle glowing border lines along owned edges.
  */
 export class ParcelSystem {
@@ -65,6 +90,7 @@ export class ParcelSystem {
     this.worldRoot = worldRoot;
     this.terrain = terrain;
     this.owned = new Set(['0,0']);
+    this.cleared = new Set(); // Delta set of parcels with cleared scrub/trees & gentle flattening
     this.borderGroup = new THREE.Group();
     this.borderGroup.name = 'parcel_borders';
     this.worldRoot.add(this.borderGroup);
@@ -81,17 +107,76 @@ export class ParcelSystem {
     this.rebuildBorderVisuals();
   }
 
+  loadCleared(list) {
+    this.cleared.clear();
+    if (Array.isArray(list)) {
+      for (const k of list) {
+        if (typeof k === 'string' && this.owned.has(k)) {
+          this.cleared.add(k);
+        }
+      }
+    }
+  }
+
   serialize() {
     return [...this.owned];
+  }
+
+  serializeCleared() {
+    return [...this.cleared];
   }
 
   isParcelOwned(px, pz) {
     return this.owned.has(parcelKey(px, pz));
   }
 
+  isParcelCleared(px, pz) {
+    return this.cleared.has(parcelKey(px, pz));
+  }
+
   isWorldPosOwned(x, z) {
     const [px, pz] = worldToParcel(x, z);
     return this.owned.has(parcelKey(px, pz));
+  }
+
+  isWorldPosCleared(x, z) {
+    const [px, pz] = worldToParcel(x, z);
+    return this.cleared.has(parcelKey(px, pz));
+  }
+
+  getBiomeBonusAt(x, z) {
+    return getParcelBiomeBonusAtWorld(x, z);
+  }
+
+  setParcelCleared(px, pz, cleared = true) {
+    const k = parcelKey(px, pz);
+    if (!this.owned.has(k)) return false;
+    if (cleared) {
+      if (this.cleared.has(k)) return false;
+      this.cleared.add(k);
+      return true;
+    }
+    return this.cleared.delete(k);
+  }
+
+  getOwnedParcels() {
+    const list = [];
+    for (const k of this.owned) {
+      const [px, pz] = k.split(',').map(Number);
+      list.push({
+        key: k,
+        px,
+        pz,
+        cleared: this.cleared.has(k),
+        isHub: px === 0 && pz === 0,
+        ...getParcelMeta(px, pz),
+      });
+    }
+    list.sort((a, b) => {
+      if (a.isHub !== b.isHub) return a.isHub ? -1 : 1;
+      return Math.abs(a.px) + Math.abs(a.pz) - (Math.abs(b.px) + Math.abs(b.pz)) || a.pz - b.pz || a.px - b.px;
+    });
+    return list;
   }
 
   getOwnedCount() {

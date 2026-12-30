@@ -229,19 +229,17 @@ export class FishingSystem {
     this.group.visible = false;
 
     if (hit) {
-      const fishId = isPerfect
-        ? Math.random() < 0.55
-          ? 'silver_trout'
-          : 'river_fish'
-        : Math.random() < 0.15
-          ? 'silver_trout'
-          : 'river_fish';
+      const normalTroutChance = Number.isFinite(spot.troutFishChance) ? spot.troutFishChance : 0.15;
+      const perfectTroutChance = Number.isFinite(spot.troutPerfectChance) ? spot.troutPerfectChance : 0.55;
+      const troutChance = isPerfect ? perfectTroutChance : normalTroutChance;
+      const fishId = Math.random() < troutChance ? 'silver_trout' : 'river_fish';
+      const biomeBonusActive = fishId === 'silver_trout' && normalTroutChance > 0.16;
       const key = this._spotKey(spot.tx, spot.tz);
       const nextCount = (this.pierDailyCatches.get(key) || 0) + 1;
       this.pierDailyCatches.set(key, Math.min(MAX_DAILY_CATCHES_PER_PIER, nextCount));
       const remainingCatches = this.getRemainingCatches(spot.tx, spot.tz);
-      this.callbacks.onCatch?.(fishId, spot, { isPerfect, remainingCatches });
-      return { handled: true, outcome: 'catch', fishId, isPerfect, remainingCatches };
+      this.callbacks.onCatch?.(fishId, spot, { isPerfect, remainingCatches, biomeBonusActive });
+      return { handled: true, outcome: 'catch', fishId, isPerfect, remainingCatches, biomeBonusActive };
     }
 
     this.callbacks.onMiss?.('타이밍이 살짝 빗나갔습니다! (페널티 없음)', spot);

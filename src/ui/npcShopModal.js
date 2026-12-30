@@ -144,7 +144,7 @@ export class NpcShopModal {
       const streakBadge =
         qSummary.streak > 0
           ? `<span class="quest-streak-pill">연속 달성 ${qSummary.streak}일</span>`
-          : `<span class="quest-bonus-note">2건 모두 완료 시 +${Math.min(Math.max(1, qSummary.streak + 1), 5) * 45}G 보너스</span>`;
+          : `<span class="quest-bonus-note">2건 모두 완료 시 +${Math.min(Math.max(1, qSummary.streak + 1), 5) * 40}G 보너스</span>`;
       questSec.innerHTML = `
         <div class="shop-sec-title quest-sec-head">
           <span><span class="inline-svg">${getIconSvg('quest')}</span> 오늘의 납품 의뢰 (${qSummary.completedCount}/${qSummary.totalCount})</span>
@@ -387,7 +387,42 @@ export class NpcShopModal {
   _renderBroker() {
     const ownedCount = this.parcelSystem.getOwnedCount();
     const adjacent = this.parcelSystem.getAdjacentPurchasableParcels();
+    const ownedParcels = this.parcelSystem.getOwnedParcels ? this.parcelSystem.getOwnedParcels() : [];
 
+    // 1. Owned Parcel Terrain Clear / Gentle Flatten Management
+    const manageSec = document.createElement('div');
+    manageSec.className = 'shop-section';
+    manageSec.innerHTML = `
+      <div class="shop-sec-title">소유 구획 지형 정리 (원형 유지 / 잡목 정리 · 완만 평탄화)</div>
+    `;
+    const manageList = document.createElement('div');
+    manageList.className = 'shop-list';
+    for (const p of ownedParcels) {
+      const subText = p.isHub ? p.bonusLabel : `${p.bonusLabel} · 강/연못/도로 보호`;
+      const row = document.createElement('div');
+      row.className = `shop-row ${p.cleared ? 'featured-row' : ''}`;
+      row.innerHTML = `
+        <div class="sr-info">
+          <span class="sr-icon">${getIconSvg('parcel')}</span>
+          <div>
+            <div class="sr-name">${p.name} <span class="biome-pill" style="border-color:${p.bonusColor};color:${p.bonusColor}">${p.shortBadge}</span></div>
+            <div class="sr-sub">${subText}</div>
+          </div>
+        </div>
+        <button class="${p.cleared ? 'secondary-btn' : 'accent-btn'} compact-btn" type="button">
+          ${p.cleared ? '원형 지형 복구' : '정리 · 평탄화'}
+        </button>
+      `;
+      row.querySelector('button').addEventListener('click', () => {
+        this.callbacks.onToggleParcelClear?.(p.px, p.pz, !p.cleared, p);
+        this.render();
+      });
+      manageList.appendChild(row);
+    }
+    manageSec.appendChild(manageList);
+    this.contentEl.appendChild(manageSec);
+
+    // 2. Adjacent Purchasable Parcels with Biome Bonus Display
     const headSec = document.createElement('div');
     headSec.className = 'shop-section';
     headSec.innerHTML = `
@@ -403,8 +438,8 @@ export class NpcShopModal {
         <div class="sr-info">
           <span class="sr-icon">${getIconSvg('parcel')}</span>
           <div>
-            <div class="sr-name">${p.name}</div>
-            <div class="sr-sub">${p.biome} · 개간 및 타일 배치 해금</div>
+            <div class="sr-name">${p.name} <span class="biome-pill" style="border-color:${p.bonusColor};color:${p.bonusColor}">${p.bonusLabel}</span></div>
+            <div class="sr-sub">${p.biome} · ${p.bonusDesc}</div>
           </div>
         </div>
         <button class="accent-btn compact-btn" type="button">해금 (${p.price}G)</button>

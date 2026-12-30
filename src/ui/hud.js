@@ -18,6 +18,7 @@ export class HUD {
     this.toolRangeEl = document.getElementById('hud-tool-range');
     this.pathBuffEl = document.getElementById('hud-path-buff');
     this.questTrackerEl = document.getElementById('hud-quest-tracker');
+    this.questTrackerLabelEl = this.questTrackerEl?.querySelector('.qt-label') || null;
     this.questTrackerBodyEl = document.getElementById('hud-quest-body');
     this.questTrackerToggleEl = document.getElementById('hud-quest-toggle');
     this.questCollapsed = false;
@@ -197,21 +198,39 @@ export class HUD {
       return;
     }
     this.questTrackerEl.classList.remove('hidden');
-    const key = summary.quests
+    const key = `${summary.allCompleted ? 1 : 0}:${summary.readyCount}:` + summary.quests
       .map((q) => `${q.id}:${q.completed ? 1 : 0}:${economy.inventory[q.itemId] || 0}/${q.qty}`)
       .join('|');
     if (key === this._lastQuestRenderKey) return;
     this._lastQuestRenderKey = key;
 
-    const parts = summary.quests.map((q) => {
-      const def = ITEMS[q.itemId];
-      const have = economy.inventory[q.itemId] || 0;
-      const ready = !q.completed && have >= q.qty;
-      const cls = q.completed ? 'qt-item done' : ready ? 'qt-item ready' : 'qt-item';
-      const statusText = q.completed ? '✓' : `${Math.min(have, q.qty)}/${q.qty}`;
-      return `<span class="${cls}">${def?.short || q.itemId} ${statusText}</span>`;
-    });
-    this.questTrackerBodyEl.innerHTML = parts.join('<span class="qt-sep">·</span>');
+    if (this.questTrackerLabelEl) {
+      this.questTrackerLabelEl.textContent = summary.allCompleted
+        ? '납품'
+        : summary.readyCount > 0
+          ? '납품 가능'
+          : '보유';
+    }
+
+    if (summary.allCompleted) {
+      this.questTrackerBodyEl.innerHTML = `<span class="qt-item done">오늘 의뢰 완료 ✓</span>`;
+    } else {
+      const parts = summary.quests.map((q) => {
+        const def = ITEMS[q.itemId];
+        const have = economy.inventory[q.itemId] || 0;
+        const ready = !q.completed && have >= q.qty;
+        const cls = q.completed ? 'qt-item done' : ready ? 'qt-item ready' : 'qt-item';
+        const statusText = q.completed
+          ? '완료✓'
+          : ready
+            ? `${Math.min(have, q.qty)}/${q.qty}✔`
+            : `${Math.min(have, q.qty)}/${q.qty}`;
+        return `<span class="${cls}">${def?.short || q.itemId} ${statusText}</span>`;
+      });
+      const actionCue =
+        summary.readyCount > 0 ? `<span class="qt-cta">→ 하나</span>` : '';
+      this.questTrackerBodyEl.innerHTML = parts.join('<span class="qt-sep">·</span>') + actionCue;
+    }
     this.questTrackerEl.classList.toggle('has-ready', summary.readyCount > 0);
     this.questTrackerEl.classList.toggle('all-done', summary.allCompleted);
   }

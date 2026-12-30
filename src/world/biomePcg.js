@@ -22,7 +22,7 @@ export class BiomePCG {
     this.boulderGeom = new THREE.DodecahedronGeometry(1.0, 0);
   }
 
-  buildChunkNature(cx, cz, macro, terrain, tileGrid = null) {
+  buildChunkNature(cx, cz, macro, terrain, tileGrid = null, parcelSystem = null) {
     const size = WORLD_CONFIG.CHUNK_SIZE;
     const minX = cx * size - size * 0.5;
     const maxX = minX + size;
@@ -62,6 +62,7 @@ export class BiomePCG {
           continue;
         }
         if (tileGrid && tileGrid.isMaskedByPlayer(wx, wz)) continue;
+        if (parcelSystem && parcelSystem.isWorldPosCleared(wx, wz)) continue;
 
         const groveDensity = valueNoise2D(wx * pcg.groveNoiseScale, wz * pcg.groveNoiseScale, seed + 503);
         const inDenseGrove = groveDensity > pcg.groveThreshold;
@@ -106,6 +107,7 @@ export class BiomePCG {
         const wz = (gz + 0.5 + jz) * bCell;
         if (wx < minX || wx >= maxX || wz < minZ || wz >= maxZ) continue;
         if (tileGrid && tileGrid.isMaskedByPlayer(wx, wz)) continue;
+        if (parcelSystem && parcelSystem.isWorldPosCleared(wx, wz)) continue;
 
         const excl = terrain.getExclusionInfo(wx, wz);
         if (

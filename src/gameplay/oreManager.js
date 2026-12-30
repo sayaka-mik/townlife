@@ -102,6 +102,13 @@ export class OreNodeManager {
     return this.nodes.filter((n) => n.mined).map((n) => n.id);
   }
 
+  syncHeightsToTerrain() {
+    for (const node of this.nodes) {
+      node.y = this.terrain.getGroundHeight(node.x, node.z);
+    }
+    this.syncVisuals();
+  }
+
   regenerateAll() {
     let count = 0;
     for (const node of this.nodes) {
@@ -153,12 +160,18 @@ export class OreNodeManager {
     if (node.hp <= 0) {
       node.mined = true;
       this.syncVisuals();
+      const biomeBonus = this.parcelSystem?.getBiomeBonusAt?.(node.x, node.z);
+      const mineChance = biomeBonus?.mineBonusChance || 0;
+      const bonusDropped = mineChance > 0 && Math.random() < mineChance;
+      const count = cfg.dropCount + (bonusDropped ? 1 : 0);
       return {
         hit: true,
         broken: true,
         node,
         itemId: cfg.itemId,
-        count: cfg.dropCount,
+        count,
+        bonusDropped,
+        biomeName: bonusDropped ? biomeBonus.name : null,
         label: cfg.label,
       };
     }

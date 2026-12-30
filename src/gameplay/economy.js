@@ -36,7 +36,7 @@ export class EconomySystem {
       fish_trap: 2,
       fence: 20,
       street_lamp: 2,
-      warp_obelisk: 1,
+      warp_obelisk: 0,
     };
     this.shippingQueue = {}; // itemId -> count waiting for morning settlement
     this.featuredItemId = 'wheat';
@@ -86,8 +86,8 @@ export class EconomySystem {
           itemId: q.itemId,
           qty: Math.max(1, Math.floor(q.qty)),
           baseGold: Math.max(0, Math.floor(Number(q.baseGold) || ITEMS[q.itemId].sellPrice * q.qty)),
-          rewardGold: Math.max(10, Math.floor(Number(q.rewardGold) || Math.round(ITEMS[q.itemId].sellPrice * q.qty * 1.75))),
-          bonusScore: Math.max(50, Math.floor(Number(q.bonusScore) || 150)),
+          rewardGold: Math.max(10, Math.floor(Number(q.rewardGold) || Math.round(ITEMS[q.itemId].sellPrice * q.qty * 1.55))),
+          bonusScore: Math.max(40, Math.floor(Number(q.bonusScore) || 75)),
           completed: Boolean(q.completed),
         }));
     }
@@ -195,8 +195,8 @@ export class EconomySystem {
       if (safeDay === 1 && pick.itemId === 'river_fish') qty = 1;
 
       const baseGold = (ITEMS[pick.itemId]?.sellPrice || 20) * qty;
-      const rewardGold = Math.max(50, Math.round((baseGold * 1.75) / 5) * 5);
-      const bonusScore = 130 + Math.min(120, Math.round(baseGold * 0.35));
+      const rewardGold = Math.max(45, Math.round((baseGold * 1.55) / 5) * 5);
+      const bonusScore = 65 + Math.min(60, Math.round(baseGold * 0.2));
 
       return {
         id: `q_${safeDay}_${idx}`,
@@ -269,8 +269,8 @@ export class EconomySystem {
         this.stats.questStreak = 1;
       }
       this.stats.lastAllQuestsDay = currentDay;
-      streakBonus = Math.min(this.stats.questStreak, 5) * 45;
-      earnedScore += 60;
+      streakBonus = Math.min(this.stats.questStreak, 5) * 40;
+      earnedScore += 35;
     }
 
     const totalGold = payout + streakBonus;

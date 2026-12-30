@@ -88,10 +88,14 @@ class TownLifeApp {
 
     this.parcelSystem = new ParcelSystem(this.worldRoot, this.terrain);
     this.parcelSystem.loadOwned(saved?.ownedParcels);
+    this.parcelSystem.loadCleared(saved?.clearedParcels);
+    this.terrain.applyClearedParcels(this.parcelSystem.cleared);
+    this.parcelSystem.rebuildBorderVisuals();
 
     this.tileGrid = new TileGridSystem(this.worldRoot, this.terrain, this.parcelSystem, this.macro);
     this.tileGrid.loadState(saved?.modifiedTiles);
     this.regionManager.setTileGrid(this.tileGrid);
+    this.regionManager.setParcelSystem(this.parcelSystem);
     this.terrain.setPierHeightProvider((x, z) => this.tileGrid.getPierDeckHeight(x, z));
 
     // Cozy Home Bed under cottage porch
@@ -131,6 +135,7 @@ class TownLifeApp {
       },
       onCatch: (fishId, spot, meta = {}) => {
         const isPerfect = Boolean(meta.isPerfect);
+        const biomeBonusActive = Boolean(meta.biomeBonusActive);
         const remainingCatches = Number.isFinite(meta.remainingCatches) ? meta.remainingCatches : null;
         this.player.setFishingPose(false, false);
         this.economy.addItem(fishId, 1);
@@ -170,10 +175,11 @@ class TownLifeApp {
             : remainingCatches !== null
               ? ` (남음 ${remainingCatches}/${MAX_DAILY_CATCHES_PER_PIER})`
               : '';
+        const bonusNote = biomeBonusActive ? ' [숲지대 송어+]' : '';
         this.hud.showToast(
           isPerfect
-            ? `완벽한 손맛! ${fishName}을(를) 낚았습니다!${leftNote}`
-            : `낚시 성공! ${fishName}을(를) 낚았습니다!${leftNote}`,
+            ? `완벽한 손맛! ${fishName}을(를) 낚았습니다!${bonusNote}${leftNote}`
+            : `낚시 성공! ${fishName}을(를) 낚았습니다!${bonusNote}${leftNote}`,
           isPerfect || fishId === 'silver_trout' ? 'gold' : 'gain'
         );
         this._persistState();
@@ -263,9 +269,12 @@ class TownLifeApp {
       },
       onParcelUnlocked: (parcel) => {
         this.audio.playCoin();
-        this.hud.showToast(`영토 해금 완료! [${parcel.name}] 200×200u 개척 가능`, 'gold');
+        this.hud.showToast(`영토 해금 완료! [${parcel.name}] · ${parcel.bonusLabel}`, 'gold');
         this.worldMapModal.invalidateBase();
         this._persistState();
+      },
+      onToggleParcelClear: (px, pz, cleared, parcel) => {
+        this._applyParcelClearToggle(px, pz, cleared, parcel);
       },
       onNewSeedWorld: () => this._regenerateWithNewSeed(),
     });
@@ -278,6 +287,22 @@ class TownLifeApp {
       this.collision,
       {
         onOpenChange: () => this._syncModalState(),
+        onToggleParcelClear: (px, pz, cleared, parcel) => {
+          this._applyParcelClearToggle(px, pz, cleared, parcel);
+        },
+        onUnlockParcel: (parcel) => {
+          if (this.economy.gold < parcel.price) {
+            this.audio.playError();
+            this.hud.showToast(`골드가 부족합니다 (필요: ${parcel.price} G)`, 'warn');
+            return;
+          }
+          this.economy.gold -= parcel.price;
+          this.parcelSystem.unlockParcel(parcel.px, parcel.pz);
+          this.audio.playCoin();
+          this.hud.showToast(`영토 해금 완료! [${parcel.name}] · ${parcel.bonusLabel}`, 'gold');
+          this.worldMapModal.invalidateBase();
+          this._persistState();
+        },
         onWarpHome: () => {
           this.audio.playUiClick();
           const sp = this.macro.spawnPoint;
@@ -574,13 +599,17 @@ class TownLifeApp {
         this.economy.addItem(res.itemId, res.count);
         this.economy.stats.totalMined += 1;
         const item = ITEMS[res.itemId];
+        const bonusSuffix = res.bonusDropped ? ' (광맥+1!)' : '';
         this.floatingText.spawn(
           res.node.x,
           res.node.y + 1.8,
           res.node.z,
-          `+${res.count} ${item?.short || res.itemId}`,
-          'ore'
+          `+${res.count} ${item?.short || res.itemId}${bonusSuffix}`,
+          res.bonusDropped ? 'gold' : 'ore'
         );
+        if (res.bonusDropped) {
+          this.hud.showToast(`${res.biomeName || '고원 광산'} 보너스! ${item?.name || res.itemId} +1 추가 획득`, 'gold');
+        }
         this._syncDynamicColliders();
         this._persistState();
       } else {
@@ -683,7 +712,11 @@ class TownLifeApp {
         if (totalHarvested > 0) this.economy.stats.totalHarvests += totalHarvested;
         if (totalFish > 0) this.economy.stats.totalFished = (this.economy.stats.totalFished || 0) + totalFish;
         this.audio.playHarvest();
-        this.floatingText.spawn(cx, Math.max(cy, -0.4) + 1.6, cz, labels.join(' · '), totalFish > 0 && totalHarvested === 0 ? 'ore' : 'gold');
+        const bonusTag = (res.cropBonusCount || 0) > 0 ? ` · 풍작 +${res.cropBonusCount}!` : '';
+        this.floatingText.spawn(cx, Math.max(cy, -0.4) + 1.6, cz, labels.join(' · ') + bonusTag, totalFish > 0 && totalHarvested === 0 ? 'ore' : 'gold');
+        if ((res.cropBonusCount || 0) > 0) {
+          this.hud.showToast(`${res.cropBonusBiome || '초원'} 풍작 보너스! 작물 +${res.cropBonusCount}개 추가 수확`, 'gold');
+        }
       } else {
         this.audio.playDemolish();
         this.floatingText.spawn(
@@ -936,6 +969,39 @@ class TownLifeApp {
     }
   }
 
+  _applyParcelClearToggle(px, pz, cleared, parcelMeta = null) {
+    const changed = this.parcelSystem.setParcelCleared(px, pz, cleared);
+    if (!changed) return false;
+
+    this.terrain.applyClearedParcels(this.parcelSystem.cleared);
+    this.regionManager.reloadAllAround(this.player.position.x, this.player.position.z);
+    this.oreManager.syncHeightsToTerrain();
+    this.tileGrid.rebuildVisuals();
+    this.parcelSystem.rebuildBorderVisuals();
+    this.worldMapModal.invalidateBase();
+
+    // Gently re-seat player on the updated terrain height so they never float or clip
+    const newGroundY = this.terrain.getHeight(this.player.position.x, this.player.position.z);
+    this.player.position.y = newGroundY;
+    this.player.velocityY = 0;
+
+    this._syncDynamicColliders();
+    this.audio.playBuild();
+    const label = parcelMeta?.name || `구획 (${px},${pz})`;
+    if (cleared) {
+      this.hud.showToast(
+        px === 0 && pz === 0
+          ? `[${label}] 외곽 잡목 정리·평탄화 완료 (거점·강·도로 보호됨)`
+          : `[${label}] 잡목 정리 및 완만 평탄화 완료!`,
+        'gain'
+      );
+    } else {
+      this.hud.showToast(`[${label}] 자연 원형 지형으로 복구했습니다.`);
+    }
+    this._persistState();
+    return true;
+  }
+
   _regenerateWithNewSeed() {
     const nextSeed = ((this.seed * 1664525 + 1013904223) >>> 0) % 899999 + 100000;
     this.saveSystem.clear();
@@ -949,6 +1015,7 @@ class TownLifeApp {
       seed: this.seed,
       economy: this.economy.serialize(),
       ownedParcels: this.parcelSystem.serialize(),
+      clearedParcels: this.parcelSystem.serializeCleared(),
       modifiedTiles: this.tileGrid.serialize(),
       minedOres: this.oreManager.serializeMinedIds(),
       fishing: this.fishing.serialize(),
