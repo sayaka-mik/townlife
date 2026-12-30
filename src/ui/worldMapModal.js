@@ -188,7 +188,7 @@ export class WorldMapModal {
     const h = this.baseLayer.height;
     const ctx = this.baseLayer.getContext('2d');
     const b = this.macro.bounds;
-    const grid = 140;
+    const grid = 200;
     const cellW = w / grid;
     const cellH = h / grid;
 
@@ -210,6 +210,37 @@ export class WorldMapModal {
         ctx.fillRect(gx * cellW, gy * cellH, Math.ceil(cellW), Math.ceil(cellH));
       }
     }
+
+    // Smooth branching watershed overlay (sandy banks -> crisp river channel -> subtle sheen)
+    const pxPerU = w / Math.max(1, b.maxX - b.minX);
+    const drawRiverPass = (extraWorldW, color, minPx = 1) => {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = color;
+      for (const r of this.macro.rivers || []) {
+        const pts = r.points || [];
+        const baseW = r.width || 10;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const pA = pts[i];
+          const pB = pts[i + 1];
+          const wA = typeof pA[2] === 'number' ? pA[2] : baseW;
+          const wB = typeof pB[2] === 'number' ? pB[2] : baseW;
+          const segW = (wA + wB) * 0.5;
+          ctx.lineWidth = Math.max(minPx, (segW + extraWorldW) * pxPerU);
+          const [x0, y0] = this.worldToCanvas(pA[0], pA[1]);
+          const [x1, y1] = this.worldToCanvas(pB[0], pB[1]);
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x1, y1);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    };
+    drawRiverPass(7.0, 'rgba(198, 184, 146, 0.42)', 2.5);
+    drawRiverPass(2.5, '#468ba3', 2.0);
+    drawRiverPass(-4.2, 'rgba(116, 194, 222, 0.48)', 1.0);
 
     // Bridges
     ctx.fillStyle = '#ddb982';

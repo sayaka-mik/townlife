@@ -83,6 +83,33 @@ export function pointToPolyline(px, pz, points) {
   return minDist;
 }
 
+/**
+ * Evaluates shortest distance from (px, pz) to a variable-width river polyline.
+ * Points may be [x, z] or [x, z, width]. Falls back to river.width when omitted.
+ */
+export function pointToRiverPolyline(px, pz, river) {
+  const points = river.points || [];
+  const baseW = river.width || 10;
+  let minDist = Infinity;
+  let bestWidth = baseW;
+  let bestEdge = Infinity;
+  for (let i = 0; i < points.length - 1; i++) {
+    const pA = points[i];
+    const pB = points[i + 1];
+    const { dist, u } = pointToSegment(px, pz, pA[0], pA[1], pB[0], pB[1]);
+    const wA = typeof pA[2] === 'number' ? pA[2] : baseW;
+    const wB = typeof pB[2] === 'number' ? pB[2] : baseW;
+    const segW = lerp(wA, wB, smoothstep(u));
+    const edge = dist - segW * 0.5;
+    if (edge < bestEdge) {
+      bestEdge = edge;
+      minDist = dist;
+      bestWidth = segW;
+    }
+  }
+  return { dist: minDist, width: bestWidth, halfW: bestWidth * 0.5, edgeDist: bestEdge };
+}
+
 function pointToElevationPolyline(px, pz, points) {
   let minDist = Infinity;
   let interpY = null;
@@ -174,9 +201,14 @@ export class TerrainEngine {
   setWorldMacro(macro) {
     this.macro = macro;
     this.seed = macro.seed || 202604;
-    this._riverBounds = (macro.rivers || []).map((r) =>
-      computePolylineBounds(r.points, r.width * 0.5 + (r.bankWidth || 22) + 26)
-    );
+    this._riverBounds = (macro.rivers || []).map((r) => {
+      let maxW = r.width || 10;
+      for (const p of r.points || []) {
+        if (typeof p[2] === 'number' && p[2] > maxW) maxW = p[2];
+      }
+      const pad = maxW * 0.5 + Math.max(r.bankWidth || 22, (r.bankWidth || 22) + (r.valleyWidth || 0)) + 26;
+      return computePolylineBounds(r.points, pad);
+    });
     this._roadBounds = (macro.roads || []).map((r) =>
       computePolylineBounds(r.points, (r.corridorWidth || 18) + r.width * 0.5 + 14)
     );
@@ -291,11 +323,11 @@ export class TerrainEngine {
       }
     }
     for (const r of macro.rivers || []) {
-      const d = pointToPolyline(wx, wz, r.points);
-      const inner = r.width * 0.5 + 10;
+      const { edgeDist } = pointToRiverPolyline(wx, wz, r);
+      const inner = 10;
       const outer = inner + 16;
-      if (d < outer) {
-        protect = Math.max(protect, d <= inner ? 1 : smoothstep(1 - (d - inner) / (outer - inner)));
+      if (edgeDist < outer) {
+        protect = Math.max(protect, edgeDist <= inner ? 1 : smoothstep(1 - (edgeDist - inner) / (outer - inner)));
       }
     }
     for (const pond of macro.ponds || []) {
@@ -543,33 +575,82 @@ export class TerrainEngine {
       }
     }
 
-    // Rivers — Smooth S-curve channel so banks stay gentle (<15 deg) for wooden pier placement!
+    // Rivers — Branching watershed network with gentle valley lowering & min-blended forks (<12° banks!)
     const rivers = macro.rivers || [];
-    for (let ri = 0; ri < rivers.length; ri++) {
-      const rb = this._riverBounds[ri];
-      if (x < rb.minX || x > rb.maxX || z < rb.minZ || z > rb.maxZ) continue;
-      const river = rivers[ri];
-      const d = pointToPolyline(x, z, river.points);
-      const halfW = river.width * 0.5;
-      const outer = halfW + Math.max(18, river.bankWidth || 20);
-      if (d >= outer) continue;
-
-      const waterY = river.waterLevel ?? -0.9;
-      const bedY = waterY - Math.min(1.25, (river.depth ?? 2.1) * 0.55);
-      const innerFlat = halfW * 0.48;
-
-      const channelT =
-        d <= innerFlat ? 1 : smoothstep(1 - (d - innerFlat) / Math.max(1, outer - innerFlat));
-      const bankLimit = waterY + 2.5;
-      const baseForRiver = Math.min(h, lerp(h, bankLimit, channelT * 0.78));
-      h = lerp(baseForRiver, bedY, channelT);
-
-      shoreWeight = Math.max(shoreWeight, clamp(channelT * 1.2, 0, 1));
-      if (d <= halfW + 2.4) {
-        roadWeight = 0;
-        hasWater = true;
-        waterLevel = Math.max(waterLevel, waterY);
+    if (rivers.length > 0) {
+      let padProtect = 0;
+      if (macro.starterMeadow) {
+        const sm = macro.starterMeadow;
+        const d = Math.hypot((x - sm.x) / (sm.rx * 1.15), (z - sm.z) / (sm.rz * 1.15));
+        if (d < 1.0) {
+          padProtect = Math.max(padProtect, d <= 0.78 ? 1 : smoothstep(1 - (d - 0.78) / 0.22));
+        }
       }
+      for (let i = 0; i < pois.length; i++) {
+        const poi = pois[i];
+        if (!poi.padRadius) continue;
+        const d = Math.hypot(x - poi.x, z - poi.z);
+        const outer = poi.padRadius + 16;
+        if (d < outer) {
+          padProtect = Math.max(
+            padProtect,
+            d <= poi.padRadius ? 1 : smoothstep(1 - (d - poi.padRadius) / 16)
+          );
+        }
+      }
+
+      // Pass 1: Gently carve highland river valleys down so outer tributaries never become steep canyons
+      let bestValleyT = 0;
+      for (let ri = 0; ri < rivers.length; ri++) {
+        const rb = this._riverBounds[ri];
+        if (x < rb.minX || x > rb.maxX || z < rb.minZ || z > rb.maxZ) continue;
+        const river = rivers[ri];
+        const valleyW = river.valleyWidth || 0;
+        if (valleyW <= 0) continue;
+        const { edgeDist } = pointToRiverPolyline(x, z, river);
+        const innerV = Math.max(20, river.bankWidth || 24);
+        if (edgeDist >= innerV + valleyW) continue;
+        const vt = edgeDist <= innerV ? 1 : smoothstep(1 - (edgeDist - innerV) / Math.max(1, valleyW));
+        if (vt > bestValleyT) bestValleyT = vt;
+      }
+      if (bestValleyT > 0.001) {
+        const valleyFloor = 1.45 + detailRoll * 0.35;
+        const effVT = bestValleyT * (1 - padProtect);
+        if (h > valleyFloor) {
+          h = lerp(h, valleyFloor, effVT);
+        }
+      }
+
+      // Pass 2: Smooth sandy shore & riverbed carving (min-blend at confluences/forks)
+      let carvedH = h;
+      for (let ri = 0; ri < rivers.length; ri++) {
+        const rb = this._riverBounds[ri];
+        if (x < rb.minX || x > rb.maxX || z < rb.minZ || z > rb.maxZ) continue;
+        const river = rivers[ri];
+        const { dist, halfW, edgeDist } = pointToRiverPolyline(x, z, river);
+        const bankW = Math.max(20, river.bankWidth || 22);
+        const outer = halfW + bankW;
+        if (dist >= outer) continue;
+
+        const waterY = river.waterLevel ?? -0.9;
+        const bedY = waterY - Math.min(1.25, (river.depth ?? 2.1) * 0.55);
+        const innerFlat = halfW * 0.45;
+
+        const channelT =
+          dist <= innerFlat ? 1 : smoothstep(1 - (dist - innerFlat) / Math.max(1, outer - innerFlat));
+        const bankLimit = waterY + 2.45;
+        const baseForRiver = Math.min(h, lerp(h, bankLimit, channelT * 0.85));
+        const candH = lerp(baseForRiver, bedY, channelT);
+        if (candH < carvedH) carvedH = candH;
+
+        shoreWeight = Math.max(shoreWeight, clamp(channelT * 1.15, 0, 1));
+        if (edgeDist <= 2.4) {
+          roadWeight = 0;
+          hasWater = true;
+          waterLevel = Math.max(waterLevel, waterY);
+        }
+      }
+      h = carvedH;
     }
 
     // Bridge approach embankments
@@ -747,7 +828,7 @@ export class TerrainEngine {
       if (d < distToRoad) distToRoad = d;
     }
     for (const river of macro.rivers || []) {
-      const d = pointToPolyline(x, z, river.points) - river.width * 0.5;
+      const d = pointToRiverPolyline(x, z, river).edgeDist;
       if (d < distToRiver) distToRiver = d;
     }
     for (const pond of macro.ponds || []) {

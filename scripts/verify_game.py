@@ -804,8 +804,20 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                     }
                                 }
                                 const allPondParcelsHaveWater = pondParcels.length === 6 && pondParcels.every((p) => p.waterRatio >= 0.04);
-                                const allPondBanksGentle = pondParcels.every((p) => p.maxBankSlope <= 15);
+                                const allPondBanksGentle = pondParcels.every((p) => p.maxBankSlope <= 12);
                                 const forestReserveCountOk = forestReserveParcels.length >= 3 && forestReserveParcels.length <= 5;
+                                // E1 (v0.19) Watershed checks: zero circular ponds, 6 branching rivers, dry hub/quarry/ores
+                                const noCopyPastePonds = (app.macro.ponds || []).length === 0;
+                                const branchingRiversOk = (app.macro.rivers || []).length >= 6;
+                                const drySites = [
+                                    [-18, -28], [-18, -13], [-33, -26], [-3.5, -26], [-18, -45],
+                                    [-18, -7.8], [-16, -2.5], [-10, 22], [-73, 19], [-74, 46], [-54, 63], [-80, 0],
+                                ];
+                                const hubQuarryDryOk = drySites.every(([sx, sz]) => {
+                                    const wi = app.terrain.getWaterInfo(sx, sz);
+                                    return !wi.submerged && wi.groundY >= 1.0;
+                                });
+                                const outerOresDryOk = (app.macro.oreNodes || []).every((ore) => !app.terrain.getWaterInfo(ore.x, ore.z).submerged);
 
                                 // 9b. Test forest_reserve (-1, -1) unlock, dense tree generation, axe chop -> wood gain -> delta mask
                                 app.parcelSystem.unlockParcel(-1, -1);
@@ -1102,6 +1114,12 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                         pondParcelCount: pondParcels.length,
                                         allPondParcelsHaveWater,
                                         allPondBanksGentle,
+                                        noCopyPastePonds,
+                                        branchingRiversOk,
+                                        riverCount: (app.macro.rivers || []).length,
+                                        pondCount: (app.macro.ponds || []).length,
+                                        hubQuarryDryOk,
+                                        outerOresDryOk,
                                         pondParcels,
                                         forestReserveCount: forestReserveParcels.length,
                                         forestReserveCountOk,

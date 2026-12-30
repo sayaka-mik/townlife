@@ -497,10 +497,10 @@ export const PARCEL_BIOME_BONUSES = {
   },
   pond_forest: {
     id: 'pond_forest',
-    name: '연못가 숲 지대',
+    name: '물가 숲 지대',
     shortBadge: '송어+',
-    bonusLabel: '전용 연못 · 은빛 송어 확률 UP',
-    bonusDesc: '모든 구획에 완만한 연못 포함 · 통발 송어 38% / 낚시 완벽 75%',
+    bonusLabel: '지류 강줄기 · 은빛 송어 확률 UP',
+    bonusDesc: '모든 구획에 완만한 지류 수변 포함 · 통발 송어 38% / 낚시 완벽 75%',
     color: '#7cd8ff',
     cropBonusChance: 0,
     mineBonusChance: 0,
