@@ -67,6 +67,7 @@ export class WildlifeManager {
     this.critters = [];
     this._spawnCooldown = 6.0;
     this._speciesCursor = 0;
+    this._lastSpawnAngle = null;
     this._activePhase = 'day';
 
     // Per-night tracking (reset on morning/new day)
@@ -224,17 +225,39 @@ export class WildlifeManager {
   }
 
   _pickSpawnSpotAround(targetX, targetZ, playerPos) {
-    for (let attempt = 0; attempt < 16; attempt++) {
-      const angle = (Math.PI * 2 * attempt) / 16 + Math.random() * 0.35;
-      const dist = 16 + Math.random() * 9;
+    // Pick a truly randomized 360-deg starting direction (and rotate away from the previous spawn
+    // direction by 110~250 deg so critters approach naturally from all compass directions!)
+    const startAngle =
+      this._lastSpawnAngle === null
+        ? Math.random() * Math.PI * 2
+        : this._lastSpawnAngle + (Math.PI * 0.62 + Math.random() * Math.PI * 0.76);
+
+    // Shuffle 16 sector offsets around startAngle (sector 0 tested first for anti-repeat variety)
+    const offsets = [0];
+    const rest = [];
+    for (let i = 1; i < 16; i++) rest.push(i);
+    for (let i = rest.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [rest[i], rest[j]] = [rest[j], rest[i]];
+    }
+    offsets.push(...rest);
+
+    for (const sector of offsets) {
+      const angle = startAngle + (Math.PI * 2 * sector) / 16 + (Math.random() - 0.5) * 0.28;
+      const dist = 18 + Math.random() * 12;
       const x = targetX + Math.cos(angle) * dist;
       const z = targetZ + Math.sin(angle) * dist;
-      if (Math.hypot(x - playerPos.x, z - playerPos.z) < 9.5) continue;
+      if (Math.hypot(x - playerPos.x, z - playerPos.z) < 10.5) continue;
       const wInfo = this.terrain.getWaterInfo(x, z);
       if (wInfo.submerged || wInfo.groundY < -0.15) continue;
       if (this.terrain.getSlopeDeg(x, z) > 22) continue;
       if (this.tileGrid.isFenceAtWorld(x, z)) continue;
-      return { x, z };
+      // Never spawn INSIDE a closed fenced farm enclosure!
+      const tx = Math.floor(x / TILE_SIZE);
+      const tz = Math.floor(z / TILE_SIZE);
+      if (this.tileGrid._isInsideClosedFenceEnclosure?.(tx, tz)) continue;
+      this._lastSpawnAngle = angle;
+      return { x, z, angle };
     }
     return null;
   }
