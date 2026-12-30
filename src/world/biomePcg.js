@@ -3,10 +3,15 @@ import { WORLD_CONFIG } from '../config/constants.js';
 import { getPalette } from '../config/palettes.js';
 import { hash2D, valueNoise2D } from '../engine/terrain.js';
 import { getProceduralTextures } from '../engine/proceduralTextures.js';
+import { getParcelBiomeId, getParcelBounds, worldToParcel } from './parcelSystem.js';
 
 /**
  * Deterministic InstancedMesh Forest & Boulder PCG.
- * Automatically masks out natural trees & boulders around player-modified tiles (TileGrid)!
+ * Supports:
+ *  - Automatic masking around player-modified tiles (TileGrid)
+ *  - Dense conifer/broadleaf groves in `forest_reserve` (목재+) parcels
+ *  - Delta `choppedTrees` masking for direct axe felling → `wood`
+ *  - `forestProjects` sapling/regrown timber visuals with yield boosts
  */
 export class BiomePCG {
   constructor() {
@@ -19,7 +24,116 @@ export class BiomePCG {
     this.foliageUpperGeom = new THREE.ConeGeometry(1.42, 2.75, 6);
     this.foliageUpperGeom.translate(0, 4.95, 0);
 
+    this.broadleafGeom = new THREE.DodecahedronGeometry(1.85, 0);
+    this.broadleafGeom.scale(1.08, 0.9, 1.08);
+    this.broadleafGeom.translate(0, 3.55, 0);
+
     this.boulderGeom = new THREE.DodecahedronGeometry(1.0, 0);
+
+    // Persistent delta set of chopped tree cell keys ("gx,gz")
+    this.choppedTrees = new Set();
+    // Transient per-tree hit points ("gx,gz" -> remaining hp)
+    this.treeHp = new Map();
+  }
+
+  loadChoppedTrees(list) {
+    this.choppedTrees.clear();
+    this.treeHp.clear();
+    if (!Array.isArray(list)) return;
+    for (const k of list) {
+      if (typeof k === 'string') this.choppedTrees.add(k);
+    }
+  }
+
+  serializeChoppedTrees() {
+    return [...this.choppedTrees];
+  }
+
+  countChoppedInParcel(px, pz, macro = null) {
+    const tCell = macro?.biomePcg?.treeCellSize || 13;
+    const b = getParcelBounds(px, pz);
+    let count = 0;
+    for (const k of this.choppedTrees) {
+      const [gx, gz] = k.split(',').map(Number);
+      if (!Number.isFinite(gx) || !Number.isFinite(gz)) continue;
+      const wx = (gx + 0.5) * tCell;
+      const wz = (gz + 0.5) * tCell;
+      if (wx >= b.minX && wx < b.maxX && wz >= b.minZ && wz < b.maxZ) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  clearChoppedInParcel(px, pz, macro = null) {
+    const tCell = macro?.biomePcg?.treeCellSize || 13;
+    const b = getParcelBounds(px, pz);
+    let cleared = 0;
+    for (const k of [...this.choppedTrees]) {
+      const [gx, gz] = k.split(',').map(Number);
+      if (!Number.isFinite(gx) || !Number.isFinite(gz)) continue;
+      const wx = (gx + 0.5) * tCell;
+      const wz = (gz + 0.5) * tCell;
+      if (wx >= b.minX && wx < b.maxX && wz >= b.minZ && wz < b.maxZ) {
+        this.choppedTrees.delete(k);
+        this.treeHp.delete(k);
+        cleared++;
+      }
+    }
+    return cleared;
+  }
+
+  getTreeHp(tree) {
+    const maxHp = tree.scale >= 1.15 ? 3 : 2;
+    const cur = this.treeHp.has(tree.key) ? this.treeHp.get(tree.key) : maxHp;
+    return { hp: cur, maxHp };
+  }
+
+  chopTree(tree, toolLevel = 1, parcelSystem = null) {
+    if (!tree || this.choppedTrees.has(tree.key)) {
+      return { hit: false, reason: '이미 벌목된 나무입니다.' };
+    }
+    if (parcelSystem && !parcelSystem.isWorldPosOwned(tree.x, tree.z)) {
+      return { hit: false, reason: '미소유 영토의 나무입니다 (세라에게 구획 해금)' };
+    }
+    if (tree.isSapling) {
+      return { hit: false, reason: '자라는 중인 어린 묘목입니다 (수면 후 성장)' };
+    }
+    const maxHp = tree.scale >= 1.15 ? 3 : 2;
+    const curHp = this.treeHp.has(tree.key) ? this.treeHp.get(tree.key) : maxHp;
+    const dmg = toolLevel >= 2 ? 2 : 1;
+    const nextHp = Math.max(0, curHp - dmg);
+
+    if (nextHp > 0) {
+      this.treeHp.set(tree.key, nextHp);
+      return { hit: true, felled: false, tree, hpLeft: nextHp, maxHp };
+    }
+
+    // Tree felled!
+    this.choppedTrees.add(tree.key);
+    this.treeHp.delete(tree.key);
+
+    const baseWood = tree.scale >= 1.25 ? 3 : 2;
+    let woodCount = baseWood;
+    const isReserve = tree.biomeId === 'forest_reserve';
+    let bonusLabel = null;
+    if (isReserve) {
+      woodCount += 1;
+      bonusLabel = '목재+1';
+    }
+    if (tree.regrownBoost) {
+      const mult = isReserve ? 1.8 : 1.4;
+      woodCount = Math.max(woodCount + 1, Math.round(baseWood * mult + (isReserve ? 1 : 0)));
+      bonusLabel = isReserve ? '재건 목재×1.8!' : '재건 목재+!';
+    }
+    return {
+      hit: true,
+      felled: true,
+      tree,
+      woodCount,
+      bonusLabel,
+      maxHp,
+    };
   }
 
   buildChunkNature(cx, cz, macro, terrain, tileGrid = null, parcelSystem = null) {
@@ -37,7 +151,7 @@ export class BiomePCG {
     const boulders = [];
     const colliders = [];
 
-    // 1. Clumping Pine Groves
+    // 1. Clumping Pine & Broadleaf Timber Groves
     const tCell = pcg.treeCellSize || 13;
     const tx0 = Math.floor(minX / tCell);
     const tx1 = Math.floor(maxX / tCell);
@@ -48,6 +162,9 @@ export class BiomePCG {
 
     for (let gx = tx0; gx <= tx1; gx++) {
       for (let gz = tz0; gz <= tz1; gz++) {
+        const key = `${gx},${gz}`;
+        if (this.choppedTrees.has(key)) continue;
+
         const jx = (hash2D(gx, gz, seed + 11) - 0.5) * 0.78;
         const jz = (hash2D(gx, gz, seed + 23) - 0.5) * 0.78;
         const wx = (gx + 0.5 + jx) * tCell;
@@ -62,14 +179,26 @@ export class BiomePCG {
           continue;
         }
         if (tileGrid && tileGrid.isMaskedByPlayer(wx, wz)) continue;
-        if (parcelSystem && parcelSystem.isWorldPosCleared(wx, wz)) continue;
+
+        const [px, pz] = worldToParcel(wx, wz);
+        const biomeId = getParcelBiomeId(px, pz);
+        const proj = parcelSystem?.getForestProject?.(px, pz) || null;
+        const isCleared = parcelSystem ? parcelSystem.isParcelCleared(px, pz) : false;
+        // Skip cleared masking when a parcel has an active/completed reforestation project!
+        if (isCleared && !proj) continue;
+
         if (macro.mineOutcrops?.some((oc) => Math.hypot(wx - oc.x, wz - oc.z) < (oc.clearRadius || 10))) {
           continue;
         }
 
+        const isReserve = biomeId === 'forest_reserve';
         const groveDensity = valueNoise2D(wx * pcg.groveNoiseScale, wz * pcg.groveNoiseScale, seed + 503);
-        const inDenseGrove = groveDensity > pcg.groveThreshold;
-        const prob = inDenseGrove ? pcg.treeDensityInGrove : pcg.loneTreeDensity;
+        const inDenseGrove = isReserve ? groveDensity > 0.3 : groveDensity > pcg.groveThreshold;
+        const prob = isReserve
+          ? (inDenseGrove ? 0.78 : 0.42)
+          : inDenseGrove
+            ? pcg.treeDensityInGrove
+            : pcg.loneTreeDensity;
         if (hash2D(gx, gz, seed + 37) > prob) continue;
 
         const excl = terrain.getExclusionInfo(wx, wz);
@@ -86,12 +215,38 @@ export class BiomePCG {
         if (y < 0.25 || y > 34) continue;
         if (terrain.getSlopeDeg(wx, wz) > (pcg.maxTreeSlopeDeg || 24)) continue;
 
-        const coreBoost = inDenseGrove ? Math.min(0.32, (groveDensity - pcg.groveThreshold) * 1.1) : 0;
+        const coreBoost = inDenseGrove ? Math.min(0.32, Math.max(0, (groveDensity - 0.45) * 0.9)) : 0;
         const rawT = Math.min(1, hash2D(gx, gz, seed + 53) * 0.85 + coreBoost);
-        const scale = scaleMin + rawT * (scaleMax - scaleMin);
+        let scale = scaleMin + rawT * (scaleMax - scaleMin);
+        if (isReserve) scale *= 1.08;
+
+        const isSapling = Boolean(proj && proj.stage === 1 && proj.weeksLeft > 0);
+        const regrownBoost = Boolean(proj && proj.regrownBoost);
+        if (isSapling) {
+          scale = 0.42 + (proj.totalWeeks > 1 && proj.weeksLeft < proj.totalWeeks ? 0.22 : 0.08);
+        }
+
         const yaw = hash2D(gx, gz, seed + 71) * Math.PI * 2;
-        trees.push({ x: wx, y, z: wz, scale, yaw });
-        colliders.push({ type: 'circle', x: wx, z: wz, radius: 0.46 * scale });
+        const isBroadleaf = isReserve && hash2D(gx, gz, seed + 229) > 0.48;
+        trees.push({
+          key,
+          gx,
+          gz,
+          x: wx,
+          y,
+          z: wz,
+          scale,
+          yaw,
+          px,
+          pz,
+          biomeId,
+          isBroadleaf,
+          isSapling,
+          regrownBoost,
+        });
+        if (!isSapling) {
+          colliders.push({ type: 'circle', x: wx, z: wz, radius: 0.46 * scale });
+        }
       }
     }
 
@@ -172,18 +327,24 @@ export class BiomePCG {
           map: tex.terrain.map,
           roughness: 0.86,
         });
+        const broadleafMat = new THREE.MeshStandardMaterial({
+          color: 0x5ca848,
+          flatShading: true,
+          map: tex.terrain.map,
+          roughness: 0.82,
+        });
         trunkMat.userData = { shared: true };
         leafDarkMat.userData = { shared: true };
         leafMidMat.userData = { shared: true };
-        this._sharedTreeMats = { trunkMat, leafDarkMat, leafMidMat };
+        broadleafMat.userData = { shared: true };
+        this._sharedTreeMats = { trunkMat, leafDarkMat, leafMidMat, broadleafMat };
       }
-      const { trunkMat, leafDarkMat, leafMidMat } = this._sharedTreeMats;
+      const { trunkMat, leafDarkMat, leafMidMat, broadleafMat } = this._sharedTreeMats;
+
+      const conifers = trees.filter((t) => !t.isBroadleaf);
+      const broadleaves = trees.filter((t) => t.isBroadleaf);
 
       const trunkInst = new THREE.InstancedMesh(this.trunkGeom, trunkMat, trees.length);
-      const leaf1Inst = new THREE.InstancedMesh(this.foliageLowerGeom, leafDarkMat, trees.length);
-      const leaf2Inst = new THREE.InstancedMesh(this.foliageUpperGeom, leafMidMat, trees.length);
-      leaf1Inst.receiveShadow = true;
-
       for (let i = 0; i < trees.length; i++) {
         const t = trees[i];
         dummy.position.set(t.x, t.y - 0.15, t.z);
@@ -191,13 +352,42 @@ export class BiomePCG {
         dummy.scale.setScalar(t.scale);
         dummy.updateMatrix();
         trunkInst.setMatrixAt(i, dummy.matrix);
-        leaf1Inst.setMatrixAt(i, dummy.matrix);
-        leaf2Inst.setMatrixAt(i, dummy.matrix);
       }
       trunkInst.instanceMatrix.needsUpdate = true;
-      leaf1Inst.instanceMatrix.needsUpdate = true;
-      leaf2Inst.instanceMatrix.needsUpdate = true;
-      group.add(trunkInst, leaf1Inst, leaf2Inst);
+      group.add(trunkInst);
+
+      if (conifers.length > 0) {
+        const leaf1Inst = new THREE.InstancedMesh(this.foliageLowerGeom, leafDarkMat, conifers.length);
+        const leaf2Inst = new THREE.InstancedMesh(this.foliageUpperGeom, leafMidMat, conifers.length);
+        leaf1Inst.receiveShadow = true;
+        for (let i = 0; i < conifers.length; i++) {
+          const t = conifers[i];
+          dummy.position.set(t.x, t.y - 0.15, t.z);
+          dummy.rotation.set(0, t.yaw, 0);
+          dummy.scale.setScalar(t.scale);
+          dummy.updateMatrix();
+          leaf1Inst.setMatrixAt(i, dummy.matrix);
+          leaf2Inst.setMatrixAt(i, dummy.matrix);
+        }
+        leaf1Inst.instanceMatrix.needsUpdate = true;
+        leaf2Inst.instanceMatrix.needsUpdate = true;
+        group.add(leaf1Inst, leaf2Inst);
+      }
+
+      if (broadleaves.length > 0) {
+        const broadInst = new THREE.InstancedMesh(this.broadleafGeom, broadleafMat, broadleaves.length);
+        broadInst.receiveShadow = true;
+        for (let i = 0; i < broadleaves.length; i++) {
+          const t = broadleaves[i];
+          dummy.position.set(t.x, t.y - 0.15, t.z);
+          dummy.rotation.set(0, t.yaw, 0);
+          dummy.scale.setScalar(t.scale);
+          dummy.updateMatrix();
+          broadInst.setMatrixAt(i, dummy.matrix);
+        }
+        broadInst.instanceMatrix.needsUpdate = true;
+        group.add(broadInst);
+      }
     }
 
     if (boulders.length > 0) {
@@ -227,6 +417,6 @@ export class BiomePCG {
       group.add(boulderInst);
     }
 
-    return { group, colliders };
+    return { group, colliders, trees };
   }
 }

@@ -519,11 +519,18 @@ export class TerrainEngine {
       h = lerp(h, poi.targetY, t);
     }
 
-    // Shallow Ponds
+    // Shallow Ponds — first gently flatten surrounding basin so outer-ring ponds keep <12° sandy banks!
     const ponds = macro.ponds || [];
     for (let i = 0; i < ponds.length; i++) {
       const pond = ponds[i];
       const d = Math.hypot(x - pond.x, z - pond.z);
+      const basinR = pond.basinRadius || pond.radius + 42;
+      if (d < basinR) {
+        const innerBasin = pond.radius + 4;
+        const bt = d <= innerBasin ? 1 : smoothstep(1 - (d - innerBasin) / Math.max(1, basinR - innerBasin));
+        const basinFloor = 2.0 + detailRoll * 0.4;
+        h = lerp(h, Math.min(h, basinFloor), bt);
+      }
       if (d >= pond.radius) continue;
       const flat = pond.flatRadius || 12;
       const t = d <= flat ? 1 : smoothstep(1 - (d - flat) / Math.max(1, pond.radius - flat));

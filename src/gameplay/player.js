@@ -311,7 +311,23 @@ export class Player {
     this.toolPivot.add(pick);
     this.toolModels.pickaxe = pick;
 
-    // 4. Placement Pouch / Parcel Block
+    // 4. Axe (woodcutting tool)
+    const axe = new THREE.Group();
+    const axShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 1.18, 6), woodMat);
+    axShaft.position.y = 0.44;
+    axe.add(axShaft);
+    const axHead = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.24, 0.28), ironMat);
+    axHead.position.set(0, 0.96, 0.1);
+    axe.add(axHead);
+    const axEdge = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.22, 4), flatMat(0xd5e2ec, { metalness: 0.5, roughness: 0.32 }));
+    axEdge.rotation.x = Math.PI / 2;
+    axEdge.scale.set(0.32, 1, 1.05);
+    axEdge.position.set(0, 0.96, 0.24);
+    axe.add(axEdge);
+    this.toolPivot.add(axe);
+    this.toolModels.axe = axe;
+
+    // 5. Placement Pouch / Parcel Block
     const pouch = new THREE.Group();
     const bag = new THREE.Mesh(new THREE.DodecahedronGeometry(0.18, 0), flatMat(0xd6a65a));
     bag.position.set(0, 0.16, 0.05);
@@ -367,7 +383,9 @@ export class Player {
       return;
     }
     const key =
-      slotId === 'hoe' || slotId === 'scythe' || slotId === 'pickaxe' ? slotId : 'place';
+      slotId === 'hoe' || slotId === 'scythe' || slotId === 'pickaxe' || slotId === 'axe'
+        ? slotId
+        : 'place';
     for (const [k, m] of Object.entries(this.toolModels)) {
       m.visible = k === key;
     }

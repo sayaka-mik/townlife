@@ -367,22 +367,23 @@ export class NpcShopModal {
     }
     this.contentEl.appendChild(upSec);
 
-    // 2. Infrastructure Tiles Shop
+    // 2. Infrastructure Tiles Shop (Gold buy + Wood-discounted crafting!)
     const discInfo = this.economy.getBuyDiscountInfo ? this.economy.getBuyDiscountInfo() : { totalDisc: 0, isFairActive: false };
     const totalDiscPct = Math.round(discInfo.totalDisc * 100);
+    const haveWood = this.economy.inventory.wood || 0;
     const tileSec = document.createElement('div');
     tileSec.className = 'shop-section';
     const perkNote =
       totalDiscPct > 0
         ? ` <span class="disc-tag">합산 -${totalDiscPct}%${discInfo.isFairActive ? ' (박람회 포함)' : ''}</span>`
         : '';
-    tileSec.innerHTML = `<div class="shop-sec-title">인프라 타일 제작 · 구매${perkNote}</div>`;
+    tileSec.innerHTML = `<div class="shop-sec-title">인프라 타일 제작 · 구매${perkNote} · <span class="inline-svg">${getIconSvg('wood')}</span> 보유 목재 <strong>${haveWood}</strong></div>`;
     const list = document.createElement('div');
     list.className = 'shop-list';
 
     const catalog = [
       { id: 'stone_path', desc: '밟으면 이동속도 +35% · 정돈된 마을 도로', batch: 5 },
-      { id: 'wooden_pier', desc: '강가/수면 위에 이어 붙이는 수변 잔교', batch: 5 },
+      { id: 'wooden_pier', desc: '강가/연못 위에 이어 붙이는 수변 잔교', batch: 5 },
       { id: 'fish_trap', desc: '잔교 위/옆에 설치 · 수면 후 강물고기·은빛 송어 어획', batch: 1 },
       { id: 'shipping_bin', desc: '밭/광맥 옆에 두는 현장 출하함 (수면 시 정산)', batch: 1 },
       { id: 'fence', desc: '인접 울타리와 자동 연결되는 목재 울타리', batch: 8 },
@@ -397,11 +398,16 @@ export class NpcShopModal {
       const reqTier = TRADE_TIERS.find((t) => t.rank === reqRank);
       const unitPrice = this.economy.getBuyUnitPrice(c.id);
       const totalCost = unitPrice * c.batch;
+      const recipe = this.economy.getWoodRecipe ? this.economy.getWoodRecipe(c.id) : null;
       const lockBadge = !unlocked
         ? `<span class="lock-tag">🔒 ${reqTier?.label || `Lv.${reqRank}`} 해금 (${reqTier?.minScore || 0}점)</span>`
         : '';
       const row = document.createElement('div');
       row.className = `shop-row ${!unlocked ? 'locked-row' : ''}`;
+      const craftBtnHtml =
+        unlocked && recipe
+          ? `<button class="secondary-btn compact-btn craft-wood-btn" data-action="craft" type="button" ${haveWood >= recipe.wood && this.economy.gold >= recipe.gold ? '' : 'title="목재 또는 골드 부족"'}>목재${recipe.wood}+${recipe.gold}G</button>`
+          : '';
       row.innerHTML = `
         <div class="sr-info">
           <span class="sr-icon">${getIconSvg(c.id)}</span>
@@ -410,15 +416,27 @@ export class NpcShopModal {
             <div class="sr-sub">${c.desc}</div>
           </div>
         </div>
-        <button class="accent-btn compact-btn" type="button" ${unlocked ? '' : 'disabled'}>
-          ${unlocked ? `×${c.batch} (${totalCost}G)` : `${reqTier?.label || '잠금'} 필요`}
-        </button>
+        <div class="sr-actions">
+          ${craftBtnHtml}
+          <button class="accent-btn compact-btn" data-action="buy" type="button" ${unlocked ? '' : 'disabled'}>
+            ${unlocked ? `×${c.batch} (${totalCost}G)` : `${reqTier?.label || '잠금'} 필요`}
+          </button>
+        </div>
       `;
       if (unlocked) {
-        row.querySelector('button').addEventListener('click', () => {
+        row.querySelector('[data-action="buy"]')?.addEventListener('click', () => {
           const res = this.economy.buyItem(c.id, c.batch);
           if (res.ok) {
             this.callbacks.onTransaction?.(`${def.name} ×${c.batch} 구매 완료!`, 'gain');
+          } else {
+            this.callbacks.onTransaction?.(res.reason, 'warn');
+          }
+          this.render();
+        });
+        row.querySelector('[data-action="craft"]')?.addEventListener('click', () => {
+          const res = this.economy.craftItemWithWood(c.id);
+          if (res.ok) {
+            this.callbacks.onTransaction?.(`목재 제작 완료! ${def.name} ×${res.batch} (목재 -${res.recipe.wood}, -${res.recipe.gold}G)`, 'gold');
           } else {
             this.callbacks.onTransaction?.(res.reason, 'warn');
           }
@@ -484,37 +502,60 @@ export class NpcShopModal {
     decorSec.appendChild(decorList);
     this.contentEl.appendChild(decorSec);
 
-    // 2. Owned Parcel Terrain Clear / Gentle Flatten Management
+    // 2. Owned Parcel Terrain Clear / Gentle Flatten & Forest Rebuild Project Management
     const manageSec = document.createElement('div');
     manageSec.className = 'shop-section';
     manageSec.innerHTML = `
-      <div class="shop-sec-title">소유 구획 지형 정리 (원형 유지 / 잡목 정리 · 완만 평탄화)</div>
+      <div class="shop-sec-title">소유 구획 지형 정리 · 숲 재건 프로젝트 <span class="sr-have">나무는 [4] 도끼로 직접 벌목해 목재 획득</span></div>
     `;
     const manageList = document.createElement('div');
     manageList.className = 'shop-list';
     for (const p of ownedParcels) {
       const isMineBiome = p.biomeId === 'highland_mine' || p.biomeId === 'outer_plateau';
+      const choppedCnt = this.callbacks.getChoppedCount ? this.callbacks.getChoppedCount(p.px, p.pz) : 0;
+      const spec = this.parcelSystem.getForestRebuildSpec
+        ? this.parcelSystem.getForestRebuildSpec(p.px, p.pz)
+        : { isReserve: false, cost: 180, weeks: 2 };
+      const fProj = p.forestProject;
+      const forestNote = fProj
+        ? fProj.stage === 1 && fProj.weeksLeft > 0
+          ? ` · 재건 중(${fProj.weeksLeft}주)`
+          : ` · 재건 목재 보너스 활성`
+        : choppedCnt > 0
+          ? ` · 벌목 ${choppedCnt}그루`
+          : '';
       const subText = p.isHub
-        ? p.bonusLabel
+        ? `${p.bonusLabel}${forestNote}`
         : isMineBiome
-          ? `${p.bonusLabel} · 고원 광맥 지대·강 자동 보호`
-          : `${p.bonusLabel} · 강/연못/도로 보호`;
+          ? `${p.bonusLabel} · 고원 광맥 보호${forestNote}`
+          : `${p.bonusLabel} · 강/연못/도로 보호${forestNote}`;
+      const rebuildActive = Boolean(fProj && fProj.stage === 1 && fProj.weeksLeft > 0);
+      const rebuildLabel = rebuildActive
+        ? `재건 중(${fProj.weeksLeft}주)`
+        : `숲 재건 (${spec.cost}G)`;
       const row = document.createElement('div');
-      row.className = `shop-row ${p.cleared ? 'featured-row' : ''}`;
+      row.className = `shop-row ${p.cleared || rebuildActive ? 'featured-row' : ''}`;
       row.innerHTML = `
         <div class="sr-info">
-          <span class="sr-icon">${getIconSvg('parcel')}</span>
+          <span class="sr-icon">${getIconSvg(fProj || p.biomeId === 'forest_reserve' ? 'forest_project' : 'parcel')}</span>
           <div>
             <div class="sr-name">${p.name} <span class="biome-pill" style="border-color:${p.bonusColor};color:${p.bonusColor}">${p.shortBadge}</span></div>
             <div class="sr-sub">${subText}</div>
           </div>
         </div>
-        <button class="${p.cleared ? 'secondary-btn' : 'accent-btn'} compact-btn" type="button">
-          ${p.cleared ? '원형 지형 복구' : '정리 · 평탄화'}
-        </button>
+        <div class="sr-actions">
+          <button class="secondary-btn compact-btn" data-action="forest" type="button" title="${spec.weeks}주 소요" ${rebuildActive ? 'disabled' : ''}>${rebuildLabel}</button>
+          <button class="${p.cleared ? 'secondary-btn' : 'accent-btn'} compact-btn" data-action="flatten" type="button">
+            ${p.cleared ? '원형 복구' : '평탄화'}
+          </button>
+        </div>
       `;
-      row.querySelector('button').addEventListener('click', () => {
+      row.querySelector('[data-action="flatten"]')?.addEventListener('click', () => {
         this.callbacks.onToggleParcelClear?.(p.px, p.pz, !p.cleared, p);
+        this.render();
+      });
+      row.querySelector('[data-action="forest"]')?.addEventListener('click', () => {
+        this.callbacks.onStartForestProject?.(p.px, p.pz, p);
         this.render();
       });
       manageList.appendChild(row);

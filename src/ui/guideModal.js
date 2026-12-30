@@ -77,7 +77,7 @@ export class GuideModal {
         icon: 'hoe',
         render: () => `
           <div class="gd-section">
-            <div class="gd-sec-title">기본 고정 도구 (1~3번)</div>
+            <div class="gd-sec-title">기본 고정 도구 (1~4번)</div>
             <div class="gd-list">
               <div class="gd-icon-row">
                 <span class="gd-ic">${getIconSvg('hoe')}</span>
@@ -85,11 +85,15 @@ export class GuideModal {
               </div>
               <div class="gd-icon-row">
                 <span class="gd-ic">${getIconSvg('scythe')}</span>
-                <div><strong>[2] 낫 — 수확 · 철거</strong><div class="gd-sub">익은 밀·호박·사과 수확 및 찬 통발 수거, 설비·타일 철거(회수)에 사용합니다.</div></div>
+                <div><strong>[2] 낫 — 수확 · 철거</strong><div class="gd-sub">익은 밀·호박·사과 수확 및 찬 통발 수거, 설비·타일 철거(1×1 보호)에 사용합니다.</div></div>
               </div>
               <div class="gd-icon-row">
                 <span class="gd-ic">${getIconSvg('pickaxe')}</span>
                 <div><strong>[3] 곡괭이 — 광맥 채광</strong><div class="gd-sub">노천 암석 지대의 돌·철광석·수정 광맥을 캘 수 있습니다.</div></div>
+              </div>
+              <div class="gd-icon-row">
+                <span class="gd-ic">${getIconSvg('axe')}</span>
+                <div><strong>[4] 도끼 — 자연 나무 벌목</strong><div class="gd-sub">소유 구획의 나무를 직접 베어 <strong>통나무 목재</strong>를 얻고, 대장간 제작비 할인에 활용하세요.</div></div>
               </div>
             </div>
           </div>
@@ -110,36 +114,40 @@ export class GuideModal {
         icon: 'wheat',
         render: () => `
           <div class="gd-section">
-            <div class="gd-sec-title">1. 농지 작물 ([농사·수변] 4~6번)</div>
+            <div class="gd-sec-title">1. 농지 작물 ([농사] 탭 5~7번)</div>
             <div class="gd-list">
               <div class="gd-icon-row">
                 <span class="gd-ic">${getIconSvg('wheat')}</span>
-                <div><strong>황금 밀 ([4] 밀 씨앗)</strong><div class="gd-sub">경작지 1칸 · 빠른 회전율(1수면 완숙) · 초반 주력 수입원</div></div>
+                <div><strong>황금 밀 ([5] 밀 씨앗)</strong><div class="gd-sub">경작지 1칸 · 빠른 회전율(1수면 완숙) · 초반 주력 수입원</div></div>
               </div>
               <div class="gd-icon-row">
                 <span class="gd-ic">${getIconSvg('pumpkin')}</span>
-                <div><strong>달콤 호박 ([5] 호박씨)</strong><div class="gd-sub">성숙한 덩굴 옆 <strong>빈 경작지 1칸</strong>에 열매 결실! 줄 간격을 비워 심으면 효율 UP</div></div>
+                <div><strong>달콤 호박 ([6] 호박씨)</strong><div class="gd-sub">성숙한 덩굴 옆 <strong>빈 경작지 1칸</strong>에 열매 결실! 줄 간격을 비워 심으면 효율 UP</div></div>
               </div>
               <div class="gd-icon-row">
                 <span class="gd-ic">${getIconSvg('apple')}</span>
-                <div><strong>빨간 사과 ([6] 사과묘목)</strong><div class="gd-sub">다년생 과수 · 3×3 간격 권장 · 성장 후 매일 반복 수확 가능</div></div>
+                <div><strong>빨간 사과 ([7] 사과묘목)</strong><div class="gd-sub">다년생 과수 · 3×3 간격 권장 · 성장 후 매일 반복 수확 가능</div></div>
               </div>
             </div>
           </div>
           <div class="gd-section">
-            <div class="gd-sec-title">2. 수변 어획 ([농사·수변] 7~8번) & 3. 노천 광산</div>
+            <div class="gd-sec-title">2. 수변 어획 ([수변] 탭 5~6번) & 3. 광산 · 임업</div>
             <div class="gd-list">
               <div class="gd-icon-row">
                 <span class="gd-ic">${getIconSvg('wooden_pier')}</span>
-                <div><strong>[7] 나무 잔교 · 직접 낚시</strong><div class="gd-sub">물가에 이어 붙여 잔교 끝에서 <strong>F</strong>키로 직접 낚시! 황금 구간 = 완벽 판정</div></div>
+                <div><strong>[5] 나무 잔교 · 직접 낚시</strong><div class="gd-sub">강가·연못가(송어+ 구획 전원 연못 보장)에 붙여 끝에서 <strong>F</strong>키로 직접 낚시!</div></div>
               </div>
               <div class="gd-icon-row">
                 <span class="gd-ic">${getIconSvg('fish_trap')}</span>
-                <div><strong>[8] 수변 통발</strong><div class="gd-sub">잔교 옆/물가에 설치하면 다음 날 아침 자동 어획 · <strong>F</strong> 또는 낫으로 수거</div></div>
+                <div><strong>[6] 수변 통발</strong><div class="gd-sub">잔교 옆/물가에 설치하면 다음 날 아침 자동 어획 · <strong>F</strong> 또는 낫으로 수거</div></div>
               </div>
               <div class="gd-icon-row">
                 <span class="gd-ic">${getIconSvg('crystal')}</span>
                 <div><strong>노천 암석 광맥 (서쪽 · 북쪽 고원)</strong><div class="gd-sub">단단한 돌 · 철광석 · 청빛 수정 채광. 모든 광맥은 수면 시 매일 재생성됩니다.</div></div>
+              </div>
+              <div class="gd-icon-row">
+                <span class="gd-ic">${getIconSvg('forest_project')}</span>
+                <div><strong>벌목 · 숲 재건 프로젝트 ([4] 도끼)</strong><div class="gd-sub">목재+ 구역은 나무가 밀집해 벌목 시 +1 보너스! 벌목 후 세라·지도에서 숲 재건을 진행하세요.</div></div>
               </div>
             </div>
           </div>
@@ -151,31 +159,31 @@ export class GuideModal {
         icon: 'tab_infra',
         render: () => `
           <div class="gd-section">
-            <div class="gd-sec-title">인프라 타일 (Tab → [건축·인프라] 4~8번)</div>
+            <div class="gd-sec-title">인프라 타일 (Tab → [건축] / [수변] 5~8번)</div>
             <div class="gd-list">
               <div class="gd-icon-row">
                 <span class="gd-ic">${getIconSvg('stone_path')}</span>
-                <div><strong>[4] 돌길</strong><div class="gd-sub">밟으면 이동속도 <strong>+35%</strong>! 거점과 밭·광산을 빠르게 연결하세요.</div></div>
+                <div><strong>돌길</strong><div class="gd-sub">밟으면 이동속도 <strong>+35%</strong>! 거점과 밭·광산을 빠르게 연결하세요.</div></div>
               </div>
               <div class="gd-icon-row">
                 <span class="gd-ic">${getIconSvg('shipping_bin')}</span>
-                <div><strong>[5] 현장 출하함</strong><div class="gd-sub">작업지 옆에 배치해 수확물을 한 번에 투입 → 아침 07:55 일괄 정산</div></div>
+                <div><strong>현장 출하함</strong><div class="gd-sub">작업지 옆에 배치해 수확물을 한 번에 투입 → 아침 07:55 일괄 정산 (목재 제작 가능)</div></div>
               </div>
               <div class="gd-icon-row">
                 <span class="gd-ic">${getIconSvg('fence')}</span>
-                <div><strong>[6] 목재 울타리 & [7] 가로등</strong><div class="gd-sub">울타리는 자동 연결, 가로등은 밤에 자동 점등되어 마을을 밝힙니다.</div></div>
+                <div><strong>목재 울타리 & 가로등</strong><div class="gd-sub">울타리는 자동 연결, 가로등은 밤에 자동 점등! 목재 보유 시 저렴하게 제작 가능합니다.</div></div>
               </div>
               <div class="gd-icon-row">
                 <span class="gd-ic">${getIconSvg('warp_obelisk')}</span>
-                <div><strong>[8] 워프 비석 (단골 Lv.2 해금)</strong><div class="gd-sub">원하는 위치에 세워 지도 [M]에서 클릭 한 번으로 즉시 이동!</div></div>
+                <div><strong>워프 비석 (단골 Lv.2 해금)</strong><div class="gd-sub">원하는 위치에 세워 지도 [M]에서 클릭 한 번으로 즉시 이동!</div></div>
               </div>
             </div>
           </div>
           <div class="gd-section">
             <div class="gd-sec-title">25개 영토 구획 & 거점 꾸미기</div>
             <div class="gd-list">
-              <div class="gd-row"><strong>200×200u 인접 구획 구매</strong><span>세라(F)에게 해금. 비옥 초원(작물+), 고원 광산(채광+), 연못 숲(송어+) 보너스!</span></div>
-              <div class="gd-row"><strong>잡목 정리 · 완만 평탄화</strong><span>지도 [M] 또는 세라 메뉴에서 토글. 거점·강·도로·고원 광맥은 자동 보호됩니다.</span></div>
+              <div class="gd-row"><strong>200×200u 인접 구획 구매</strong><span>세라(F)에게 해금. 비옥 초원(작물+), 고원 광산(채광+), 연못 숲(송어+ 연못 보장), 목재림(목재+1)!</span></div>
+              <div class="gd-row"><strong>지형 평탄화 · 숲 재건 프로젝트</strong><span>평탄화는 경사만 정리(광맥·강 보호), 벌목 후에는 숲 재건으로 목재 보너스 숲을 다시 키울 수 있습니다.</span></div>
               <div class="gd-row"><strong>거점 꾸미기 5종</strong><span>천막·창고·등대·화로·기념비를 완공하면 마을 외관 강화 + 영구 패시브 보너스!</span></div>
             </div>
           </div>

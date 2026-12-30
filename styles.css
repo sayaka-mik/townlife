@@ -1855,7 +1855,18 @@ body.modal-open .mobile-controls-layer {
 
 .sr-actions {
   display: flex;
+  align-items: center;
   gap: 6px;
+  flex-shrink: 0;
+}
+
+.sr-actions button {
+  white-space: nowrap;
+}
+
+.sr-info {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .done-badge {
@@ -1998,11 +2009,18 @@ body.modal-open .mobile-controls-layer {
 
 .mpp-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
 .mpp-actions button {
-  width: 100%;
+  flex: 1 1 110px;
+  min-width: 0;
+}
+
+.craft-wood-btn {
+  border-color: rgba(155, 224, 118, 0.45);
+  color: #d6ffb8;
 }
 
 .map-legend {

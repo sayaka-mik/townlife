@@ -14,8 +14,8 @@ export const TUTORIAL_STEPS = [
   },
   {
     id: 'plant_and_sleep',
-    short: '[4] 밀 파종 → 침대 수면(F)',
-    detail: '경작지에 [4] 밀 씨앗을 심은 뒤, 집 앞 침대에서 F키로 수면해 아침을 맞이하세요.',
+    short: '[5] 밀 파종 → 침대 수면(F)',
+    detail: '경작지에 [5] 밀 씨앗을 심은 뒤, 집 앞 침대에서 F키로 수면해 아침을 맞이하세요.',
     rewardGold: 15,
     check: (flags) => Boolean(flags.plantedWheat && flags.slept),
     progressLabel: (flags) => {
@@ -41,8 +41,8 @@ export const TUTORIAL_STEPS = [
   },
   {
     id: 'water_pier',
-    short: '[7] 잔교 설치 → 낚시·통발',
-    detail: '강가에 [7] 잔교를 놓고 끝에서 F로 낚시하거나 [8] 통발을 설치해 보세요.',
+    short: '[수변] 잔교 설치 → 낚시·통발',
+    detail: 'Tab으로 [수변] 탭을 열어 [5] 잔교를 놓고 끝에서 F로 낚시하거나 [6] 통발을 설치해 보세요.',
     rewardGold: 20,
     check: (flags) => Boolean(flags.placedPier && flags.waterActivity),
     progressLabel: (flags) => {

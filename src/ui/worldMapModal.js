@@ -25,6 +25,7 @@ export class WorldMapModal {
     this.parcelStatusEl = document.getElementById('map-parcel-status');
     this.parcelBiomeEl = document.getElementById('map-parcel-biome');
     this.parcelToggleBtn = document.getElementById('map-parcel-toggle-btn');
+    this.parcelForestBtn = document.getElementById('map-parcel-forest-btn');
     this.obeliskListEl = document.getElementById('map-obelisk-list');
     this.obeliskCountEl = document.getElementById('map-obelisk-count');
     this.homeWarpBtn = document.getElementById('map-home-warp-btn');
@@ -64,6 +65,16 @@ export class WorldMapModal {
         if (this._lastRenderState) this.render(this._lastRenderState);
       });
     }
+    if (this.parcelForestBtn) {
+      this.parcelForestBtn.addEventListener('click', () => {
+        if (!this.isOpen) return;
+        const [px, pz] = this.selectedParcel;
+        if (!this.parcelSystem.isParcelOwned(px, pz)) return;
+        const meta = getParcelMeta(px, pz);
+        this.callbacks.onStartForestProject?.(px, pz, meta);
+        if (this._lastRenderState) this.render(this._lastRenderState);
+      });
+    }
     if (this.homeWarpBtn) {
       this.homeWarpBtn.addEventListener('click', () => {
         this.close();
@@ -97,6 +108,16 @@ export class WorldMapModal {
         const wx = b.minX + (mx / this.canvas.width) * (b.maxX - b.minX);
         const wz = b.minZ + (my / this.canvas.height) * (b.maxZ - b.minZ);
         this.selectedParcel = worldToParcel(wx, wz);
+        if (this._lastRenderState) this.render(this._lastRenderState);
+      });
+    }
+    if (this.parcelForestBtn) {
+      this.parcelForestBtn.addEventListener('click', () => {
+        if (!this.isOpen) return;
+        const [px, pz] = this.selectedParcel;
+        if (!this.parcelSystem.isParcelOwned(px, pz)) return;
+        const meta = getParcelMeta(px, pz);
+        this.callbacks.onStartForestProject?.(px, pz, meta);
         if (this._lastRenderState) this.render(this._lastRenderState);
       });
     }
@@ -268,10 +289,21 @@ export class WorldMapModal {
             ctx.font = '700 10px sans-serif';
             ctx.fillStyle = 'rgba(255,238,180,0.9)';
             ctx.fillText(`${meta.price}G`, x0 + pSizePx * 0.5, y0 + pSizePx - 8);
-          } else if (owned && cleared) {
-            ctx.font = '700 9.5px sans-serif';
-            ctx.fillStyle = '#a8ffd0';
-            ctx.fillText('평탄', x0 + pSizePx * 0.5, y0 + pSizePx - 8);
+          } else if (owned) {
+            const fp = this.parcelSystem.getForestProject?.(px, pz);
+            if (fp && fp.stage === 1 && fp.weeksLeft > 0) {
+              ctx.font = '700 9.5px sans-serif';
+              ctx.fillStyle = '#a4ff9e';
+              ctx.fillText(`숲재건 ${fp.weeksLeft}주`, x0 + pSizePx * 0.5, y0 + pSizePx - 8);
+            } else if (cleared) {
+              ctx.font = '700 9.5px sans-serif';
+              ctx.fillStyle = '#a8ffd0';
+              ctx.fillText('평탄', x0 + pSizePx * 0.5, y0 + pSizePx - 8);
+            } else if (fp && fp.regrownBoost) {
+              ctx.font = '700 9.5px sans-serif';
+              ctx.fillStyle = '#8cf274';
+              ctx.fillText('목재보너스', x0 + pSizePx * 0.5, y0 + pSizePx - 8);
+            }
           }
         } else if (cleared) {
           ctx.font = '700 9.5px sans-serif';
@@ -441,10 +473,20 @@ export class WorldMapModal {
       this.parcelToggleBtn.textContent = cleared
         ? '원형 지형 복구'
         : px === 0 && pz === 0
-          ? '외곽 잡목 정리 · 평탄화 (거점·강 보호)'
+          ? '외곽 평탄화 (보호)'
           : isMineBiome
-            ? '잡목 정리 · 평탄화 (광맥 지대 보호)'
-            : '잡목 정리 · 완만 평탄화';
+            ? '평탄화 (광맥 보호)'
+            : '지형 평탄화';
+      if (this.parcelForestBtn) {
+        const fProj = this.parcelSystem.getForestProject?.(px, pz);
+        const spec = this.parcelSystem.getForestRebuildSpec?.(px, pz) || { cost: 180, weeks: 2 };
+        const active = Boolean(fProj && fProj.stage === 1 && fProj.weeksLeft > 0);
+        this.parcelForestBtn.classList.remove('hidden');
+        this.parcelForestBtn.disabled = active;
+        this.parcelForestBtn.textContent = active
+          ? `숲 재건 중 (${fProj.weeksLeft}주)`
+          : `숲 재건 (${spec.cost}G·${spec.weeks}주)`;
+      }
     } else if (isAdj) {
       const finalPrice = this.callbacks.getParcelPrice
         ? this.callbacks.getParcelPrice(meta.price)
@@ -456,6 +498,7 @@ export class WorldMapModal {
       this.parcelToggleBtn.disabled = false;
       this.parcelToggleBtn.className = 'accent-btn compact-btn';
       this.parcelToggleBtn.textContent = `소유권 해금 (${finalPrice}G${discSuffix})`;
+      this.parcelForestBtn?.classList.add('hidden');
     } else {
       this.parcelStatusEl.textContent = '미소유';
       this.parcelStatusEl.className = 'mpp-status locked';
@@ -463,6 +506,7 @@ export class WorldMapModal {
       this.parcelToggleBtn.disabled = true;
       this.parcelToggleBtn.className = 'secondary-btn compact-btn';
       this.parcelToggleBtn.textContent = '인접 구획부터 구매 가능';
+      this.parcelForestBtn?.classList.add('hidden');
     }
   }
 }

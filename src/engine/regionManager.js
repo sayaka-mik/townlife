@@ -26,6 +26,7 @@ export class RegionManager {
 
     this.debugAnchorsVisible = false;
     this.lastPlayerChunkKey = null;
+    this._fallingTrees = [];
   }
 
   setTileGrid(tileGrid) {
@@ -197,7 +198,126 @@ export class RegionManager {
       animatedObjects,
       debugGroup,
       pois: chunkPois,
+      trees: pcgResult.trees || [],
     });
+  }
+
+  getActiveTreesNear(pos, maxDist = 7.5) {
+    const out = [];
+    const maxSq = maxDist * maxDist;
+    for (const entry of this.activeChunks.values()) {
+      for (const tree of entry.trees || []) {
+        const dx = tree.x - pos.x;
+        const dz = tree.z - pos.z;
+        if (dx * dx + dz * dz <= maxSq) out.push(tree);
+      }
+    }
+    return out;
+  }
+
+  findBestChoppableTree(pos, forwardXZ = null, maxDist = 4.6, preferWorldPos = null) {
+    const candidates = this.getActiveTreesNear(pos, Math.max(maxDist, 6.8));
+    if (candidates.length === 0) return null;
+
+    if (preferWorldPos && Number.isFinite(preferWorldPos.x) && Number.isFinite(preferWorldPos.z)) {
+      let directBest = null;
+      let directDist = 2.8;
+      for (const tree of candidates) {
+        const playerDist = Math.hypot(pos.x - tree.x, pos.z - tree.z);
+        if (playerDist > 6.6) continue;
+        const clickDist = Math.hypot(preferWorldPos.x - tree.x, preferWorldPos.z - tree.z);
+        if (clickDist <= directDist) {
+          directDist = clickDist;
+          directBest = tree;
+        }
+      }
+      if (directBest) return directBest;
+    }
+
+    const hasFwd =
+      forwardXZ &&
+      Number.isFinite(forwardXZ.x) &&
+      Number.isFinite(forwardXZ.z) &&
+      Math.hypot(forwardXZ.x, forwardXZ.z) > 0.01;
+    let fx = 0;
+    let fz = 1;
+    if (hasFwd) {
+      const len = Math.hypot(forwardXZ.x, forwardXZ.z);
+      fx = forwardXZ.x / len;
+      fz = forwardXZ.z / len;
+    }
+
+    let best = null;
+    let bestScore = -Infinity;
+    for (const tree of candidates) {
+      const dx = tree.x - pos.x;
+      const dz = tree.z - pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > maxDist) continue;
+      let score = -d;
+      if (hasFwd && d > 0.05) {
+        const dot = (dx * fx + dz * fz) / d;
+        if (dot >= 0.45) score += 4.5 + dot * 1.4;
+        else if (dot >= 0.0) score += 1.2;
+        else score -= 1.8;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = tree;
+      }
+    }
+    return best;
+  }
+
+  spawnFallingTree(tree, awayFromPos = null) {
+    const mats = this.biomePcg._sharedTreeMats;
+    if (!tree || !mats) return;
+    const pivot = new THREE.Group();
+    pivot.position.set(tree.x, tree.y - 0.1, tree.z);
+
+    let fallYaw = tree.yaw;
+    if (awayFromPos) {
+      fallYaw = Math.atan2(tree.x - awayFromPos.x, tree.z - awayFromPos.z);
+    }
+    pivot.rotation.y = fallYaw;
+
+    const inner = new THREE.Group();
+    const trunk = new THREE.Mesh(this.biomePcg.trunkGeom, mats.trunkMat);
+    trunk.scale.setScalar(tree.scale);
+    inner.add(trunk);
+
+    if (tree.isBroadleaf) {
+      const crown = new THREE.Mesh(this.biomePcg.broadleafGeom, mats.broadleafMat);
+      crown.scale.setScalar(tree.scale);
+      inner.add(crown);
+    } else {
+      const c1 = new THREE.Mesh(this.biomePcg.foliageLowerGeom, mats.leafDarkMat);
+      const c2 = new THREE.Mesh(this.biomePcg.foliageUpperGeom, mats.leafMidMat);
+      c1.scale.setScalar(tree.scale);
+      c2.scale.setScalar(tree.scale);
+      inner.add(c1, c2);
+    }
+    pivot.add(inner);
+    this.worldRoot.add(pivot);
+    this._fallingTrees.push({ pivot, inner, age: 0, duration: 0.56 });
+  }
+
+  updateFallingTrees(dt) {
+    for (let i = this._fallingTrees.length - 1; i >= 0; i--) {
+      const f = this._fallingTrees[i];
+      f.age += dt;
+      const t = Math.min(1, f.age / f.duration);
+      const ease = t * t;
+      f.inner.rotation.x = ease * (Math.PI * 0.49);
+      if (t > 0.65) {
+        const shrink = Math.max(0.01, 1 - (t - 0.65) / 0.35);
+        f.pivot.scale.setScalar(shrink);
+      }
+      if (t >= 1) {
+        this.worldRoot.remove(f.pivot);
+        this._fallingTrees.splice(i, 1);
+      }
+    }
   }
 
   _unloadChunk(key) {

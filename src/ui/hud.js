@@ -141,7 +141,7 @@ export class HUD {
     tabBtn.setAttribute('aria-label', `핫바 탭 전환: 현재 ${tab.label}`);
     tabBtn.innerHTML = `
       <span class="ht-badge">TAB</span>
-      <span class="ht-icon">${getIconSvg(tabIdx === 0 ? 'tab_farm' : 'tab_infra')}</span>
+      <span class="ht-icon">${getIconSvg(tab.id === 'infra' ? 'tab_infra' : tab.id === 'water' ? 'tab_water' : 'tab_farm')}</span>
       <span class="ht-label">${tab.shortLabel} ⇄</span>
     `;
     tabBtn.addEventListener('pointerdown', (e) => {
@@ -393,7 +393,11 @@ export class HUD {
     }
     if (!evalInfo) {
       this.cursorHintEl.textContent =
-        slot?.id === 'pickaxe' ? '곡괭이 — 광석/바위 앞에서 클릭(사용)' : '';
+        slot?.id === 'pickaxe'
+          ? '곡괭이 — 광석/바위 앞에서 클릭(사용)'
+          : slot?.id === 'axe'
+            ? '도끼 — 소유 구획의 나무 앞에서 클릭(벌목)'
+            : '';
       this.cursorHintEl.className = 'cursor-hint-pill';
       return;
     }

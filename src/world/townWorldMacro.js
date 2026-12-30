@@ -35,9 +35,39 @@ export function buildConstrainedWorldMacro(seed = 202604) {
     [rx3 + jitter(14, 45), 510],
   ];
 
-  // Secondary western tributary / pond outside starter hub
-  const pondX = -155 + jitter(20, 35);
-  const pondZ = 145 + jitter(21, 35);
+  // Guaranteed scenic fishing ponds inside EVERY `pond_forest` (송어+) parcel!
+  // Keeps water + gentle sandy shores (<12 deg) so piers, traps & direct fishing match the biome badge 100%.
+  const ponds = [];
+  for (let px = -2; px <= 2; px++) {
+    for (let pz = -2; pz <= 2; pz++) {
+      if (getParcelBiomeId(px, pz) !== 'pond_forest') continue;
+      const cx = px * WORLD_CONFIG.PARCEL_SIZE;
+      const cz = pz * WORLD_CONFIG.PARCEL_SIZE;
+      const jx = (hash2D(px + 20, pz + 31, s + 911) - 0.5) * 38;
+      const jz = (hash2D(px + 41, pz + 17, s + 947) - 0.5) * 38;
+      const waterR = 23 + hash2D(px + 5, pz + 9, s + 971) * 5;
+      ponds.push({
+        id: `pond_${px}_${pz}`,
+        name: `숲속 연못 (${px},${pz})`,
+        x: cx + jx,
+        z: cz + jz,
+        waterRadius: waterR,
+        flatRadius: waterR * 0.58,
+        radius: waterR + 18,
+        basinRadius: waterR + 50,
+        waterLevel: -1.05,
+        parcelX: px,
+        parcelZ: pz,
+      });
+    }
+  }
+
+  const isInsidePondClearance = (wx, wz, extraPad = 14) => {
+    for (const pond of ponds) {
+      if (Math.hypot(wx - pond.x, wz - pond.z) < pond.radius + extraPad) return true;
+    }
+    return false;
+  };
 
   const bridgeX = rx1;
   const bridgeZ = -18;
@@ -200,10 +230,33 @@ export function buildConstrainedWorldMacro(seed = 202604) {
 
       const parcelOutcrops = [];
       for (let c = 0; c < clusterCount; c++) {
-        const angle = (c / clusterCount) * Math.PI * 2 + hash2D(px * 7 + c, pz * 11, s + 701) * 1.6;
-        const spread = clusterCount === 1 ? 24 : 42 + hash2D(c, px + pz * 3, s + 733) * 28;
-        const ocx = cx + Math.cos(angle) * spread;
-        const ocz = cz + Math.sin(angle) * spread;
+        let ocx = cx;
+        let ocz = cz;
+        for (let attempt = 0; attempt < 8; attempt++) {
+          const angle =
+            (c / clusterCount) * Math.PI * 2 +
+            hash2D(px * 7 + c + attempt * 13, pz * 11, s + 701) * 1.6;
+          const spread =
+            biomeId === 'pond_forest'
+              ? 64 + hash2D(c + attempt, px + pz * 3, s + 733) * 18
+              : clusterCount === 1
+                ? 24
+                : 42 + hash2D(c, px + pz * 3, s + 733) * 28;
+          const tx = cx + Math.cos(angle) * spread;
+          const tz = cz + Math.sin(angle) * spread;
+          // Clamp safely inside parcel bounds so outcrops never spill into neighbors
+          const maxOff = WORLD_CONFIG.PARCEL_SIZE * 0.5 - 18;
+          const clampedX = Math.max(cx - maxOff, Math.min(cx + maxOff, tx));
+          const clampedZ = Math.max(cz - maxOff, Math.min(cz + maxOff, tz));
+          if (!isInsidePondClearance(clampedX, clampedZ, 10)) {
+            ocx = clampedX;
+            ocz = clampedZ;
+            break;
+          }
+          ocx = clampedX;
+          ocz = clampedZ;
+        }
+        if (biomeId === 'pond_forest' && isInsidePondClearance(ocx, ocz, 4)) continue;
         const radius = isMineBiome
           ? 4.2 + hash2D(outcropIdx, 1, s + 809) * 2.1
           : 3.5 + hash2D(outcropIdx, 1, s + 809) * 1.4;
@@ -226,6 +279,8 @@ export function buildConstrainedWorldMacro(seed = 202604) {
         parcelOutcrops.push(outDef);
       }
 
+      if (parcelOutcrops.length === 0) continue;
+
       for (let k = 0; k < totalVeins; k++) {
         const parent = parcelOutcrops[k % parcelOutcrops.length];
         const slot = Math.floor(k / parcelOutcrops.length);
@@ -234,6 +289,7 @@ export function buildConstrainedWorldMacro(seed = 202604) {
         const distFromCliff = parent.radius * 0.85 + 2.2 + (hash2D(outerIdx, 1, s + 409) * 1.6);
         const ox = parent.x + Math.cos(orbitAngle) * distFromCliff;
         const oz = parent.z + Math.sin(orbitAngle) * distFromCliff;
+        if (isInsidePondClearance(ox, oz, 2)) continue;
         const roll = hash2D(outerIdx, 3, s + 617);
         const kind = isMineBiome
           ? roll > 0.5
@@ -277,18 +333,7 @@ export function buildConstrainedWorldMacro(seed = 202604) {
         points: mainRiverPoints,
       },
     ],
-    ponds: [
-      {
-        id: 'west_lotus_pond',
-        name: '서부 연못',
-        x: pondX,
-        z: pondZ,
-        radius: 34,
-        flatRadius: 14,
-        waterRadius: 24,
-        waterLevel: -1.05,
-      },
-    ],
+    ponds,
     roads: [
       {
         id: 'hub_to_bridge',

@@ -155,6 +155,15 @@ export class AudioManager {
     if (broken) this._playTone(659.25, 987.77, 0.18, 'sine', 0.2, 0.05);
   }
 
+  playChop(felled = false) {
+    this._playTone(felled ? 180 : 240, felled ? 72 : 118, felled ? 0.22 : 0.1, 'triangle', 0.36);
+    this._playNoise(felled ? 0.22 : 0.08, 'bandpass', felled ? 620 : 940, felled ? 180 : 380, felled ? 0.34 : 0.24, 1.2);
+    if (felled) {
+      this._playTone(135, 62, 0.28, 'sine', 0.26, 0.08);
+      this._playTone(523.25, 659.25, 0.14, 'sine', 0.15, 0.12);
+    }
+  }
+
   playBuild() {
     this._playTone(230, 140, 0.09, 'triangle', 0.28);
     this._playTone(440, 520, 0.08, 'sine', 0.14, 0.04);

@@ -101,8 +101,11 @@ class TownLifeApp {
     this.parcelSystem = new ParcelSystem(this.worldRoot, this.terrain);
     this.parcelSystem.loadOwned(saved?.ownedParcels);
     this.parcelSystem.loadCleared(saved?.clearedParcels);
+    this.parcelSystem.loadForestProjects(saved?.forestProjects);
     this.terrain.applyClearedParcels(this.parcelSystem.cleared);
     this.parcelSystem.rebuildBorderVisuals();
+
+    this.regionManager.biomePcg.loadChoppedTrees(saved?.choppedTrees);
 
     this.tileGrid = new TileGridSystem(this.worldRoot, this.terrain, this.parcelSystem, this.macro);
     this.tileGrid.loadState(saved?.modifiedTiles);
@@ -388,6 +391,11 @@ class TownLifeApp {
       onToggleParcelClear: (px, pz, cleared, parcel) => {
         this._applyParcelClearToggle(px, pz, cleared, parcel);
       },
+      getChoppedCount: (px, pz) =>
+        this.regionManager.biomePcg.countChoppedInParcel(px, pz, this.macro),
+      onStartForestProject: (px, pz, parcel) => {
+        this._startForestRebuildProject(px, pz, parcel);
+      },
       onVillageUpgradeBought: (upgrade) => {
         this.villageDecor.syncOwned(this.economy.villageUpgrades);
         this._syncDynamicColliders();
@@ -481,6 +489,9 @@ class TownLifeApp {
         getParcelPrice: (basePrice) => this.economy.getParcelDiscountedPrice(basePrice),
         onToggleParcelClear: (px, pz, cleared, parcel) => {
           this._applyParcelClearToggle(px, pz, cleared, parcel);
+        },
+        onStartForestProject: (px, pz, parcel) => {
+          this._startForestRebuildProject(px, pz, parcel);
         },
         onUnlockParcel: (parcel) => {
           const finalPrice = this.economy.getParcelDiscountedPrice(parcel.price);
@@ -1094,6 +1105,42 @@ class TownLifeApp {
       }
     }
 
+    // 1b. Check nearby trees when holding axe
+    if (slotId === 'axe' && this.regionManager?.getActiveTreesNear) {
+      const trees = this.regionManager.getActiveTreesNear(this.player.position, 7.6);
+      let bestTree = null;
+      let bestDist = Infinity;
+      const pPos = this.player.position;
+      for (const tree of trees) {
+        const cx = tree.x - ox;
+        const cy = tree.y + 1.8 * tree.scale;
+        const cz = tree.z - oz;
+        const vx = cx - ray.origin.x;
+        const vy = cy - ray.origin.y;
+        const vz = cz - ray.origin.z;
+        const proj = vx * ray.direction.x + vy * ray.direction.y + vz * ray.direction.z;
+        if (proj < 0.5 || proj > 46) continue;
+        const dSq = vx * vx + vy * vy + vz * vz - proj * proj;
+        const hitR = 1.4 + tree.scale * 0.65;
+        if (dSq <= hitR * hitR && proj < bestDist) {
+          bestDist = proj;
+          bestTree = tree;
+        }
+      }
+      if (bestTree) {
+        const [tx, tz] = worldToTile(bestTree.x, bestTree.z);
+        return {
+          kind: 'tree',
+          tree: bestTree,
+          wx: bestTree.x,
+          wz: bestTree.z,
+          tx,
+          tz,
+          playerDist: Math.hypot(bestTree.x - pPos.x, bestTree.z - pPos.z),
+        };
+      }
+    }
+
     // 2. Ray-march against terrain height + water/pier deck surface
     const step = 0.7;
     const maxT = 46;
@@ -1346,6 +1393,64 @@ class TownLifeApp {
         }
         this._syncDynamicColliders();
         this._recordTutorialFlag('minedOre');
+        this._persistState();
+      }
+      return;
+    }
+
+    // Axe chops natural trees inside owned parcels -> wood logs + falling tree animation + delta masking!
+    if (slot.id === 'axe') {
+      const fwdXZ = this._fwdAimTmp.set(Math.sin(this.player.yaw), 0, Math.cos(this.player.yaw));
+      const preferPos = aimOverride ? { x: aimOverride.wx, z: aimOverride.wz } : null;
+      const targetTree = this.regionManager.findBestChoppableTree(
+        this.player.position,
+        fwdXZ,
+        5.0,
+        preferPos
+      );
+      if (!targetTree) {
+        this.audio.playError();
+        this.hud.showToast('근처에 벌목할 나무가 없습니다 (소유 구획 숲 확인)', 'warn');
+        return;
+      }
+      const res = this.regionManager.biomePcg.chopTree(
+        targetTree,
+        this.economy.toolLevel,
+        this.parcelSystem
+      );
+      if (!res.hit) {
+        this.audio.playError();
+        this.hud.showToast(res.reason, 'warn');
+        return;
+      }
+      this.cameraController.addShake(res.felled ? 0.24 : 0.12);
+      this.audio.playChop(res.felled);
+      this.vfx.spawnBurst(
+        targetTree.x,
+        targetTree.y + 1.2,
+        targetTree.z,
+        res.felled ? 0x73bf5e : 0xb58652,
+        res.felled ? 14 : 6,
+        res.felled ? 4.4 : 3.2
+      );
+      if (res.felled) {
+        this.regionManager.spawnFallingTree(targetTree, this.player.position);
+        this.regionManager.refreshChunkAtWorldPos(targetTree.x, targetTree.z);
+        this.economy.addItem('wood', res.woodCount);
+        this.economy.stats.totalChopped = (this.economy.stats.totalChopped || 0) + 1;
+        this.harvestDrops.spawnDrop(
+          targetTree.x,
+          targetTree.y + 1.25,
+          targetTree.z,
+          'wood',
+          res.woodCount,
+          { spread: 3.0, initialVy: 6.0 }
+        );
+        if (res.bonusLabel) {
+          this.floatingText.spawn(targetTree.x, targetTree.y + 2.3, targetTree.z, res.bonusLabel, 'gold');
+        } else {
+          this.floatingText.spawn(targetTree.x, targetTree.y + 2.1, targetTree.z, `+${res.woodCount} 목재`, 'gain');
+        }
         this._persistState();
       }
       return;
@@ -1676,6 +1781,10 @@ class TownLifeApp {
     const prevDay = Math.max(1, day - 1);
     const newCal = getCalendarInfo(day);
     const cropGrowth = this.tileGrid.advanceDay(day);
+    const forestProgress = this.parcelSystem.advanceForestProjects();
+    if (forestProgress.anyChanged) {
+      this.regionManager.reloadAllAround(this.player.position.x, this.player.position.z);
+    }
     const regenOres = this.oreManager.regenerateAll();
     const recoveredFishingSpots = this.fishing.resetDailySpots();
     // Settle shipping bin using the PREVIOUS week's event/featured multipliers so festival-night deposits pay full value!
@@ -1705,6 +1814,7 @@ class TownLifeApp {
         day,
         settled,
         cropGrowth,
+        forestProgress,
         regenOres,
         recoveredFishingSpots,
         questRefreshed: refreshedQuests.length,
@@ -1783,6 +1893,46 @@ class TownLifeApp {
     return true;
   }
 
+  _startForestRebuildProject(px, pz, parcelMeta = null) {
+    if (!this.parcelSystem.isParcelOwned(px, pz)) {
+      this.audio.playError();
+      this.hud.showToast('소유한 구획에서만 숲 재건을 시작할 수 있습니다.', 'warn');
+      return { ok: false, reason: '미소유 구획' };
+    }
+    const existing = this.parcelSystem.getForestProject(px, pz);
+    if (existing && existing.stage === 1 && existing.weeksLeft > 0) {
+      this.audio.playError();
+      this.hud.showToast(`이미 숲 재건이 진행 중입니다 (${existing.weeksLeft}주 남음).`, 'warn');
+      return { ok: false, reason: '진행 중' };
+    }
+    const spec = this.parcelSystem.getForestRebuildSpec(px, pz);
+    if (this.economy.gold < spec.cost) {
+      this.audio.playError();
+      this.hud.showToast(`골드가 부족합니다 (필요: ${spec.cost} G)`, 'warn');
+      return { ok: false, reason: '골드 부족' };
+    }
+
+    const res = this.parcelSystem.startForestProject(px, pz);
+    if (!res.ok) {
+      this.audio.playError();
+      this.hud.showToast(res.reason, 'warn');
+      return res;
+    }
+
+    this.economy.gold -= spec.cost;
+    const restoredCount = this.regionManager.biomePcg.clearChoppedInParcel(px, pz, this.macro);
+    this.regionManager.reloadAllAround(this.player.position.x, this.player.position.z);
+    this.audio.playPlant();
+    const label = parcelMeta?.name || `구획 (${px},${pz})`;
+    const bonusNote = spec.isReserve ? '목재+ 구역: 1주 완성 · 수확 1.8×' : '2주 후 울창한 목재림 완성';
+    this.hud.showToast(
+      `[${label}] 숲 재건 프로젝트 시작! (묘목 복원 ${restoredCount}그루 · ${bonusNote})`,
+      'gold'
+    );
+    this._persistState();
+    return { ok: true, restoredCount, spec, project: res.project };
+  }
+
   _regenerateWithNewSeed() {
     const nextSeed = ((this.seed * 1664525 + 1013904223) >>> 0) % 899999 + 100000;
     this.saveSystem.clear();
@@ -1797,6 +1947,8 @@ class TownLifeApp {
       economy: this.economy.serialize(),
       ownedParcels: this.parcelSystem.serialize(),
       clearedParcels: this.parcelSystem.serializeCleared(),
+      forestProjects: this.parcelSystem.serializeForestProjects(),
+      choppedTrees: this.regionManager.biomePcg.serializeChoppedTrees(),
       modifiedTiles: this.tileGrid.serialize(),
       minedOres: this.oreManager.serializeMinedIds(),
       fishing: this.fishing.serialize(),
@@ -1929,6 +2081,7 @@ class TownLifeApp {
     this._updateFloatingOrigin();
     this.regionManager.updateStreaming(this.player.position.x, this.player.position.z);
     this.regionManager.updateAnimatedProps(this.elapsedTime, dt);
+    this.regionManager.updateFallingTrees(dt);
     this.tileGrid.updateAnimations(this.elapsedTime);
     this.tileGrid.updateLights(this.player.position);
     this.villageDecor?.update(this.elapsedTime);
@@ -2000,6 +2153,25 @@ class TownLifeApp {
         cursorEval = this.tileGrid.updateOreCursor(bestOre, owned, isDirectOre);
       } else {
         this.tileGrid.updateOreCursor(null);
+      }
+    } else if (activeSlot.id === 'axe') {
+      const fwdXZ = this._fwdAimTmp.set(Math.sin(this.player.yaw), 0, Math.cos(this.player.yaw));
+      const preferPos = liveAim ? { x: liveAim.wx, z: liveAim.wz } : null;
+      const bestTree = this.regionManager.findBestChoppableTree(
+        this.player.position,
+        fwdXZ,
+        5.0,
+        preferPos
+      );
+      if (bestTree) {
+        const owned = this.parcelSystem.isWorldPosOwned(bestTree.x, bestTree.z);
+        const hpInfo = this.regionManager.biomePcg.getTreeHp(bestTree);
+        const isDirectTree = Boolean(
+          liveAim && Math.hypot(liveAim.wx - bestTree.x, liveAim.wz - bestTree.z) <= 2.6
+        );
+        cursorEval = this.tileGrid.updateTreeCursor(bestTree, hpInfo, owned, isDirectTree);
+      } else {
+        this.tileGrid.updateTreeCursor(null);
       }
     } else {
       cursorEval = this.tileGrid.updateCursor(

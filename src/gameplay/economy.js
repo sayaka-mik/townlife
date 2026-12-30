@@ -1,5 +1,6 @@
 import {
   ITEM_UNLOCK_RANKS,
+  ITEM_WOOD_RECIPES,
   ITEMS,
   QUEST_POOL,
   SELLABLE_ITEM_IDS,
@@ -32,6 +33,7 @@ export class EconomySystem {
       stone: 6,
       iron_ore: 0,
       crystal: 0,
+      wood: 4,
       stone_path: 16,
       wooden_pier: 12,
       shipping_bin: 1,
@@ -51,6 +53,7 @@ export class EconomySystem {
       totalHarvests: 0,
       totalMined: 0,
       totalFished: 0,
+      totalChopped: 0,
       miyoHarvests: 0,
       miyoMined: 0,
       miyoFished: 0,
@@ -130,6 +133,7 @@ export class EconomySystem {
     const playerHarvests = this.stats.totalHarvests || 0;
     const playerMined = this.stats.totalMined || 0;
     const playerFished = this.stats.totalFished || 0;
+    const playerChopped = this.stats.totalChopped || 0;
     const miyoHarvests = this.stats.miyoHarvests || 0;
     const miyoMined = this.stats.miyoMined || 0;
     const miyoFished = this.stats.miyoFished || 0;
@@ -138,6 +142,7 @@ export class EconomySystem {
         (playerHarvests + miyoHarvests * 0.5) * 12 +
         (playerMined + miyoMined * 0.5) * 15 +
         (playerFished + miyoFished * 0.5) * 16 +
+        playerChopped * 12 +
         (this.stats.questScore || 0)
     );
   }
@@ -446,6 +451,32 @@ export class EconomySystem {
   addItem(itemId, count = 1) {
     if (!ITEMS[itemId] || count <= 0) return;
     this.inventory[itemId] = (this.inventory[itemId] || 0) + count;
+  }
+
+  getWoodRecipe(itemId) {
+    return ITEM_WOOD_RECIPES[itemId] || null;
+  }
+
+  craftItemWithWood(itemId) {
+    const def = ITEMS[itemId];
+    const recipe = this.getWoodRecipe(itemId);
+    if (!def || !recipe) return { ok: false, reason: '목재 제작 레시피가 없는 품목입니다.' };
+    if (!this.isItemUnlocked(itemId)) {
+      const reqRank = this.getItemUnlockRank(itemId);
+      const reqLabel = TRADE_TIERS.find((t) => t.rank === reqRank)?.label || `Lv.${reqRank}`;
+      return { ok: false, reason: `거래 등급 [${reqLabel}] 이상에서 제작 가능합니다.` };
+    }
+    const haveWood = this.inventory.wood || 0;
+    if (haveWood < recipe.wood) {
+      return { ok: false, reason: `목재가 부족합니다 (필요: ${recipe.wood}, 보유: ${haveWood})` };
+    }
+    if (this.gold < recipe.gold) {
+      return { ok: false, reason: `골드가 부족합니다 (필요: ${recipe.gold} G)` };
+    }
+    this.inventory.wood -= recipe.wood;
+    this.gold -= recipe.gold;
+    this.addItem(itemId, recipe.batch);
+    return { ok: true, item: def, recipe, batch: recipe.batch };
   }
 
   buyItem(itemId, count = 1) {

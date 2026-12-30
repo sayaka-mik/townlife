@@ -157,6 +157,16 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                             const el = document.getElementById(id);
                             return el ? el.textContent.trim() : null;
                         };
+                        const hb = document.getElementById('hotbar');
+                        const joy = document.getElementById('mobile-joystick-zone');
+                        const useBtn = document.getElementById('btn-mobile-use');
+                        const hbRect = hb ? hb.getBoundingClientRect() : null;
+                        const joyRect = joy ? joy.getBoundingClientRect() : null;
+                        const useRect = useBtn ? useBtn.getBoundingClientRect() : null;
+                        const overlaps = (a, b) => {
+                            if (!a || !b || a.width <= 0 || b.width <= 0) return false;
+                            return !(a.right <= b.left + 1 || a.left >= b.right - 1 || a.bottom <= b.top + 1 || a.top >= b.bottom - 1);
+                        };
                         return {
                             title: document.title,
                             canvasWidth: rect ? Math.round(rect.width) : 0,
@@ -167,6 +177,9 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                             hudDay: textOf('hud-day-text'),
                             hudTool: textOf('hud-tool-range'),
                             hotbarCount: document.querySelectorAll('#hotbar .hotbar-slot, .hotbar-slot').length,
+                            hotbarTotalButtons: document.querySelectorAll('#hotbar button').length,
+                            hotbarOverlapsJoystick: overlaps(hbRect, joyRect),
+                            hotbarOverlapsUseBtn: overlaps(hbRect, useRect),
                         };
                     }"""
                 )
@@ -716,6 +729,103 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 app.miyo.mode = 'zone';
                                 app.miyo.joined = legacyMiyoWasJoined;
 
+                                // 9. D3 (v0.16) Biome-terrain match + Axe chopping + Wood crafting + Forest rebuild project
+                                const pondParcels = [];
+                                const forestReserveParcels = [];
+                                for (let px = -2; px <= 2; px++) {
+                                    for (let pz = -2; pz <= 2; pz++) {
+                                        const bm = app.parcelSystem.getBiomeBonusAt(px * 200, pz * 200);
+                                        if (bm.id === 'pond_forest') {
+                                            let waterCells = 0;
+                                            let totalCells = 0;
+                                            let maxBankSlope = 0;
+                                            for (let lx = -85; lx <= 85; lx += 10) {
+                                                for (let lz = -85; lz <= 85; lz += 10) {
+                                                    const wx = px * 200 + lx;
+                                                    const wz = pz * 200 + lz;
+                                                    const wi = app.terrain.getWaterInfo(wx, wz);
+                                                    totalCells++;
+                                                    if (wi.submerged) waterCells++;
+                                                    else if (wi.shoreWeight > 0.25) {
+                                                        const sl = app.terrain.getSlopeDeg(wx, wz);
+                                                        if (sl > maxBankSlope) maxBankSlope = sl;
+                                                    }
+                                                }
+                                            }
+                                            pondParcels.push({
+                                                key: `${px},${pz}`,
+                                                waterRatio: Number((waterCells / Math.max(1, totalCells)).toFixed(3)),
+                                                maxBankSlope: Number(maxBankSlope.toFixed(1)),
+                                            });
+                                        } else if (bm.id === 'forest_reserve') {
+                                            forestReserveParcels.push(`${px},${pz}`);
+                                        }
+                                    }
+                                }
+                                const allPondParcelsHaveWater = pondParcels.length === 6 && pondParcels.every((p) => p.waterRatio >= 0.04);
+                                const allPondBanksGentle = pondParcels.every((p) => p.maxBankSlope <= 15);
+                                const forestReserveCountOk = forestReserveParcels.length >= 3 && forestReserveParcels.length <= 5;
+
+                                // 9b. Test forest_reserve (-1, -1) unlock, dense tree generation, axe chop -> wood gain -> delta mask
+                                app.parcelSystem.unlockParcel(-1, -1);
+                                app.regionManager.updateStreaming(-200, -200, true);
+                                const reserveTrees = app.regionManager.getActiveTreesNear({ x: -200, z: -200 }, 80)
+                                    .filter((t) => t.px === -1 && t.pz === -1);
+                                const reserveHasDenseTrees = reserveTrees.length >= 25;
+                                const chopTarget = reserveTrees[0];
+                                const woodBeforeChop = app.economy.inventory.wood || 0;
+                                let chopResult = null;
+                                if (chopTarget) {
+                                    // Chop until felled (max 4 swings)
+                                    for (let s = 0; s < 4; s++) {
+                                        chopResult = app.regionManager.biomePcg.chopTree(chopTarget, app.economy.toolLevel, app.parcelSystem);
+                                        if (chopResult.felled) {
+                                            app.economy.addItem('wood', chopResult.woodCount);
+                                            app.economy.stats.totalChopped = (app.economy.stats.totalChopped || 0) + 1;
+                                            break;
+                                        }
+                                    }
+                                }
+                                const woodAfterChop = app.economy.inventory.wood || 0;
+                                const choppedKeySaved = Boolean(chopTarget && app.regionManager.biomePcg.choppedTrees.has(chopTarget.key));
+                                const choppedInReserveBeforeRebuild = app.regionManager.biomePcg.countChoppedInParcel(-1, -1, app.macro);
+
+                                // 9c. Test wood-based crafting (wooden_pier: 4 wood + 15G -> +5 piers)
+                                app.economy.inventory.wood = Math.max(app.economy.inventory.wood, 10);
+                                app.economy.gold = Math.max(app.economy.gold, 500);
+                                const piersBeforeCraft = app.economy.inventory.wooden_pier || 0;
+                                const woodBeforeCraft = app.economy.inventory.wood;
+                                const goldBeforeCraft = app.economy.gold;
+                                const craftRes = app.economy.craftItemWithWood('wooden_pier');
+                                const woodCraftOk = Boolean(
+                                    craftRes.ok &&
+                                    app.economy.inventory.wooden_pier === piersBeforeCraft + 5 &&
+                                    app.economy.inventory.wood === woodBeforeCraft - 4 &&
+                                    app.economy.gold === goldBeforeCraft - 15
+                                );
+
+                                // 9d. Test 숲 재건 프로젝트 on forest_reserve (-1, -1): 120G, 1 week -> completes in 1 sleep with regrownBoost!
+                                const rebuildStartRes = app._startForestRebuildProject(-1, -1, { name: '북서쪽 구획 (-1,-1)' });
+                                const choppedAfterStart = app.regionManager.biomePcg.countChoppedInParcel(-1, -1, app.macro);
+                                const rebuildAdvance = app.parcelSystem.advanceForestProjects();
+                                const projAfterAdvance = app.parcelSystem.getForestProject(-1, -1);
+                                const forestRebuildOk = Boolean(
+                                    rebuildStartRes.ok &&
+                                    rebuildStartRes.spec.weeks === 1 &&
+                                    rebuildStartRes.spec.cost === 120 &&
+                                    choppedAfterStart === 0 &&
+                                    rebuildAdvance.completed.length === 1 &&
+                                    projAfterAdvance?.stage === 2 &&
+                                    projAfterAdvance?.regrownBoost === true
+                                );
+
+                                // Re-chop a test tree to verify choppedTrees persistence across reload!
+                                const persistChopTarget = reserveTrees[1] || reserveTrees[0];
+                                if (persistChopTarget) {
+                                    app.regionManager.biomePcg.choppedTrees.add(persistChopTarget.key);
+                                }
+                                app.regionManager.updateStreaming(-12, -19, true);
+
                                 app._persistState();
                                 const rawSave = JSON.parse(localStorage.getItem('townlife_save_v1') || '{}');
                                 rawSave.dayNight = { day: savedLegacyDay, timeOfDay: 0.35 };
@@ -790,6 +900,23 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                         legacyMiyoJoinedOk,
                                         shippingBonusPctIs20: Math.abs(bonuses.shippingBonusPct - 0.2) < 0.001,
                                     },
+                                    d3BiomeWood: {
+                                        pondParcelCount: pondParcels.length,
+                                        allPondParcelsHaveWater,
+                                        allPondBanksGentle,
+                                        pondParcels,
+                                        forestReserveCount: forestReserveParcels.length,
+                                        forestReserveCountOk,
+                                        reserveTreeCount: reserveTrees.length,
+                                        reserveHasDenseTrees,
+                                        axeChopFelled: Boolean(chopResult?.felled),
+                                        woodGain: woodAfterChop - woodBeforeChop,
+                                        choppedKeySaved,
+                                        choppedInReserveBeforeRebuild,
+                                        woodCraftOk,
+                                        forestRebuildOk,
+                                        persistChopKey: persistChopTarget?.key || null,
+                                    },
                                     d1Fixes: {
                                         binPlacedNoStonePath,
                                         binRemovedClean,
@@ -850,6 +977,8 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                     miyoLevel: app.miyo?.level || 0,
                                     miyoMode: app.miyo?.mode || null,
                                     miyoAnchor: app.miyo?.anchor || null,
+                                    choppedTrees: app.regionManager?.biomePcg?.serializeChoppedTrees?.() || [],
+                                    forestProjects: app.parcelSystem?.serializeForestProjects?.() || {},
                                 };
                             }"""
                         )
@@ -869,6 +998,8 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 and persisted.get("migratedCalendarLabel") == "Y1 여름 W3"
                                 and persisted.get("miyoLevel") == 3
                                 and persisted.get("miyoMode") == "zone"
+                                and bool(fc.get("d3BiomeWood", {}).get("persistChopKey") in (persisted.get("choppedTrees") or []))
+                                and "-1,-1" in (persisted.get("forestProjects") or {})
                             ),
                         }
                     except Exception as exc:

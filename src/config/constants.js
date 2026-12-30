@@ -106,6 +106,15 @@ export const ITEMS = {
     sellPrice: 34,
     icon: '💎',
   },
+  wood: {
+    id: 'wood',
+    name: '통나무 목재',
+    short: '목재',
+    category: 'wood',
+    buyPrice: 12,
+    sellPrice: 6,
+    icon: '🪵',
+  },
   stone_path: {
     id: 'stone_path',
     name: '돌길 타일',
@@ -193,19 +202,19 @@ export const FIXED_TOOL_SLOTS = [
   { key: '1', id: 'hoe', kind: 'tool', label: '괭이', sub: '개간', icon: '⛏️', glyph: '⟋' },
   { key: '2', id: 'scythe', kind: 'tool', label: '낫', sub: '수확/철거', icon: '🌾', glyph: '⤾' },
   { key: '3', id: 'pickaxe', kind: 'tool', label: '곡괭이', sub: '채광', icon: '⚒', glyph: '⚒' },
+  { key: '4', id: 'axe', kind: 'tool', label: '도끼', sub: '벌목', icon: '🪓', glyph: '🪓' },
 ];
 
 export const HOTBAR_TABS = [
   {
     id: 'farm',
     shortLabel: '농사',
-    label: '농사·수변',
+    label: '농사·과수',
     slots: [
-      { key: '4', id: 'wheat_seed', kind: 'place', label: '밀 씨앗', sub: '파종', icon: '🌱', itemId: 'wheat_seed' },
-      { key: '5', id: 'pumpkin_seed', kind: 'place', label: '호박씨', sub: '인접결실', icon: '🎃', itemId: 'pumpkin_seed' },
-      { key: '6', id: 'apple_sapling', kind: 'place', label: '사과묘목', sub: '3×3권장', icon: '🌳', itemId: 'apple_sapling' },
-      { key: '7', id: 'wooden_pier', kind: 'place', label: '잔교', sub: '수변', icon: '🪵', itemId: 'wooden_pier' },
-      { key: '8', id: 'fish_trap', kind: 'place', label: '통발', sub: '수변어획', icon: '🪤', itemId: 'fish_trap' },
+      { key: '5', id: 'wheat_seed', kind: 'place', label: '밀 씨앗', sub: '파종', icon: '🌱', itemId: 'wheat_seed' },
+      { key: '6', id: 'pumpkin_seed', kind: 'place', label: '호박씨', sub: '인접결실', icon: '🎃', itemId: 'pumpkin_seed' },
+      { key: '7', id: 'apple_sapling', kind: 'place', label: '사과묘목', sub: '3×3권장', icon: '🌳', itemId: 'apple_sapling' },
+      { key: '8', id: 'shipping_bin', kind: 'place', label: '출하함', sub: '납품함', icon: '📦', itemId: 'shipping_bin' },
     ],
   },
   {
@@ -213,17 +222,44 @@ export const HOTBAR_TABS = [
     shortLabel: '건축',
     label: '건축·인프라',
     slots: [
-      { key: '4', id: 'stone_path', kind: 'place', label: '돌길', sub: '이속+35%', icon: '🧱', itemId: 'stone_path' },
-      { key: '5', id: 'shipping_bin', kind: 'place', label: '출하함', sub: '납품함', icon: '📦', itemId: 'shipping_bin' },
+      { key: '5', id: 'stone_path', kind: 'place', label: '돌길', sub: '이속+35%', icon: '🧱', itemId: 'stone_path' },
       { key: '6', id: 'fence', kind: 'place', label: '울타리', sub: '자동연결', icon: '🚧', itemId: 'fence' },
       { key: '7', id: 'street_lamp', kind: 'place', label: '가로등', sub: '야간점등', icon: '🏮', itemId: 'street_lamp' },
       { key: '8', id: 'warp_obelisk', kind: 'place', label: '비석', sub: '즉시워프', icon: '🗿', itemId: 'warp_obelisk' },
+    ],
+  },
+  {
+    id: 'water',
+    shortLabel: '수변',
+    label: '수변·설비',
+    slots: [
+      { key: '5', id: 'wooden_pier', kind: 'place', label: '잔교', sub: '수변', icon: '🪵', itemId: 'wooden_pier' },
+      { key: '6', id: 'fish_trap', kind: 'place', label: '통발', sub: '수변어획', icon: '🪤', itemId: 'fish_trap' },
+      { key: '7', id: 'stone_path', kind: 'place', label: '돌길', sub: '이속+35%', icon: '🧱', itemId: 'stone_path' },
+      { key: '8', id: 'shipping_bin', kind: 'place', label: '출하함', sub: '납품함', icon: '📦', itemId: 'shipping_bin' },
     ],
   },
 ];
 
 // Default visible 8 slots (tab 0) for convenience
 export const HOTBAR_SLOTS = [...FIXED_TOOL_SLOTS, ...HOTBAR_TABS[0].slots];
+
+export const ITEM_WOOD_RECIPES = {
+  wooden_pier: { batch: 5, wood: 4, gold: 15 },
+  fence: { batch: 8, wood: 4, gold: 10 },
+  shipping_bin: { batch: 1, wood: 8, gold: 30 },
+  fish_trap: { batch: 1, wood: 5, gold: 25 },
+  street_lamp: { batch: 1, wood: 3, gold: 25 },
+};
+
+export const FOREST_REBUILD_CONFIG = {
+  normalCost: 180,
+  normalWeeks: 2,
+  reserveCost: 120,
+  reserveWeeks: 1,
+  normalYieldMult: 1.4,
+  reserveYieldMult: 1.8,
+};
 
 export const SELLABLE_ITEM_IDS = [
   'wheat',
@@ -234,6 +270,7 @@ export const SELLABLE_ITEM_IDS = [
   'stone',
   'iron_ore',
   'crystal',
+  'wood',
 ];
 
 export const TOOL_UPGRADES = [
@@ -403,14 +440,29 @@ export const PARCEL_BIOME_BONUSES = {
     id: 'pond_forest',
     name: '연못가 숲 지대',
     shortBadge: '송어+',
-    bonusLabel: '은빛 송어 확률 UP',
-    bonusDesc: '통발 송어 38% · 직접 낚시 일반 35% / 완벽 75%',
+    bonusLabel: '전용 연못 · 은빛 송어 확률 UP',
+    bonusDesc: '모든 구획에 완만한 연못 포함 · 통발 송어 38% / 낚시 완벽 75%',
     color: '#7cd8ff',
     cropBonusChance: 0,
     mineBonusChance: 0,
+    woodBonus: 0,
     troutTrapChance: 0.38,
     troutFishChance: 0.35,
     troutPerfectChance: 0.75,
+  },
+  forest_reserve: {
+    id: 'forest_reserve',
+    name: '울창한 목재림',
+    shortBadge: '목재+',
+    bonusLabel: '나무 밀집 · 벌목 목재 +1',
+    bonusDesc: '침엽·활엽수 군락 밀집 · 숲 재건 1주 단축 & 목재 1.8× 수확',
+    color: '#7ed96c',
+    cropBonusChance: 0,
+    mineBonusChance: 0,
+    woodBonus: 1,
+    troutTrapChance: 0.15,
+    troutFishChance: 0.15,
+    troutPerfectChance: 0.55,
   },
   outer_plateau: {
     id: 'outer_plateau',

@@ -47,6 +47,7 @@ export class MorningReportModal {
       day = 1,
       settled = {},
       cropGrowth = {},
+      forestProgress = null,
       regenOres = 0,
       recoveredFishingSpots = 0,
       questRefreshed = 0,
@@ -184,6 +185,12 @@ export class MorningReportModal {
     }
     if ((cropGrowth.filledTraps || 0) > 0) {
       growthChips.push(`<span class="mr-chip chip-water">통발 어획 완료 ${cropGrowth.filledTraps}개</span>`);
+    }
+    if (forestProgress?.completed?.length > 0) {
+      growthChips.push(`<span class="mr-chip chip-crop">숲 재건 완료 ${forestProgress.completed.length}곳 (목재 보너스!)</span>`);
+    }
+    if (forestProgress?.grown?.length > 0) {
+      growthChips.push(`<span class="mr-chip chip-crop">숲 묘목 성장 ${forestProgress.grown.length}곳</span>`);
     }
     if (regenOres > 0) {
       growthChips.push(`<span class="mr-chip chip-ore">고원 광맥 재생성 ${regenOres}곳</span>`);

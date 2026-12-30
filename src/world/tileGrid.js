@@ -2027,8 +2027,49 @@ export class TileGridSystem {
     };
   }
 
+  /**
+   * Highlights a target natural tree when axe is equipped so the player sees exactly what will be felled.
+   */
+  updateTreeCursor(tree, hpInfo = null, owned = true, isDirect = false) {
+    for (const c of this.cursorCells) c.group.visible = false;
+    if (!tree) return null;
+    const cell = this.cursorCells[0];
+    const y = Math.max(this.terrain.getGroundHeight(tree.x, tree.z), -0.82);
+    cell.group.position.set(tree.x, y, tree.z);
+    cell.group.visible = true;
+    cell.fillMat.opacity = 0.22;
+    cell.lineMat.opacity = 0.95;
+    if (!owned || tree.isSapling) {
+      cell.fillMat.color.setHex(tree.isSapling ? 0x7ce080 : 0xe85a5a);
+      cell.lineMat.color.setHex(tree.isSapling ? 0xbfffbe : 0xff9494);
+    } else if (isDirect) {
+      cell.fillMat.color.setHex(0x6cf0ff);
+      cell.lineMat.color.setHex(0xc4f8ff);
+    } else {
+      cell.fillMat.color.setHex(0x9be36b);
+      cell.lineMat.color.setHex(0xd4ffab);
+    }
+    const hpText = hpInfo ? ` (${hpInfo.hp}/${hpInfo.maxHp})` : '';
+    const tag = tree.regrownBoost
+      ? '재건 목재림 '
+      : tree.biomeId === 'forest_reserve'
+        ? '목재+ 숲 '
+        : '';
+    return {
+      mode: !owned ? 'invalid' : tree.isSapling ? 'warn' : 'interact',
+      valid: owned && !tree.isSapling,
+      isDirect,
+      snapped: !isDirect,
+      reason: !owned
+        ? '미소유 영토의 나무입니다 (세라에게 구획 해금)'
+        : tree.isSapling
+          ? '자라는 중인 묘목 (수면 후 성장)'
+          : `${tag}나무 벌목${hpText}`,
+    };
+  }
+
   updateCursor(playerPos, playerYaw, slotId, toolLevel, inventory, visible = true, overrideTile = null) {
-    if (!visible || slotId === 'pickaxe') {
+    if (!visible || slotId === 'pickaxe' || slotId === 'axe') {
       for (const c of this.cursorCells) c.group.visible = false;
       return null;
     }

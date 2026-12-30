@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PARCEL_BIOME_BONUSES, WORLD_CONFIG } from '../config/constants.js';
+import { FOREST_REBUILD_CONFIG, PARCEL_BIOME_BONUSES, WORLD_CONFIG } from '../config/constants.js';
 
 export function parcelKey(px, pz) {
   return `${px},${pz}`;
@@ -27,10 +27,18 @@ export function getParcelBounds(px, pz) {
 
 export function getParcelBiomeId(px, pz) {
   if (px === 0 && pz === 0) return 'hub_river';
-  const ring = Math.max(Math.abs(px), Math.abs(pz));
-  if (pz <= -2 || (px === 0 && pz === -1)) return 'highland_mine';
+  // Contiguous northern mountain mining range (4 parcels, preserves 0,-1 & 0,-2)
+  if (pz === -2 && Math.abs(px) <= 1) return 'highland_mine';
+  if (px === 0 && pz === -1) return 'highland_mine';
+  // Dedicated lush timber reserve forests (4 parcels, accessible near starter hub)
+  if ((px === -1 && pz === -1) || (px === -2 && pz === -1) || (px === 2 && pz === -1) || (px === 1 && pz === 1)) {
+    return 'forest_reserve';
+  }
+  // Fertile eastern meadows (2 parcels)
   if (px >= 1 && pz === 0) return 'fertile_meadow';
+  // Western pond-forest fishing parcels (6 parcels — ALL guaranteed fishable ponds!)
   if (px <= -1 && pz >= 0) return 'pond_forest';
+  const ring = Math.max(Math.abs(px), Math.abs(pz));
   if (ring >= 2) return 'outer_plateau';
   return 'open_plains';
 }
@@ -73,6 +81,7 @@ export function getParcelMeta(px, pz) {
   if (ring === 1 && dist === 1) {
     const r1Map = {
       open_plains: 550,
+      forest_reserve: 600,
       pond_forest: 620,
       fertile_meadow: 680,
       highland_mine: 750,
@@ -86,6 +95,7 @@ export function getParcelMeta(px, pz) {
   } else if (dist === 2 && ring === 2) {
     const r2CardMap = {
       open_plains: 1800,
+      forest_reserve: 1950,
       pond_forest: 2000,
       outer_plateau: 2100,
       fertile_meadow: 2200,
@@ -95,6 +105,7 @@ export function getParcelMeta(px, pz) {
   } else {
     const r2MidMap = {
       open_plains: 2600,
+      forest_reserve: 2700,
       pond_forest: 2800,
       fertile_meadow: 3000,
       outer_plateau: 3100,
@@ -124,6 +135,7 @@ export class ParcelSystem {
     this.terrain = terrain;
     this.owned = new Set(['0,0']);
     this.cleared = new Set(); // Delta set of parcels with cleared scrub/trees & gentle flattening
+    this.forestProjects = new Map(); // "px,pz" -> { stage: 1|2, weeksLeft, totalWeeks, isReserve, regrownBoost }
     this.borderGroup = new THREE.Group();
     this.borderGroup.name = 'parcel_borders';
     this.worldRoot.add(this.borderGroup);
@@ -151,12 +163,96 @@ export class ParcelSystem {
     }
   }
 
+  loadForestProjects(obj) {
+    this.forestProjects.clear();
+    if (!obj || typeof obj !== 'object') return;
+    for (const [k, proj] of Object.entries(obj)) {
+      if (!proj || typeof proj !== 'object') continue;
+      if (!this.owned.has(k)) continue;
+      const stage = proj.stage === 2 ? 2 : 1;
+      const totalWeeks = Math.max(1, Math.floor(Number(proj.totalWeeks) || 1));
+      const weeksLeft = Math.max(0, Math.floor(Number(proj.weeksLeft) || 0));
+      this.forestProjects.set(k, {
+        stage,
+        weeksLeft: stage === 2 ? 0 : weeksLeft,
+        totalWeeks,
+        isReserve: Boolean(proj.isReserve),
+        regrownBoost: Boolean(proj.regrownBoost || stage === 2),
+      });
+    }
+  }
+
   serialize() {
     return [...this.owned];
   }
 
   serializeCleared() {
     return [...this.cleared];
+  }
+
+  serializeForestProjects() {
+    const out = {};
+    for (const [k, proj] of this.forestProjects.entries()) {
+      out[k] = { ...proj };
+    }
+    return out;
+  }
+
+  getForestProject(px, pz) {
+    return this.forestProjects.get(parcelKey(px, pz)) || null;
+  }
+
+  getForestProjectAtWorld(x, z) {
+    const [px, pz] = worldToParcel(x, z);
+    return this.forestProjects.get(parcelKey(px, pz)) || null;
+  }
+
+  getForestRebuildSpec(px, pz) {
+    const biomeId = getParcelBiomeId(px, pz);
+    const isReserve = biomeId === 'forest_reserve';
+    return {
+      isReserve,
+      cost: isReserve ? FOREST_REBUILD_CONFIG.reserveCost : FOREST_REBUILD_CONFIG.normalCost,
+      weeks: isReserve ? FOREST_REBUILD_CONFIG.reserveWeeks : FOREST_REBUILD_CONFIG.normalWeeks,
+      yieldMult: isReserve ? FOREST_REBUILD_CONFIG.reserveYieldMult : FOREST_REBUILD_CONFIG.normalYieldMult,
+    };
+  }
+
+  startForestProject(px, pz) {
+    const k = parcelKey(px, pz);
+    if (!this.owned.has(k)) return { ok: false, reason: '소유한 구획에서만 실행할 수 있습니다.' };
+    const existing = this.forestProjects.get(k);
+    if (existing && existing.stage === 1 && existing.weeksLeft > 0) {
+      return { ok: false, reason: `이미 숲 재건이 진행 중입니다 (${existing.weeksLeft}주 남음).` };
+    }
+    const spec = this.getForestRebuildSpec(px, pz);
+    const proj = {
+      stage: 1,
+      weeksLeft: spec.weeks,
+      totalWeeks: spec.weeks,
+      isReserve: spec.isReserve,
+      regrownBoost: false,
+    };
+    this.forestProjects.set(k, proj);
+    return { ok: true, project: proj, spec };
+  }
+
+  advanceForestProjects() {
+    const grown = [];
+    const completed = [];
+    for (const [k, proj] of this.forestProjects.entries()) {
+      if (proj.stage !== 1 || proj.weeksLeft <= 0) continue;
+      proj.weeksLeft = Math.max(0, proj.weeksLeft - 1);
+      const [px, pz] = k.split(',').map(Number);
+      if (proj.weeksLeft === 0) {
+        proj.stage = 2;
+        proj.regrownBoost = true;
+        completed.push({ key: k, px, pz, isReserve: proj.isReserve });
+      } else {
+        grown.push({ key: k, px, pz, weeksLeft: proj.weeksLeft, isReserve: proj.isReserve });
+      }
+    }
+    return { grown, completed, anyChanged: grown.length > 0 || completed.length > 0 };
   }
 
   isParcelOwned(px, pz) {
@@ -202,6 +298,7 @@ export class ParcelSystem {
         pz,
         cleared: this.cleared.has(k),
         isHub: px === 0 && pz === 0,
+        forestProject: this.forestProjects.get(k) || null,
         ...getParcelMeta(px, pz),
       });
     }

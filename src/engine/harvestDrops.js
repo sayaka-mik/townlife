@@ -141,7 +141,22 @@ function buildDropGeometries() {
   const river_fish = buildFish(0x5da9d6, 0xbfe7ff);
   const silver_trout = buildFish(0xe0f2ff, 0xffd966);
 
-  // 8. Default gold nugget
+  // 8. Cut timber wood log (bark body + cream end rings)
+  const woodParts = [];
+  const logBody = new THREE.CylinderGeometry(0.14, 0.15, 0.56, 7);
+  logBody.rotateZ(Math.PI / 2);
+  woodParts.push(paintGeometry(logBody, 0x825532));
+  const endL = new THREE.CylinderGeometry(0.125, 0.125, 0.04, 7);
+  endL.rotateZ(Math.PI / 2);
+  endL.translate(-0.275, 0, 0);
+  woodParts.push(paintGeometry(endL, 0xe8c799));
+  const endR = new THREE.CylinderGeometry(0.132, 0.132, 0.04, 7);
+  endR.rotateZ(Math.PI / 2);
+  endR.translate(0.275, 0, 0);
+  woodParts.push(paintGeometry(endR, 0xe8c799));
+  const wood = mergeColoredParts(woodParts);
+
+  // 9. Default gold nugget
   const defaultGeom = mergeColoredParts([paintGeometry(new THREE.OctahedronGeometry(0.19, 0), 0xffd54f)]);
 
   return {
@@ -153,6 +168,7 @@ function buildDropGeometries() {
     crystal,
     river_fish,
     silver_trout,
+    wood,
     default: defaultGeom,
   };
 }
