@@ -57,6 +57,7 @@ export class EconomySystem {
       miyoHarvests: 0,
       miyoMined: 0,
       miyoFished: 0,
+      miyoChopped: 0,
       totalShipped: 0,
       totalQuests: 0,
       questStreak: 0,
@@ -137,12 +138,13 @@ export class EconomySystem {
     const miyoHarvests = this.stats.miyoHarvests || 0;
     const miyoMined = this.stats.miyoMined || 0;
     const miyoFished = this.stats.miyoFished || 0;
+    const miyoChopped = this.stats.miyoChopped || 0;
     return Math.floor(
       (this.stats.totalEarned || 0) +
         (playerHarvests + miyoHarvests * 0.5) * 12 +
         (playerMined + miyoMined * 0.5) * 15 +
         (playerFished + miyoFished * 0.5) * 16 +
-        playerChopped * 12 +
+        (playerChopped + miyoChopped * 0.5) * 12 +
         (this.stats.questScore || 0)
     );
   }

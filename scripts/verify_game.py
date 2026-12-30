@@ -407,7 +407,9 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 const img = document.getElementById('npc-portrait-img');
                                 return Boolean(
                                     img && img.getAttribute('src')?.includes('miyo.webp') &&
-                                    document.querySelectorAll('.miyo-mode-card').length === 3 &&
+                                    document.querySelectorAll('.miyo-mode-card').length === 4 &&
+                                    document.querySelectorAll('.miyo-roster-pill').length >= 1 &&
+                                    document.getElementById('miyo-parcel-select') &&
                                     document.documentElement.scrollWidth <= window.innerWidth + 2
                                 );
                             }"""
@@ -824,6 +826,83 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 if (persistChopTarget) {
                                     app.regionManager.biomePcg.choppedTrees.add(persistChopTarget.key);
                                 }
+
+                                // 10. D4 Multi-Miyo Clone System (미요 A~Z), Migration, Parcel Assignment, Far Culling & Sleep Settlement
+                                const legacyPayload = {
+                                    level: 2,
+                                    mode: 'zone',
+                                    joined: true,
+                                    anchor: { x: -18, z: -14 },
+                                    pos: { x: -17, z: -13 },
+                                    stats: { harvested: 7, trapped: 2, replanted: 3, mined: 0, shipped: 4 },
+                                };
+                                app.miyoManager.loadState(null, legacyPayload, { x: 0, z: 0 });
+                                const migratedA = app.miyoManager.getPrimary();
+                                const legacyMigrationOk = Boolean(
+                                    migratedA &&
+                                    migratedA.id === 'A' &&
+                                    migratedA.level === 2 &&
+                                    migratedA.mode === 'zone' &&
+                                    migratedA.assignedParcel === '0,0' &&
+                                    migratedA.stats.harvested === 7 &&
+                                    migratedA.stats.trapped === 2
+                                );
+                                // Restore primary Miyo A to Lv.3 zone state for prior assertions + recruit B and C
+                                migratedA.level = 3;
+                                migratedA.mode = 'zone';
+                                migratedA.assignedParcel = '0,0';
+                                app.miyo = migratedA;
+
+                                app.economy.gold = 5000;
+                                app.economy.inventory.wood = 60;
+                                const recruitB = app.miyoManager.recruitClone(app.player.position, app.player.yaw);
+                                const afterBGold = app.economy.gold;
+                                const afterBWood = app.economy.inventory.wood;
+                                const recruitC = app.miyoManager.recruitClone(app.player.position, app.player.yaw);
+                                const afterCGold = app.economy.gold;
+                                const afterCWood = app.economy.inventory.wood;
+                                const recruitCostsOk = Boolean(
+                                    recruitB.ok &&
+                                    recruitC.ok &&
+                                    afterBGold === 4100 &&
+                                    afterBWood === 45 &&
+                                    afterCGold === 2600 &&
+                                    afterCWood === 20 &&
+                                    app.miyoManager.getCount() === 3
+                                );
+                                const distinctAccentsOk = Boolean(
+                                    recruitB.clone &&
+                                    recruitC.clone &&
+                                    migratedA.accent.badge !== recruitB.clone.accent.badge &&
+                                    recruitB.clone.accent.badge !== recruitC.clone.accent.badge &&
+                                    migratedA.group.name === 'helper_miyo_A' &&
+                                    recruitB.clone.group.name === 'helper_miyo_B' &&
+                                    recruitC.clone.group.name === 'helper_miyo_C'
+                                );
+
+                                // Assign Miyo B to forest_reserve (-1, -1), upgrade to Lv.3, test far culling + nameplate auto-hide
+                                app.parcelSystem.unlockParcel(-1, -1);
+                                const assignB = recruitB.clone.assignToParcel(-1, -1, 'zone', true);
+                                recruitB.clone.level = 3;
+                                recruitB.clone.update(0.016, 1.0, { x: -12, z: -19 }, 0, false, 0);
+                                const farCulledOk = Boolean(recruitB.clone.isFarCulled && recruitB.clone.group.visible === false);
+                                // Check nameplate auto-hide at ~60u (visible 3D body, hidden nameplate)
+                                recruitB.clone.teleportTo(-12 + 60, -19);
+                                recruitB.clone.update(0.016, 1.0, { x: -12, z: -19 }, 0, false, 0);
+                                const nameplateHiddenFarOk = Boolean(recruitB.clone.label && recruitB.clone.label.visible === false);
+                                // Restore B inside (-1, -1) for sleep settlement & persistence check
+                                recruitB.clone.assignToParcel(-1, -1, 'zone', true);
+                                const woodBeforeSleepMiyo = app.economy.inventory.wood;
+                                const sleepReports = app.miyoManager.settleOffchunkOnSleep(5, false);
+                                const woodAfterSleepMiyo = app.economy.inventory.wood;
+                                const offchunkSleepOk = Boolean(
+                                    assignB.ok &&
+                                    sleepReports.some((r) => r.id === 'B' && r.chopped > 0) &&
+                                    woodAfterSleepMiyo > woodBeforeSleepMiyo
+                                );
+                                const mapMarkersCount = app.miyoManager.getMapMarkers().length;
+                                app.miyoManager.setSelectedId('B');
+
                                 app.regionManager.updateStreaming(-12, -19, true);
 
                                 app._persistState();
@@ -917,6 +996,17 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                         forestRebuildOk,
                                         persistChopKey: persistChopTarget?.key || null,
                                     },
+                                    d4MiyoClones: {
+                                        legacyMigrationOk,
+                                        recruitCostsOk,
+                                        distinctAccentsOk,
+                                        farCulledOk,
+                                        nameplateHiddenFarOk,
+                                        offchunkSleepOk,
+                                        woodFromSleepMiyo: woodAfterSleepMiyo - woodBeforeSleepMiyo,
+                                        mapMarkersCount,
+                                        sleepReportsCount: sleepReports.length,
+                                    },
                                     d1Fixes: {
                                         binPlacedNoStonePath,
                                         binRemovedClean,
@@ -950,7 +1040,10 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 const img = document.getElementById('npc-portrait-img');
                                 return Boolean(
                                     img && img.getAttribute('src')?.includes('miyo.webp') &&
-                                    document.querySelectorAll('.miyo-mode-card').length === 3
+                                    document.querySelectorAll('.miyo-mode-card').length === 4 &&
+                                    document.querySelectorAll('.miyo-roster-pill').length === 3 &&
+                                    document.querySelectorAll('.miyo-roster-row').length === 3 &&
+                                    document.getElementById('miyo-parcel-select')
                                 );
                             }"""
                         )
@@ -977,6 +1070,10 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                     miyoLevel: app.miyo?.level || 0,
                                     miyoMode: app.miyo?.mode || null,
                                     miyoAnchor: app.miyo?.anchor || null,
+                                    miyoCloneCount: app.miyoManager?.getCount?.() || 0,
+                                    miyoBParcel: app.miyoManager?.getById?.('B')?.assignedParcel || null,
+                                    miyoBLevel: app.miyoManager?.getById?.('B')?.level || 0,
+                                    miyoSelectedId: app.miyoManager?.selectedId || null,
                                     choppedTrees: app.regionManager?.biomePcg?.serializeChoppedTrees?.() || [],
                                     forestProjects: app.parcelSystem?.serializeForestProjects?.() || {},
                                 };
@@ -998,6 +1095,10 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 and persisted.get("migratedCalendarLabel") == "Y1 여름 W3"
                                 and persisted.get("miyoLevel") == 3
                                 and persisted.get("miyoMode") == "zone"
+                                and persisted.get("miyoCloneCount") == 3
+                                and persisted.get("miyoBParcel") == "-1,-1"
+                                and persisted.get("miyoBLevel") == 3
+                                and persisted.get("miyoSelectedId") == "B"
                                 and bool(fc.get("d3BiomeWood", {}).get("persistChopKey") in (persisted.get("choppedTrees") or []))
                                 and "-1,-1" in (persisted.get("forestProjects") or {})
                             ),

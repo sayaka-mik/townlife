@@ -49,6 +49,9 @@ export class NpcShopModal {
   }
 
   open(npcDef) {
+    if (npcDef?.shopType === 'helper' && npcDef.miyoId) {
+      this.callbacks.onHelperSelect?.(npcDef.miyoId);
+    }
     this.currentNpc = npcDef;
     this.isOpen = true;
     this.backdrop.classList.remove('hidden');
@@ -87,8 +90,8 @@ export class NpcShopModal {
         const hs = this.callbacks.getHelperState();
         this.tierEl.innerHTML = `
           <div class="tier-row">
-            <span>조수 등급 <strong>Lv.${hs.level}</strong> · <strong>${hs.tierName}</strong></span>
-            <span class="tier-score">반경 ${hs.radius}u</span>
+            <span>${hs.name || '미요'} · <strong>Lv.${hs.level} ${hs.tierName}</strong></span>
+            <span class="tier-score">반경 ${hs.radius}u · ${hs.roster?.count || 1}/${hs.roster?.maxCount || 26}명</span>
           </div>
           <div class="tier-progress-track"><div class="tier-progress-fill rank-${hs.level}" style="width:${Math.round((hs.level / 3) * 100)}%"></div></div>
           <div class="tier-perk-line">${hs.perk}</div>
@@ -649,17 +652,60 @@ export class NpcShopModal {
   _renderHelper() {
     const hs = this.callbacks.getHelperState?.();
     if (!hs) return;
+    const roster = hs.roster || { count: 1, maxCount: 26, selectedId: hs.id || 'A', nextClone: null, list: [] };
+    const ownedParcels = Array.isArray(hs.ownedParcels) ? hs.ownedParcels : [];
+
+    // 0. Roster Switcher Strip + Clone Recruitment Bar (미요 A ~ 미요 Z)
+    const recruitSec = document.createElement('div');
+    recruitSec.className = 'shop-section miyo-recruit-section';
+    const nextClone = roster.nextClone;
+    const canRecruit = Boolean(
+      nextClone && this.economy.gold >= nextClone.cost.gold && (hs.woodHave || 0) >= nextClone.cost.wood
+    );
+    const recruitBtnHtml = nextClone
+      ? `<button class="accent-btn compact-btn" id="btn-miyo-recruit" type="button" ${canRecruit ? '' : 'title="골드 또는 목재 부족"'}>${nextClone.name} 복제 (${nextClone.cost.gold.toLocaleString()}G · 목재${nextClone.cost.wood})</button>`
+      : `<span class="done-badge">26명 전원 영입 ✓</span>`;
+    recruitSec.innerHTML = `
+      <div class="shop-sec-title miyo-sec-head">
+        <span>미요 복제 영입 · 로스터 (${roster.count} / ${roster.maxCount}명)</span>
+        <span class="miyo-anchor-note">보유 목재 <strong>${hs.woodHave || 0}</strong></span>
+      </div>
+      <div class="miyo-recruit-bar">
+        <div class="miyo-roster-pills" id="miyo-roster-pills"></div>
+        ${recruitBtnHtml}
+      </div>
+    `;
+    const pillsWrap = recruitSec.querySelector('#miyo-roster-pills');
+    for (const c of roster.list || []) {
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = `miyo-roster-pill ${c.id === hs.id ? 'active' : ''}`;
+      pill.dataset.miyoSelect = c.id;
+      pill.style.setProperty('--miyo-accent', c.accentColor);
+      pill.innerHTML = `<span class="mrp-dot"></span><strong>${c.id}</strong><span class="mrp-mode">${c.joined ? c.modeShort : '대기'}</span>`;
+      pill.title = `${c.name} · Lv.${c.level} · ${c.modeLabel}${c.assignedParcelName && c.assignedParcel ? ` (${c.assignedParcelName})` : ''}`;
+      pill.addEventListener('click', () => {
+        this.callbacks.onHelperSelect?.(c.id);
+        this.render();
+      });
+      pillsWrap.appendChild(pill);
+    }
+    recruitSec.querySelector('#btn-miyo-recruit')?.addEventListener('click', () => {
+      this.callbacks.onHelperRecruit?.();
+      this.render();
+    });
+    this.contentEl.appendChild(recruitSec);
 
     // 1. Live stats & summon bar (or join prompt if still on standby)
     if (hs.joined === false) {
       const joinBanner = document.createElement('div');
       joinBanner.className = 'shop-highlight-bar';
       joinBanner.innerHTML = `
-        <span>미요는 대기 중입니다 (가이드 3단계 완료 시 자동 합류)</span>
+        <span>${hs.name || '미요'}는 대기 중입니다 (가이드 3단계 완료 시 자동 합류)</span>
         <button class="accent-btn compact-btn" id="btn-miyo-join" type="button" style="white-space:nowrap;flex-shrink:0">합류 (무료)</button>
       `;
       joinBanner.querySelector('#btn-miyo-join')?.addEventListener('click', () => {
-        this.callbacks.onHelperJoin?.();
+        this.callbacks.onHelperJoin?.(hs.id);
         this.render();
       });
       this.contentEl.appendChild(joinBanner);
@@ -669,25 +715,26 @@ export class NpcShopModal {
     statsSec.className = 'shop-highlight-bar miyo-status-bar';
     statsSec.innerHTML = `
       <span class="miyo-stat-summary">
-        수확 <strong>${hs.stats.harvested}</strong> · 통발 <strong>${hs.stats.trapped}</strong> · 재파종 <strong>${hs.stats.replanted}</strong> · 채광 <strong>${hs.stats.mined}</strong> · 출하 <strong>${hs.stats.shipped}</strong>
+        <strong style="color:${hs.accentColor || '#7eb2f5'}">${hs.name || '미요'}</strong> ·
+        수확 <strong>${hs.stats.harvested}</strong> · 통발 <strong>${hs.stats.trapped}</strong> · 재파종 <strong>${hs.stats.replanted}</strong> · 채광 <strong>${hs.stats.mined}</strong> · 벌목 <strong>${hs.stats.chopped || 0}</strong> · 출하 <strong>${hs.stats.shipped}</strong>
       </span>
       <button class="secondary-btn compact-btn" id="btn-miyo-summon" type="button">곁으로 부르기</button>
     `;
     statsSec.querySelector('#btn-miyo-summon')?.addEventListener('click', () => {
-      this.callbacks.onHelperSummon?.();
+      this.callbacks.onHelperSummon?.(hs.id);
       this.render();
     });
     this.contentEl.appendChild(statsSec);
 
-    // 2. 3 Behavior Modes
+    // 2. 4 Behavior Modes + Owned Parcel Assignment
     const modeSec = document.createElement('div');
     modeSec.className = 'shop-section';
     const anchorInfo = hs.anchor
-      ? `지정 위치: (${Math.round(hs.anchor.x)}, ${Math.round(hs.anchor.z)})`
+      ? `담당 좌표: (${Math.round(hs.anchor.x)}, ${Math.round(hs.anchor.z)})${hs.assignedParcel ? ` · 구획(${hs.assignedParcel})` : ''}`
       : '지정 위치 없음 (전환 시 현재 위치로 지정)';
     modeSec.innerHTML = `
       <div class="shop-sec-title miyo-sec-head">
-        <span>행동 모드 선택</span>
+        <span>${hs.name || '미요'} 행동 모드 선택</span>
         <span class="miyo-anchor-note">${anchorInfo}</span>
       </div>
       <div class="miyo-mode-grid"></div>
@@ -708,31 +755,51 @@ export class NpcShopModal {
         <div class="mmc-desc">${m.desc}</div>
       `;
       card.addEventListener('click', () => {
-        this.callbacks.onHelperModeChange?.(m.id);
+        this.callbacks.onHelperModeChange?.(m.id, hs.id);
         this.render();
       });
       modeGrid.appendChild(card);
     }
 
-    if (hs.mode === 'zone') {
-      const pinRow = document.createElement('div');
-      pinRow.className = 'miyo-pin-row';
-      pinRow.innerHTML = `
-        <span>현재 반경 <strong>${hs.radius}u</strong> 내에서 수확·통발·출하함을 자동으로 돌봅니다.</span>
-        <button class="accent-btn compact-btn" id="btn-miyo-set-anchor" type="button">현재 위치로 지정</button>
-      `;
-      pinRow.querySelector('#btn-miyo-set-anchor')?.addEventListener('click', () => {
-        this.callbacks.onHelperSetAnchor?.();
-        this.render();
-      });
-      modeSec.appendChild(pinRow);
-    }
+    // Owned Parcel Assignment Controls (available immediately for quick dispatch)
+    const assignRow = document.createElement('div');
+    assignRow.className = 'miyo-pin-row miyo-assign-row';
+    const parcelOpts = ownedParcels
+      .map(
+        (p) =>
+          `<option value="${p.px},${p.pz}" ${hs.assignedParcel === p.key ? 'selected' : ''}>${p.name} [${p.shortBadge}]</option>`
+      )
+      .join('');
+    assignRow.innerHTML = `
+      <span>구획 전담 배치 (수면 시 자동 정산):</span>
+      <div class="miyo-assign-controls">
+        <select class="miyo-parcel-select" id="miyo-parcel-select">${parcelOpts}</select>
+        <button class="accent-btn compact-btn" id="btn-miyo-assign-parcel" type="button">구획 배치</button>
+        ${
+          hs.mode === 'zone'
+            ? `<button class="secondary-btn compact-btn" id="btn-miyo-set-anchor" type="button">현 위치 지정</button>`
+            : ''
+        }
+      </div>
+    `;
+    assignRow.querySelector('#btn-miyo-assign-parcel')?.addEventListener('click', () => {
+      const sel = assignRow.querySelector('#miyo-parcel-select');
+      const val = sel?.value || '0,0';
+      const [px, pz] = val.split(',').map(Number);
+      this.callbacks.onHelperAssignParcel?.(hs.id, px, pz);
+      this.render();
+    });
+    assignRow.querySelector('#btn-miyo-set-anchor')?.addEventListener('click', () => {
+      this.callbacks.onHelperSetAnchor?.(hs.id);
+      this.render();
+    });
+    modeSec.appendChild(assignRow);
     this.contentEl.appendChild(modeSec);
 
-    // 3. 3-Tier Helper Level Upgrades
+    // 3. 3-Tier Helper Level Upgrades (per Miyo)
     const upSec = document.createElement('div');
     upSec.className = 'shop-section';
-    upSec.innerHTML = `<div class="shop-sec-title">조수 레벨 업그레이드 (현재 Lv.${hs.level} / 3)</div>`;
+    upSec.innerHTML = `<div class="shop-sec-title">${hs.name || '미요'} 레벨 업그레이드 (현재 Lv.${hs.level} / 3)</div>`;
     const upList = document.createElement('div');
     upList.className = 'shop-list';
 
@@ -759,7 +826,7 @@ export class NpcShopModal {
       `;
       if (isNext) {
         row.querySelector('button')?.addEventListener('click', () => {
-          this.callbacks.onHelperUpgrade?.();
+          this.callbacks.onHelperUpgrade?.(hs.id);
           this.render();
         });
       }
@@ -767,5 +834,41 @@ export class NpcShopModal {
     }
     upSec.appendChild(upList);
     this.contentEl.appendChild(upSec);
+
+    // 4. Full Roster Overview List (compact summary when 2+ clones exist, or always visible)
+    const rosterSec = document.createElement('div');
+    rosterSec.className = 'shop-section';
+    rosterSec.innerHTML = `<div class="shop-sec-title">전체 미요 배치 현황 (${roster.count}명)</div>`;
+    const rosterList = document.createElement('div');
+    rosterList.className = 'miyo-roster-table';
+    for (const c of roster.list || []) {
+      const rRow = document.createElement('div');
+      rRow.className = `miyo-roster-row ${c.id === hs.id ? 'active' : ''}`;
+      rRow.style.setProperty('--miyo-accent', c.accentColor);
+      const locText =
+        c.mode === 'zone' || c.mode === 'staff'
+          ? `${c.assignedParcelName}${c.isFarCulled ? ' · 원격' : ''}`
+          : '플레이어 동행';
+      rRow.innerHTML = `
+        <span class="mr-name"><span class="mrp-dot"></span><strong>${c.name}</strong> <span class="sr-have">Lv.${c.level}</span></span>
+        <span class="mr-mode-tag">${c.joined ? c.modeLabel : '대기'}</span>
+        <span class="mr-loc">${locText}</span>
+        <span class="mr-acts">
+          <button class="secondary-btn compact-btn" type="button" data-act="sel">선택</button>
+          <button class="secondary-btn compact-btn" type="button" data-act="call">부르기</button>
+        </span>
+      `;
+      rRow.querySelector('[data-act="sel"]')?.addEventListener('click', () => {
+        this.callbacks.onHelperSelect?.(c.id);
+        this.render();
+      });
+      rRow.querySelector('[data-act="call"]')?.addEventListener('click', () => {
+        this.callbacks.onHelperSummon?.(c.id);
+        this.render();
+      });
+      rosterList.appendChild(rRow);
+    }
+    rosterSec.appendChild(rosterList);
+    this.contentEl.appendChild(rosterSec);
   }
 }

@@ -48,6 +48,7 @@ export class MorningReportModal {
       settled = {},
       cropGrowth = {},
       forestProgress = null,
+      miyoReports = [],
       regenOres = 0,
       recoveredFishingSpots = 0,
       questRefreshed = 0,
@@ -191,6 +192,21 @@ export class MorningReportModal {
     }
     if (forestProgress?.grown?.length > 0) {
       growthChips.push(`<span class="mr-chip chip-crop">숲 묘목 성장 ${forestProgress.grown.length}곳</span>`);
+    }
+    if (Array.isArray(miyoReports) && miyoReports.length > 0) {
+      for (const mr of miyoReports.slice(0, 6)) {
+        const parts = [];
+        if (mr.harvested > 0) parts.push(`수확 ${mr.harvested}`);
+        if (mr.trapped > 0) parts.push(`통발 ${mr.trapped}`);
+        if (mr.replanted > 0) parts.push(`재파종 ${mr.replanted}`);
+        if (mr.mined > 0) parts.push(`채광 ${mr.mined}`);
+        if (mr.chopped > 0) parts.push(`벌목 ${mr.chopped}`);
+        if (parts.length > 0) {
+          growthChips.push(
+            `<span class="mr-chip chip-crop" style="border-color:${mr.accentColor || '#7eb2f5'}">${mr.name} (${mr.parcelName}): ${parts.join(' · ')}</span>`
+          );
+        }
+      }
     }
     if (regenOres > 0) {
       growthChips.push(`<span class="mr-chip chip-ore">고원 광맥 재생성 ${regenOres}곳</span>`);

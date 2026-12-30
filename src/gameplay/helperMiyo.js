@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import {
   MIYO_MODES,
-  MIYO_NPC_DEF,
   MIYO_UPGRADES,
+  createMiyoDef,
+  getMiyoCloneAccent,
   getMiyoTierDef,
 } from '../config/npcAssets.js';
+import { getParcelBounds, parcelKey, worldToParcel } from '../world/parcelSystem.js';
 
 function flatMat(color, extra = {}) {
   return new THREE.MeshStandardMaterial({
@@ -16,7 +18,7 @@ function flatMat(color, extra = {}) {
   });
 }
 
-function createMiyoNameplateTexture(modeLabel, level) {
+function createMiyoNameplateTexture(displayName, modeLabel, level, accentColor = '#7eb2f5', parcelTag = '') {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 80;
@@ -27,18 +29,19 @@ function createMiyoNameplateTexture(modeLabel, level) {
     ctx.beginPath();
     ctx.roundRect(10, 10, 236, 60, 14);
     ctx.fill();
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = '#7eb2f5';
+    ctx.lineWidth = 2.8;
+    ctx.strokeStyle = accentColor;
     ctx.stroke();
 
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ffffff';
     ctx.font = '700 22px "Pretendard", "Noto Sans KR", sans-serif';
-    ctx.fillText('미요', 128, 36);
+    ctx.fillText(displayName, 128, 36);
 
-    ctx.fillStyle = '#9ecbff';
-    ctx.font = '600 15px "Pretendard", "Noto Sans KR", sans-serif';
-    ctx.fillText(`조수 Lv.${level} · ${modeLabel}`, 128, 58);
+    ctx.fillStyle = accentColor;
+    ctx.font = '600 14px "Pretendard", "Noto Sans KR", sans-serif';
+    const sub = parcelTag ? `Lv.${level} · ${modeLabel} · ${parcelTag}` : `조수 Lv.${level} · ${modeLabel}`;
+    ctx.fillText(sub, 128, 58);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.needsUpdate = true;
@@ -46,16 +49,17 @@ function createMiyoNameplateTexture(modeLabel, level) {
 }
 
 /**
- * Companion Helper NPC '미요' (Miyo) modeled after ./assets/char/miyo.webp:
- * lavender long hair, tall bunny ears, red cardigan, teal ribbon, navy skirt & small ledger.
+ * Companion Helper NPC '미요' (Miyo A..Z) modeled after ./assets/char/miyo.webp:
+ * lavender long hair, tall bunny ears, red cardigan, accent ribbon, navy skirt & small ledger.
  *
  * Modes:
- * - 'assist': Follows player and harvests ripe crops & ready fish traps (Lv.2 replants, Lv.3 mines & ships).
- * - 'zone':   Works around a player-assigned anchor point (radius 24u / 30u at Lv.3) + auto-ships to nearby bin.
+ * - 'assist': Follows player and harvests ripe crops & ready fish traps (Lv.2 replants, Lv.3 mines/chops & ships).
+ * - 'zone':   Works around assigned parcel/anchor (radius 28u / 32u / 42u) + auto-ships to nearby bin.
+ * - 'staff':  Reserved Outpost Hub staff mode (stays at anchor for D5 3-NPC unified hub shop).
  * - 'stroll': Walks beside the player without working.
  */
 export class HelperMiyo {
-  constructor(worldRoot, terrain, camera, tileGrid, oreManager, economy, callbacks = {}) {
+  constructor(worldRoot, terrain, camera, tileGrid, oreManager, economy, callbacks = {}, miyoId = 'A') {
     this.worldRoot = worldRoot;
     this.terrain = terrain;
     this.camera = camera;
@@ -64,32 +68,39 @@ export class HelperMiyo {
     this.economy = economy;
     this.callbacks = callbacks;
 
-    this.def = MIYO_NPC_DEF;
+    this.def = createMiyoDef(miyoId);
+    this.id = this.def.miyoId;
+    this.displayName = this.def.name;
+    this.accent = getMiyoCloneAccent(this.id);
     this.level = 1;
-    this.mode = 'assist'; // 'assist' | 'zone' | 'stroll'
+    this.mode = 'assist'; // 'assist' | 'zone' | 'staff' | 'stroll'
     this.joined = false; // Joins automatically after tutorial step 3 or manual opt-in (legacy saves default true)
-    this.anchor = null; // { x, z } for zone mode
+    this.assignedParcel = null; // "px,pz" for zone/staff assignment
+    this.anchor = null; // { x, z } for zone/staff mode
     this.stats = {
       harvested: 0,
       trapped: 0,
       replanted: 0,
       mined: 0,
+      chopped: 0,
       shipped: 0,
     };
 
     this.position = new THREE.Vector3(0, 0, 0);
     this.yaw = 0;
     this.isMoving = false;
+    this.isFarCulled = false;
     this.walkCycle = 0;
     this.workTimer = 0; // wave animation timer
     this.actionCooldown = 0.8;
     this.scanCooldown = 0.25;
-    this.pendingTarget = null; // { kind: 'crop'|'fish_trap'|'ore', tx?, tz?, node?, x, z }
+    this.offchunkCooldown = 6.0;
+    this.pendingTarget = null; // { kind: 'crop'|'fish_trap'|'ore'|'tree', tx?, tz?, node?, tree?, x, z }
     this.lastActionLabel = '';
     this._labelKey = '';
 
     this.group = new THREE.Group();
-    this.group.name = 'helper_miyo';
+    this.group.name = `helper_miyo_${this.id}`;
     this._buildModel();
     this.worldRoot.add(this.group);
     this._refreshNameplate();
@@ -102,8 +113,8 @@ export class HelperMiyo {
     const eyeMat = flatMat(0xe8a838, { emissive: 0x5c3605, emissiveIntensity: 0.25 });
     const blushMat = flatMat(0xf09fa5);
     const blouseMat = flatMat(0xf4f5fa);
-    const ribbonMat = flatMat(0x2d948a);
-    const gemMat = flatMat(0x4de08c, { emissive: 0x165e35, emissiveIntensity: 0.4 });
+    const ribbonMat = flatMat(this.accent.ribbon);
+    const gemMat = flatMat(this.accent.gem, { emissive: this.accent.ribbon, emissiveIntensity: 0.35 });
     const chokerMat = flatMat(0x232530);
     const cardiMat = flatMat(0xa61d34);
     const cardiTrimMat = flatMat(0x831428);
@@ -316,11 +327,21 @@ export class HelperMiyo {
   _refreshNameplate() {
     const modeDef = MIYO_MODES.find((m) => m.id === this.mode) || MIYO_MODES[0];
     const labelMode = this.joined ? modeDef.short : '대기';
-    const key = `${labelMode}:${this.level}:${this.joined ? 1 : 0}`;
+    const parcelTag =
+      (this.mode === 'zone' || this.mode === 'staff') && this.assignedParcel
+        ? `(${this.assignedParcel})`
+        : '';
+    const key = `${this.id}:${labelMode}:${this.level}:${this.joined ? 1 : 0}:${parcelTag}`;
     if (key === this._labelKey) return;
     this._labelKey = key;
     if (this.labelMat.map) this.labelMat.map.dispose();
-    this.labelMat.map = createMiyoNameplateTexture(labelMode, this.level);
+    this.labelMat.map = createMiyoNameplateTexture(
+      this.displayName,
+      labelMode,
+      this.level,
+      this.accent.badge,
+      parcelTag
+    );
     this.labelMat.needsUpdate = true;
   }
 
@@ -348,6 +369,14 @@ export class HelperMiyo {
       } else {
         this.anchor = null;
       }
+      if (typeof saved.assignedParcel === 'string' && /^-?\d+,-?\d+$/.test(saved.assignedParcel)) {
+        this.assignedParcel = saved.assignedParcel;
+      } else if (this.anchor && (this.mode === 'zone' || this.mode === 'staff')) {
+        const [px, pz] = worldToParcel(this.anchor.x, this.anchor.z);
+        this.assignedParcel = parcelKey(px, pz);
+      } else {
+        this.assignedParcel = null;
+      }
       if (saved.stats && typeof saved.stats === 'object') {
         for (const k of Object.keys(this.stats)) {
           if (Number.isFinite(saved.stats[k])) this.stats[k] = Math.max(0, Math.floor(saved.stats[k]));
@@ -355,6 +384,8 @@ export class HelperMiyo {
       }
       if (saved.pos && Number.isFinite(saved.pos.x) && Number.isFinite(saved.pos.z)) {
         this.teleportTo(saved.pos.x, saved.pos.z);
+      } else if (this.anchor && (this.mode === 'zone' || this.mode === 'staff')) {
+        this.teleportTo(this.anchor.x, this.anchor.z);
       } else {
         this.teleportTo(fallbackPos.x, fallbackPos.z);
       }
@@ -362,6 +393,7 @@ export class HelperMiyo {
       this.level = 1;
       this.mode = 'assist';
       this.joined = false;
+      this.assignedParcel = null;
       this.anchor = null;
       this.teleportTo(fallbackPos.x, fallbackPos.z);
     }
@@ -370,13 +402,27 @@ export class HelperMiyo {
 
   serialize() {
     return {
+      id: this.id,
       level: this.level,
       mode: this.mode,
       joined: this.joined,
+      assignedParcel: this.assignedParcel,
       anchor: this.anchor ? { x: Number(this.anchor.x.toFixed(1)), z: Number(this.anchor.z.toFixed(1)) } : null,
       pos: { x: Number(this.position.x.toFixed(2)), z: Number(this.position.z.toFixed(2)) },
       stats: { ...this.stats },
     };
+  }
+
+  dispose() {
+    this.worldRoot.remove(this.group);
+    if (this.labelMat?.map) this.labelMat.map.dispose();
+    this.group.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) {
+        if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+        else obj.material.dispose();
+      }
+    });
   }
 
   join() {
@@ -410,11 +456,14 @@ export class HelperMiyo {
     this.joined = true;
     this.mode = valid.id;
     this.pendingTarget = null;
-    if (this.mode === 'zone') {
-      if (currentPlayerPos) {
-        this.anchor = { x: currentPlayerPos.x, z: currentPlayerPos.z };
-      } else if (!this.anchor) {
-        this.anchor = { x: this.position.x, z: this.position.z };
+    if (this.mode === 'zone' || this.mode === 'staff') {
+      if (!this.anchor) {
+        const ref = currentPlayerPos || this.position;
+        this.anchor = { x: ref.x, z: ref.z };
+      }
+      if (!this.assignedParcel) {
+        const [px, pz] = worldToParcel(this.anchor.x, this.anchor.z);
+        this.assignedParcel = parcelKey(px, pz);
       }
     }
     this._refreshNameplate();
@@ -424,7 +473,50 @@ export class HelperMiyo {
   setAnchorHere(playerPos) {
     if (!playerPos) return;
     this.anchor = { x: playerPos.x, z: playerPos.z };
+    const [px, pz] = worldToParcel(playerPos.x, playerPos.z);
+    this.assignedParcel = parcelKey(px, pz);
     this.pendingTarget = null;
+    this._refreshNameplate();
+  }
+
+  assignToParcel(px, pz, targetMode = 'zone', teleport = true) {
+    const b = getParcelBounds(px, pz);
+    const key = parcelKey(px, pz);
+    // Avoid dropping right into central river/pond if possible; pick slightly offset dry point inside parcel
+    let ax = px === 0 && pz === 0 ? -18 : b.cx;
+    let az = px === 0 && pz === 0 ? -14 : b.cz;
+    const isSubmerged = (x, z) => Boolean(this.terrain?.getWaterInfo?.(x, z)?.submerged);
+    if (isSubmerged(ax, az)) {
+      const offsets = [
+        [28, 0],
+        [-28, 0],
+        [0, 28],
+        [0, -28],
+        [40, 40],
+        [-40, -40],
+        [40, -40],
+        [-40, 40],
+      ];
+      for (const [ox, oz] of offsets) {
+        const tx = Math.max(b.minX + 12, Math.min(b.maxX - 12, b.cx + ox));
+        const tz = Math.max(b.minZ + 12, Math.min(b.maxZ - 12, b.cz + oz));
+        if (!isSubmerged(tx, tz)) {
+          ax = tx;
+          az = tz;
+          break;
+        }
+      }
+    }
+    this.joined = true;
+    this.mode = targetMode === 'staff' ? 'staff' : 'zone';
+    this.assignedParcel = key;
+    this.anchor = { x: Number(ax.toFixed(1)), z: Number(az.toFixed(1)) };
+    this.pendingTarget = null;
+    if (teleport) {
+      this.teleportTo(ax, az);
+    }
+    this._refreshNameplate();
+    return { ok: true, key, anchor: { ...this.anchor } };
   }
 
   upgradeLevel() {
@@ -461,6 +553,7 @@ export class HelperMiyo {
   }
 
   _findNextWorkTarget(centerPos) {
+    if (this.mode === 'staff' || this.mode === 'stroll') return null;
     const radius = this.getWorkRadius();
     const ripe = this.tileGrid?.findNearestRipeTileForHelper?.(centerPos, radius, this.position);
     if (ripe) return ripe;
@@ -471,16 +564,47 @@ export class HelperMiyo {
         return { kind: 'ore', node: ore, x: ore.x, z: ore.z };
       }
     }
+    if (this.level >= 3 && this.callbacks.findChoppableTreeForHelper) {
+      const tree = this.callbacks.findChoppableTreeForHelper(centerPos, radius, this.position);
+      if (tree) {
+        return { kind: 'tree', tree, x: tree.x, z: tree.z };
+      }
+    }
     return null;
   }
 
   /**
    * Executes one work action on `target`. Public so automated tests or scripts can trigger reliably.
    */
-  performWorkAction(target, playerPos = null) {
+  performWorkAction(target, playerPos = null, opts = {}) {
     if (!target) return false;
-    this.workTimer = 0.55;
+    const quiet = Boolean(opts.quiet);
+    this.workTimer = quiet ? 0 : 0.55;
     this.actionCooldown = this.getTierDef().actionCooldown;
+
+    if (target.kind === 'tree' && target.tree && this.callbacks.chopTreeForHelper) {
+      const res = this.callbacks.chopTreeForHelper(target.tree, this.level >= 3 ? 2 : 1);
+      if (res && res.hit && res.felled) {
+        this.economy.addItem('wood', res.woodCount);
+        this.economy.stats.miyoChopped = (this.economy.stats.miyoChopped || 0) + 1;
+        this.stats.chopped += 1;
+        this.lastActionLabel = `벌목 (+${res.woodCount} 목재)`;
+        if (!quiet) {
+          this.callbacks.onHarvestDrop?.(
+            target.tree.x,
+            target.tree.y + 1.15,
+            target.tree.z,
+            'wood',
+            res.woodCount,
+            () => this.position
+          );
+          this.callbacks.onWorkDone?.('tree', res, this);
+        }
+        this._maybeAutoDeposit(playerPos, quiet);
+        return true;
+      }
+      return Boolean(res?.hit);
+    }
 
     if (target.kind === 'ore' && target.node) {
       const res = this.oreManager.mineSpecificNode(target.node, this.level >= 3 ? 2 : 1);
@@ -490,16 +614,18 @@ export class HelperMiyo {
         this.economy.stats.miyoMined = (this.economy.stats.miyoMined || 0) + 1;
         this.stats.mined += 1;
         this.lastActionLabel = `광맥 채광 (+${res.count})`;
-        this.callbacks.onHarvestDrop?.(
-          res.node.x,
-          res.node.y + 0.65,
-          res.node.z,
-          res.itemId,
-          res.count,
-          () => this.position
-        );
-        this.callbacks.onWorkDone?.('ore', res);
-        this._maybeAutoDeposit(playerPos);
+        if (!quiet) {
+          this.callbacks.onHarvestDrop?.(
+            res.node.x,
+            res.node.y + 0.65,
+            res.node.z,
+            res.itemId,
+            res.count,
+            () => this.position
+          );
+          this.callbacks.onWorkDone?.('ore', res, this);
+        }
+        this._maybeAutoDeposit(playerPos, quiet);
         return true;
       }
       return res.hit;
@@ -527,8 +653,10 @@ export class HelperMiyo {
         this.economy.stats.miyoHarvests = (this.economy.stats.miyoHarvests || 0) + ev.count;
         this.stats.harvested += ev.count;
       }
-      const dropY = Math.max(this._sampleGroundY(res.wx, res.wz), -0.45) + (ev.itemId === 'apple' ? 1.8 : 0.35);
-      this.callbacks.onHarvestDrop?.(res.wx, dropY, res.wz, ev.itemId, ev.count, () => this.position);
+      if (!quiet) {
+        const dropY = Math.max(this._sampleGroundY(res.wx, res.wz), -0.45) + (ev.itemId === 'apple' ? 1.8 : 0.35);
+        this.callbacks.onHarvestDrop?.(res.wx, dropY, res.wz, ev.itemId, ev.count, () => this.position);
+      }
     }
 
     if (res.replanted) {
@@ -542,29 +670,66 @@ export class HelperMiyo {
       this.lastActionLabel = '작물 수확';
     }
 
-    this.callbacks.onWorkDone?.(res.kind, res);
-    this._maybeAutoDeposit(playerPos);
+    if (!quiet) {
+      this.callbacks.onWorkDone?.(res.kind, res, this);
+    }
+    this._maybeAutoDeposit(playerPos, quiet);
     return true;
   }
 
-  _maybeAutoDeposit(playerPos) {
+  _maybeAutoDeposit(playerPos, quiet = false) {
     // Zone mode always auto-deposits into a nearby shipping bin; Lv.3 also auto-deposits in assist mode!
     const allowed = this.mode === 'zone' || (this.mode === 'assist' && this.level >= 3);
     if (!allowed) return;
     const center = this._getWorkCenter(playerPos || this.position);
-    const bin = this.tileGrid?.findNearestShippingBin?.(center, this.getWorkRadius() + 4);
+    const bin = this.tileGrid?.findNearestShippingBin?.(center, this.getWorkRadius() + 6);
     if (!bin) return;
     const res = this.economy.depositAllToShippingBin();
     if (res.count > 0) {
       this.stats.shipped += res.count;
       this.lastActionLabel = `출하 투입 (${res.count}개)`;
-      this.callbacks.onAutoShip?.(res, bin);
+      if (!quiet) this.callbacks.onAutoShip?.(res, bin, this);
     }
   }
 
-  update(dt, elapsedTime, playerPos, playerYaw = 0, paused = false) {
+  /**
+   * Lightweight off-chunk simulation tick (zero mesh/particle overhead).
+   */
+  tickOffchunk(dt) {
+    if (!this.joined || this.mode !== 'zone') return false;
+    this.offchunkCooldown -= dt;
+    if (this.offchunkCooldown > 0) return false;
+    this.offchunkCooldown = this.level >= 3 ? 6.0 : this.level >= 2 ? 8.0 : 10.5;
+    const center = this.anchor || this.position;
+    const tgt = this._findNextWorkTarget(center);
+    if (!tgt) return false;
+    return this.performWorkAction(tgt, center, { quiet: true });
+  }
+
+  update(dt, elapsedTime, playerPos, playerYaw = 0, paused = false, followIndex = 0) {
+    const distToPlayer = this.getDistanceTo(playerPos);
+    const isStationaryMode = this.mode === 'zone' || this.mode === 'staff';
+    this.isFarCulled = isStationaryMode && distToPlayer > 140;
+
+    if (this.isFarCulled) {
+      this.group.visible = false;
+      if (!paused) this.tickOffchunk(dt);
+      return;
+    }
+    this.group.visible = true;
+
+    // Distance-based nameplate auto-shrink / auto-hide for clean visuals with multiple clones
     if (this.label && this.camera) {
-      this.label.quaternion.copy(this.camera.quaternion);
+      if (distToPlayer > 42) {
+        this.label.visible = false;
+      } else {
+        this.label.visible = true;
+        this.label.quaternion.copy(this.camera.quaternion);
+        const t = Math.max(0, Math.min(1, (distToPlayer - 18) / 24));
+        const sc = 1.0 - t * 0.28;
+        this.label.scale.set(sc, sc, 1);
+        this.labelMat.opacity = 1.0 - t * 0.5;
+      }
     }
     if (paused) return;
 
@@ -578,7 +743,12 @@ export class HelperMiyo {
     let goalZ = this.position.z;
     let stopDist = 0.2;
 
-    if (this.joined && this.mode !== 'stroll') {
+    if (this.mode === 'staff') {
+      const anchor = this.anchor || this.position;
+      goalX = anchor.x;
+      goalZ = anchor.z;
+      stopDist = 0.9;
+    } else if (this.joined && this.mode !== 'stroll') {
       const workCenter = this._getWorkCenter(playerPos);
       if (!this.pendingTarget && this.scanCooldown <= 0) {
         this.scanCooldown = 0.35;
@@ -592,6 +762,8 @@ export class HelperMiyo {
           this.pendingTarget = null;
         } else if (pt.kind === 'ore') {
           if (!pt.node || pt.node.mined) this.pendingTarget = null;
+        } else if (pt.kind === 'tree') {
+          if (!pt.tree || this.callbacks.isTreeChopped?.(pt.tree)) this.pendingTarget = null;
         } else {
           const tile = this.tileGrid.getTile(pt.tx, pt.tz);
           if (!this.tileGrid._isRipeHarvestable(tile)) this.pendingTarget = null;
@@ -601,26 +773,32 @@ export class HelperMiyo {
       if (this.pendingTarget) {
         goalX = this.pendingTarget.x;
         goalZ = this.pendingTarget.z;
-        stopDist = this.pendingTarget.kind === 'ore' ? 2.2 : 1.7;
+        stopDist = this.pendingTarget.kind === 'ore' || this.pendingTarget.kind === 'tree' ? 2.4 : 1.7;
       } else if (this.mode === 'zone' && this.anchor) {
         goalX = this.anchor.x;
         goalZ = this.anchor.z;
         stopDist = 2.4;
       } else {
-        // Follow warmly slightly behind-right of player
-        goalX = playerPos.x - Math.sin(playerYaw) * 2.0 + Math.cos(playerYaw) * 1.45;
-        goalZ = playerPos.z - Math.cos(playerYaw) * 2.0 - Math.sin(playerYaw) * 1.45;
-        stopDist = 1.6;
+        // Neat fan formation behind player when multiple Miyos follow!
+        const row = Math.floor(followIndex / 4);
+        const col = followIndex % 4;
+        const side = (col === 0 ? 1 : col === 1 ? -1 : col === 2 ? 2 : -2) * 1.45;
+        const back = 2.0 + row * 1.6;
+        goalX = playerPos.x - Math.sin(playerYaw) * back + Math.cos(playerYaw) * side;
+        goalZ = playerPos.z - Math.cos(playerYaw) * back - Math.sin(playerYaw) * side;
+        stopDist = 1.45;
       }
     } else {
-      // Stroll mode: stay gently beside player
-      goalX = playerPos.x - Math.sin(playerYaw) * 1.8 - Math.cos(playerYaw) * 1.5;
-      goalZ = playerPos.z - Math.cos(playerYaw) * 1.8 + Math.sin(playerYaw) * 1.5;
+      // Stroll mode: fan beside player
+      const side = (followIndex % 2 === 0 ? -1 : 1) * (1.5 + Math.floor(followIndex / 2) * 1.3);
+      const back = 1.8 + Math.floor(followIndex / 3) * 1.4;
+      goalX = playerPos.x - Math.sin(playerYaw) * back + Math.cos(playerYaw) * side;
+      goalZ = playerPos.z - Math.cos(playerYaw) * back - Math.sin(playerYaw) * side;
       stopDist = 1.3;
     }
 
     // Soft catch-up teleport if player warped far away in follow/stroll mode
-    if (this.mode !== 'zone' && this.getDistanceTo(playerPos) > 52) {
+    if (!isStationaryMode && distToPlayer > 52) {
       this.summonToPlayer(playerPos, playerYaw);
     }
 
@@ -648,7 +826,11 @@ export class HelperMiyo {
         const tgt = this.pendingTarget;
         this.yaw = Math.atan2(tgt.x - this.position.x, tgt.z - this.position.z);
         this.performWorkAction(tgt, playerPos);
-        if (tgt.kind !== 'ore' || tgt.node?.mined) {
+        const done =
+          (tgt.kind !== 'ore' && tgt.kind !== 'tree') ||
+          (tgt.kind === 'ore' && tgt.node?.mined) ||
+          (tgt.kind === 'tree' && this.callbacks.isTreeChopped?.(tgt.tree));
+        if (done) {
           this.pendingTarget = null;
         }
       }

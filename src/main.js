@@ -21,7 +21,7 @@ import { buildSkylineMountainRing } from './world/skylineRing.js';
 import { Player } from './gameplay/player.js';
 import { OreNodeManager } from './gameplay/oreManager.js';
 import { NpcManager } from './gameplay/npcManager.js';
-import { HelperMiyo } from './gameplay/helperMiyo.js';
+import { MiyoManager } from './gameplay/miyoManager.js';
 import { EconomySystem } from './gameplay/economy.js';
 import { FishingSystem, MAX_DAILY_CATCHES_PER_PIER } from './gameplay/fishingSystem.js';
 import { TutorialSystem } from './gameplay/tutorialSystem.js';
@@ -250,17 +250,53 @@ class TownLifeApp {
     this.regionManager.updateStreaming(startPos.x, startPos.z, true);
     this.player.teleportTo(startPos.x, startPos.z);
 
-    // Companion Helper NPC '미요' (Miyo) modeled after ./assets/char/miyo.webp
+    // Multi-Clone Companion Helper Manager '미요 A' ~ '미요 Z' modeled after ./assets/char/miyo.webp
     this._miyoPersistAt = 0;
-    this.miyo = new HelperMiyo(
+    this.miyoManager = new MiyoManager(
       this.worldRoot,
       this.terrain,
       this.camera,
       this.tileGrid,
       this.oreManager,
       this.economy,
+      this.parcelSystem,
       {
         isCropsFrozen: () => Boolean(getCalendarInfo(this.dayNight?.day || 1).effects?.freezeCrops),
+        findChoppableTreeForHelper: (centerPos, maxRadius, sortFromPos) => {
+          const trees = this.regionManager.getActiveTreesNear(centerPos, maxRadius);
+          let best = null;
+          let bestDist = Infinity;
+          const ref = sortFromPos || centerPos;
+          for (const tree of trees) {
+            if (tree.isSapling) continue;
+            if (this.regionManager.biomePcg.choppedTrees.has(tree.key)) continue;
+            if (!this.parcelSystem.isWorldPosOwned(tree.x, tree.z)) continue;
+            const d = Math.hypot(tree.x - ref.x, tree.z - ref.z);
+            if (d < bestDist) {
+              bestDist = d;
+              best = tree;
+            }
+          }
+          return best;
+        },
+        isTreeChopped: (tree) => Boolean(!tree || this.regionManager.biomePcg.choppedTrees.has(tree.key)),
+        chopTreeForHelper: (tree, toolLevel) => {
+          const res = this.regionManager.biomePcg.chopTree(tree, toolLevel, this.parcelSystem);
+          if (res.felled) {
+            this.regionManager.spawnFallingTree(tree, this.player.position);
+            this.regionManager.refreshChunkAtWorldPos(tree.x, tree.z);
+          }
+          return res;
+        },
+        collectOffchunkWoodForHelper: (px, pz, maxTrees = 1) => {
+          const trees = Math.max(0, Math.floor(maxTrees));
+          if (trees <= 0) return { trees: 0, woodCount: 0 };
+          const meta = this.parcelSystem.getForestProject(px, pz);
+          const isReserve = this.parcelSystem.getForestRebuildSpec(px, pz).isReserve;
+          if (!isReserve && !meta?.regrownBoost) return { trees: 0, woodCount: 0 };
+          const perTree = isReserve ? (meta?.regrownBoost ? 4 : 3) : 2;
+          return { trees, woodCount: trees * perTree };
+        },
         onHarvestDrop: (wx, wy, wz, itemId, count, targetGetter) => {
           this.harvestDrops.spawnDrop(wx, wy, wz, itemId, count, {
             spread: 2.2,
@@ -268,11 +304,13 @@ class TownLifeApp {
             targetGetter,
           });
         },
-        onWorkDone: (kind, res) => {
+        onWorkDone: (kind, res, clone) => {
           if (kind === 'ore' && res?.node) {
             this.vfx.spawnBurst(res.node.x, res.node.y + 0.7, res.node.z, 0xd6b88e, 7);
             this._syncDynamicColliders();
             this._recordTutorialFlag('minedOre');
+          } else if (kind === 'tree' && res?.tree) {
+            this.vfx.spawnBurst(res.tree.x, res.tree.y + 1.1, res.tree.z, 0x73bf5e, 9);
           } else if (kind === 'fish_trap') {
             this.vfx.spawnBurst(res.wx, Math.max(this.terrain.getHeight(res.wx, res.wz), -0.45) + 0.4, res.wz, 0x7ef2ff, 8);
             this._recordTutorialFlag('waterActivity');
@@ -282,25 +320,27 @@ class TownLifeApp {
               this._recordTutorialFlag('harvestedWheat');
             }
           }
-          if (this.audio?.playHarvest) this.audio.playHarvest();
+          if (this.audio?.playHarvest && (!clone || !clone.isFarCulled)) this.audio.playHarvest();
           const now = performance.now();
           if (now - this._miyoPersistAt > 2500) {
             this._miyoPersistAt = now;
             this._persistState();
           }
         },
-        onAutoShip: (res, bin) => {
+        onAutoShip: (res, bin, clone) => {
           if (res?.count > 0 && bin) {
             const by = this.terrain.getHeight(bin.x, bin.z);
-            this.floatingText.spawn(bin.x, by + 1.8, bin.z, `미요 출하 +${res.estGold}G 예정`, 'gold');
-            this.hud?.showToast?.(`미요가 수확물 ${res.count}개를 출하함에 넣었습니다!`, 'gain');
+            const who = clone?.displayName || '미요';
+            this.floatingText.spawn(bin.x, by + 1.8, bin.z, `${who} 출하 +${res.estGold}G 예정`, 'gold');
+            this.hud?.showToast?.(`${who}가 수확물 ${res.count}개를 출하함에 넣었습니다!`, 'gain');
             this._recordTutorialFlag('soldOrShipped');
             this._persistState();
           }
         },
       }
     );
-    this.miyo.loadState(saved?.miyo, { x: startPos.x + 2.2, z: startPos.z - 1.6 });
+    this.miyoManager.loadState(saved?.miyos, saved?.miyo, { x: startPos.x + 2.2, z: startPos.z - 1.6 });
+    this.miyo = this.miyoManager.getPrimary();
 
     // 4. Day/Night Cycle + Village Night PointLight
     this.townPointLight = new THREE.PointLight(0xffc26e, 0, 68, 1.35);
@@ -412,68 +452,138 @@ class TownLifeApp {
         this._persistState();
       },
       onNewSeedWorld: () => this._regenerateWithNewSeed(),
-      getHelperState: () => {
-        const tier = this.miyo.getTierDef();
+      getHelperState: (miyoId = null) => {
+        const target = (miyoId ? this.miyoManager.getById(miyoId) : null) || this.miyoManager.getSelected();
+        if (!target) return null;
+        const tier = target.getTierDef();
         return {
-          level: this.miyo.level,
-          mode: this.miyo.mode,
-          joined: this.miyo.joined,
-          anchor: this.miyo.anchor,
+          id: target.id,
+          name: target.displayName,
+          accentColor: target.accent.badge,
+          level: target.level,
+          mode: target.mode,
+          joined: target.joined,
+          assignedParcel: target.assignedParcel,
+          anchor: target.anchor,
           tierName: tier.name,
           perk: tier.perk,
-          radius: this.miyo.getWorkRadius(),
-          stats: { ...this.miyo.stats },
+          radius: target.getWorkRadius(),
+          stats: { ...target.stats },
+          woodHave: this.economy.inventory.wood || 0,
+          ownedParcels: this.parcelSystem.getOwnedParcels(),
+          roster: this.miyoManager.getRosterState(),
         };
       },
-      onHelperJoin: () => {
-        if (this.miyo.join()) {
+      onHelperSelect: (miyoId) => {
+        if (this.miyoManager.setSelectedId(miyoId)) {
+          const sel = this.miyoManager.getSelected();
+          if (sel && this.npcModal.currentNpc?.shopType === 'helper') {
+            this.npcModal.currentNpc = sel.def;
+          }
+        }
+      },
+      onHelperRecruit: () => {
+        const res = this.miyoManager.recruitClone(this.player.position, this.player.yaw);
+        if (!res.ok) {
+          this.audio.playError();
+          this.hud.showToast(res.reason, 'warn');
+          return res;
+        }
+        this.audio.playPerfectCatch();
+        this.vfx.spawnBurst(res.clone.position.x, res.clone.position.y + 1.4, res.clone.position.z, res.clone.accent.ribbon, 18, 4.8);
+        this.floatingText.spawn(
+          res.clone.position.x,
+          res.clone.position.y + 2.3,
+          res.clone.position.z,
+          `${res.clone.displayName} 영입!`,
+          'gold'
+        );
+        this.hud.showToast(
+          `${res.clone.displayName} 복제 영입 완료! (-${res.spec.cost.gold.toLocaleString()}G, 목재 -${res.spec.cost.wood})`,
+          'gold'
+        );
+        if (this.npcModal.currentNpc?.shopType === 'helper') {
+          this.npcModal.currentNpc = res.clone.def;
+        }
+        this._persistState();
+        return res;
+      },
+      onHelperJoin: (miyoId = null) => {
+        const target = (miyoId ? this.miyoManager.getById(miyoId) : null) || this.miyoManager.getSelected();
+        if (target?.join()) {
           this.audio.playPerfectCatch();
-          this.vfx.spawnBurst(this.miyo.position.x, this.miyo.position.y + 1.4, this.miyo.position.z, 0x9ed4ff, 14, 4.2);
-          this.hud.showToast('미요가 개척 조수로 합류했습니다!', 'gold');
+          this.vfx.spawnBurst(target.position.x, target.position.y + 1.4, target.position.z, 0x9ed4ff, 14, 4.2);
+          this.hud.showToast(`${target.displayName}가 개척 조수로 합류했습니다!`, 'gold');
           this._persistState();
         }
       },
-      onHelperModeChange: (modeId) => {
-        const res = this.miyo.setMode(modeId, this.player.position);
+      onHelperModeChange: (modeId, miyoId = null) => {
+        const target = (miyoId ? this.miyoManager.getById(miyoId) : null) || this.miyoManager.getSelected();
+        if (!target) return;
+        const res = target.setMode(modeId, this.player.position);
         if (res.ok) {
           this.audio.playUiClick();
           const msg =
             modeId === 'zone'
-              ? `미요: [구획 전담] 지정 완료 (반경 ${this.miyo.getWorkRadius()}u)`
-              : `미요 모드 변경: [${res.mode.label}]`;
+              ? `${target.displayName}: [구획 전담] 지정 완료 (반경 ${target.getWorkRadius()}u)`
+              : modeId === 'staff'
+                ? `${target.displayName}: [지부 관리인] 예약 상태`
+                : `${target.displayName} 모드 변경: [${res.mode.label}]`;
           this.hud.showToast(msg, 'gain');
           this._persistState();
         }
       },
-      onHelperSetAnchor: () => {
-        this.miyo.setAnchorHere(this.player.position);
+      onHelperAssignParcel: (miyoId, px, pz) => {
+        const target = this.miyoManager.getById(miyoId) || this.miyoManager.getSelected();
+        if (!target) return;
+        if (!this.parcelSystem.isParcelOwned(px, pz)) {
+          this.audio.playError();
+          this.hud.showToast('소유한 구획에만 배치할 수 있습니다.', 'warn');
+          return;
+        }
+        const res = target.assignToParcel(px, pz, 'zone', true);
+        if (res.ok) {
+          const pName = this.parcelSystem.getOwnedParcels().find((p) => p.px === px && p.pz === pz)?.name || `(${px},${pz})`;
+          this.audio.playBuild();
+          this.hud.showToast(`${target.displayName} → [${pName}] 구획 전담 배치 완료!`, 'gain');
+          this._persistState();
+        }
+      },
+      onHelperSetAnchor: (miyoId = null) => {
+        const target = (miyoId ? this.miyoManager.getById(miyoId) : null) || this.miyoManager.getSelected();
+        if (!target) return;
+        target.setAnchorHere(this.player.position);
         this.audio.playUiClick();
-        this.hud.showToast('미요 구획 전담 위치를 현재 자리로 지정했습니다.', 'gain');
+        this.hud.showToast(`${target.displayName} 구획 전담 위치를 현재 자리로 지정했습니다.`, 'gain');
         this._persistState();
       },
-      onHelperSummon: () => {
-        this.miyo.summonToPlayer(this.player.position, this.player.yaw);
+      onHelperSummon: (miyoId = null) => {
+        const target = (miyoId ? this.miyoManager.getById(miyoId) : null) || this.miyoManager.getSelected();
+        if (!target) return;
+        target.summonToPlayer(this.player.position, this.player.yaw);
         this.audio.playUiClick();
-        this.hud.showToast('미요를 곁으로 불렀습니다!', 'gain');
+        this.hud.showToast(`${target.displayName}를 곁으로 불렀습니다!`, 'gain');
         this._persistState();
       },
-      onHelperUpgrade: () => {
-        const res = this.miyo.upgradeLevel();
+      onHelperUpgrade: (miyoId = null) => {
+        const target = (miyoId ? this.miyoManager.getById(miyoId) : null) || this.miyoManager.getSelected();
+        if (!target) return;
+        const res = target.upgradeLevel();
         if (!res.ok) {
           this.audio.playError();
           this.hud.showToast(res.reason, 'warn');
           return;
         }
         this.audio.playPerfectCatch();
-        this.vfx.spawnBurst(this.miyo.position.x, this.miyo.position.y + 1.4, this.miyo.position.z, 0x9ed4ff, 18, 4.8);
+        this.vfx.spawnBurst(target.position.x, target.position.y + 1.4, target.position.z, 0x9ed4ff, 18, 4.8);
         this.floatingText.spawn(
-          this.miyo.position.x,
-          this.miyo.position.y + 2.3,
-          this.miyo.position.z,
-          `미요 ${res.upgrade.name}!`,
+          target.position.x,
+          target.position.y + 2.3,
+          target.position.z,
+          `${target.displayName} ${res.upgrade.name}!`,
           'gold'
         );
-        this.hud.showToast(`미요 업그레이드 완료! [${res.upgrade.name}] (${res.upgrade.perk})`, 'gold');
+        this.hud.showToast(`${target.displayName} 업그레이드 완료! [${res.upgrade.name}] (${res.upgrade.perk})`, 'gold');
         this._persistState();
       },
     });
@@ -513,9 +623,7 @@ class TownLifeApp {
           this._snapFloatingOrigin(sp.x, sp.z);
           this.regionManager.updateStreaming(sp.x, sp.z, true);
           this.player.teleportTo(sp.x, sp.z);
-          if (this.miyo && this.miyo.mode !== 'zone') {
-            this.miyo.summonToPlayer(this.player.position, this.player.yaw);
-          }
+          this.miyoManager?.summonFollowing(this.player.position, this.player.yaw);
           this.hud.showToast('강변 개척 마을 거점으로 이동했습니다.', 'gain');
         },
         onWarpToObelisk: (ob) => {
@@ -531,9 +639,7 @@ class TownLifeApp {
           this._snapFloatingOrigin(wx, wz);
           this.regionManager.updateStreaming(wx, wz, true);
           this.player.teleportTo(wx, wz);
-          if (this.miyo && this.miyo.mode !== 'zone') {
-            this.miyo.summonToPlayer(this.player.position, this.player.yaw);
-          }
+          this.miyoManager?.summonFollowing(this.player.position, this.player.yaw);
           const wy = this.terrain.getHeight(wx, wz);
           this.vfx.spawnBurst(wx, wy + 1.0, wz, 0x6cf0ff, 16, 4.6);
           this.floatingText.spawn(wx, wy + 1.9, wz, `${ob.name} 도착`, 'ore');
@@ -870,6 +976,7 @@ class TownLifeApp {
     this.worldMapModal.toggle({
       playerPos: this.player.position,
       playerYaw: this.player.yaw,
+      miyos: this.miyoManager?.getMapMarkers?.() || [],
     });
   }
 
@@ -1262,13 +1369,11 @@ class TownLifeApp {
       this._handleInteract();
       return true;
     }
-    if (
-      this.miyo &&
-      this.miyo.getDistanceTo(pPos) <= PLAYER_CONFIG.INTERACT_RANGE + 1.0 &&
-      Math.hypot(this.miyo.position.x - wx, this.miyo.position.z - wz) <= 2.2
-    ) {
+    const nearMiyo = this.miyoManager?.getNearest(pPos, PLAYER_CONFIG.INTERACT_RANGE + 1.0);
+    if (nearMiyo && Math.hypot(nearMiyo.position.x - wx, nearMiyo.position.z - wz) <= 2.2) {
       this.audio.playUiClick();
-      this.npcModal.open(this.miyo.def);
+      this.miyoManager.setSelectedId(nearMiyo.id);
+      this.npcModal.open(nearMiyo.def);
       return true;
     }
     return false;
@@ -1656,12 +1761,13 @@ class TownLifeApp {
       };
     }
 
-    if (this.miyo && this.miyo.getDistanceTo(pos) <= PLAYER_CONFIG.INTERACT_RANGE + 0.2) {
-      const mDef = this.miyo.getModeDef();
+    const nearMiyo = this.miyoManager?.getNearest(pos, PLAYER_CONFIG.INTERACT_RANGE + 0.2);
+    if (nearMiyo) {
+      const mDef = nearMiyo.getModeDef();
       return {
         kind: 'miyo',
-        target: this.miyo,
-        prompt: `미요 (조수 Lv.${this.miyo.level} · ${mDef.short}) — 지시 · 업그레이드`,
+        target: nearMiyo,
+        prompt: `${nearMiyo.displayName} (Lv.${nearMiyo.level} · ${mDef.short}) — 지시 · 복제 · 관리`,
       };
     }
 
@@ -1732,7 +1838,8 @@ class TownLifeApp {
       this.fishing.start(inter.target);
     } else if (inter.kind === 'miyo') {
       this.audio.playUiClick();
-      this.npcModal.open(this.miyo.def);
+      if (inter.target?.id) this.miyoManager.setSelectedId(inter.target.id);
+      this.npcModal.open(inter.target.def);
     }
   }
 
@@ -1787,6 +1894,9 @@ class TownLifeApp {
     }
     const regenOres = this.oreManager.regenerateAll();
     const recoveredFishingSpots = this.fishing.resetDailySpots();
+    const miyoReports = this.miyoManager
+      ? this.miyoManager.settleOffchunkOnSleep(day, Boolean(newCal.effects?.freezeCrops))
+      : [];
     // Settle shipping bin using the PREVIOUS week's event/featured multipliers so festival-night deposits pay full value!
     const settled = this.economy.settleShippingBinOnSleep(prevDay);
     this.economy.setCalendarDay(day);
@@ -1815,6 +1925,7 @@ class TownLifeApp {
         settled,
         cropGrowth,
         forestProgress,
+        miyoReports,
         regenOres,
         recoveredFishingSpots,
         questRefreshed: refreshedQuests.length,
@@ -1954,6 +2065,7 @@ class TownLifeApp {
       fishing: this.fishing.serialize(),
       dayNight: this.dayNight.serialize(),
       tutorial: this.tutorial.serialize(),
+      miyos: this.miyoManager ? this.miyoManager.serialize() : null,
       miyo: this.miyo ? this.miyo.serialize() : null,
       playerPos: {
         x: Number(this.player.position.x.toFixed(2)),
@@ -2087,7 +2199,7 @@ class TownLifeApp {
     this.villageDecor?.update(this.elapsedTime);
     this.oreManager.update(dt);
     this.npcManager.update(this.elapsedTime);
-    this.miyo?.update(
+    this.miyoManager?.update(
       dt,
       this.elapsedTime,
       this.player.position,

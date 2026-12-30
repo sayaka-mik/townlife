@@ -111,16 +111,6 @@ export class WorldMapModal {
         if (this._lastRenderState) this.render(this._lastRenderState);
       });
     }
-    if (this.parcelForestBtn) {
-      this.parcelForestBtn.addEventListener('click', () => {
-        if (!this.isOpen) return;
-        const [px, pz] = this.selectedParcel;
-        if (!this.parcelSystem.isParcelOwned(px, pz)) return;
-        const meta = getParcelMeta(px, pz);
-        this.callbacks.onStartForestProject?.(px, pz, meta);
-        if (this._lastRenderState) this.render(this._lastRenderState);
-      });
-    }
     if (this.newSeedBtn) {
       this.newSeedBtn.addEventListener('click', () => {
         if (!this.newSeedArmed) {
@@ -422,6 +412,25 @@ export class WorldMapModal {
     ctx.fillStyle = '#ffffff';
     ctx.fillText('강변 마을 거점', hx, hy - 10);
 
+    // Miyo A~Z Helper Location Markers
+    const miyos = Array.isArray(state?.miyos) ? state.miyos : [];
+    for (const m of miyos) {
+      const [mx, my] = this.worldToCanvas(m.x, m.z);
+      ctx.beginPath();
+      ctx.arc(mx, my, 7.5, 0, Math.PI * 2);
+      ctx.fillStyle = m.color || '#7eb2f5';
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = '#111827';
+      ctx.stroke();
+      ctx.font = '800 9.5px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#0e1420';
+      ctx.fillText(m.id || 'A', mx, my + 0.5);
+    }
+    ctx.textBaseline = 'alphabetic';
+
     // Player Arrow
     const [ppx, ppy] = this.worldToCanvas(state.playerPos.x, state.playerPos.z);
     ctx.save();
@@ -441,7 +450,9 @@ export class WorldMapModal {
     ctx.restore();
 
     if (this.coordsEl) {
-      this.coordsEl.textContent = `위치: (${Math.round(state.playerPos.x)}, ${Math.round(state.playerPos.z)}) · 소유 ${this.parcelSystem.getOwnedCount()}/25`;
+      const miyoCount = Array.isArray(state?.miyos) ? state.miyos.length : 0;
+      const miyoSuffix = miyoCount > 0 ? ` · 미요 ${miyoCount}명` : '';
+      this.coordsEl.textContent = `위치: (${Math.round(state.playerPos.x)}, ${Math.round(state.playerPos.z)}) · 소유 ${this.parcelSystem.getOwnedCount()}/25${miyoSuffix}`;
     }
     if (this.seedEl) {
       this.seedEl.textContent = `월드 시드 #${this.macro.seed} · 1,000×1,000 u`;
@@ -467,7 +478,13 @@ export class WorldMapModal {
         meta.name === meta.biome
           ? ''
           : `<span style="color:${meta.bonusColor};font-weight:700">${meta.biome}</span> · `;
-      this.parcelBiomeEl.innerHTML = `${biomePrefix}${meta.bonusLabel}${isMineBiome ? ' <span class="mpp-protect-note">(광맥 지대 보호)</span>' : ''}`;
+      const fProj = this.parcelSystem.getForestProject?.(px, pz);
+      const forestHint = fProj
+        ? fProj.stage === 1 && fProj.weeksLeft > 0
+          ? ` · 숲 재건 ${fProj.weeksLeft}주`
+          : ' · 재건 목재 보너스'
+        : '';
+      this.parcelBiomeEl.innerHTML = `${biomePrefix}${meta.bonusLabel}${forestHint}${isMineBiome ? ' <span class="mpp-protect-note">(광맥 지대 보호)</span>' : ''}`;
       this.parcelToggleBtn.disabled = false;
       this.parcelToggleBtn.className = `${cleared ? 'secondary-btn' : 'accent-btn'} compact-btn`;
       this.parcelToggleBtn.textContent = cleared

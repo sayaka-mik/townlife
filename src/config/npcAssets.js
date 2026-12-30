@@ -90,6 +90,63 @@ export const MIYO_NPC_DEF = {
   ],
 };
 
+export const MIYO_IDS = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i));
+export const MIYO_MAX_CLONES = MIYO_IDS.length;
+
+/**
+ * Subtle distinct ribbon & nameplate accent colors for Miyo clones A..Z.
+ * 'A' preserves the original teal ribbon (#2d948a) and sky badge (#7eb2f5).
+ */
+export const MIYO_ACCENT_PALETTE = [
+  { badge: '#7eb2f5', ribbon: 0x2d948a, gem: 0x4de08c }, // A
+  { badge: '#f4a2b8', ribbon: 0xc94a72, gem: 0xffd1e0 }, // B
+  { badge: '#f5cb6e', ribbon: 0xc78d24, gem: 0xfff0a6 }, // C
+  { badge: '#8be0a4', ribbon: 0x2f8f54, gem: 0xbaffcc }, // D
+  { badge: '#b89cff', ribbon: 0x6b4ab8, gem: 0xe3d6ff }, // E
+  { badge: '#78e0dc', ribbon: 0x24828a, gem: 0xbefcf9 }, // F
+  { badge: '#ffa573', ribbon: 0xc2592d, gem: 0xffd7bf }, // G
+  { badge: '#b7db72', ribbon: 0x64872c, gem: 0xe3f7b8 }, // H
+];
+
+export function getMiyoCloneIndex(id = 'A') {
+  const idx = MIYO_IDS.indexOf(String(id || 'A').toUpperCase());
+  return idx >= 0 ? idx : 0;
+}
+
+export function getMiyoCloneAccent(id = 'A') {
+  const idx = getMiyoCloneIndex(id);
+  return MIYO_ACCENT_PALETTE[idx % MIYO_ACCENT_PALETTE.length];
+}
+
+/**
+ * Escalating clone recruitment cost (gold + wood) for Miyo B..Z.
+ * idx=1 (B): 900G + 15 wood, idx=2 (C): 1,500G + 25 wood, idx=3 (D): 2,200G + 35 wood...
+ */
+export function getMiyoCloneCost(nextIndex = 1) {
+  const i = Math.max(1, Math.min(MIYO_MAX_CLONES - 1, Math.floor(Number(nextIndex) || 1)));
+  const gold =
+    i === 1
+      ? 900
+      : Math.round((900 + (i - 1) * 550 + (i - 1) * (i - 1) * 50) / 50) * 50;
+  const wood = 15 + (i - 1) * 10;
+  return { gold, wood };
+}
+
+export function createMiyoDef(id = 'A') {
+  const safeId = MIYO_IDS.includes(String(id).toUpperCase()) ? String(id).toUpperCase() : 'A';
+  const accent = getMiyoCloneAccent(safeId);
+  return {
+    ...MIYO_NPC_DEF,
+    id: safeId === 'A' ? MIYO_NPC_DEF.id : `${MIYO_NPC_DEF.id}_${safeId}`,
+    miyoId: safeId,
+    name: `미요 ${safeId}`,
+    role: safeId === 'A' ? '동행 개척 조수 (본체)' : `개척 조수 복제체 (${safeId})`,
+    accentColor: accent.badge,
+    ribbonColor: accent.ribbon,
+    gemColor: accent.gem,
+  };
+}
+
 export const MIYO_MODES = [
   {
     id: 'assist',
@@ -102,8 +159,15 @@ export const MIYO_MODES = [
     id: 'zone',
     label: '구획 전담',
     short: '전담',
-    desc: '지정한 지점에 상주하며 수확·통발 수거·근처 출하함 자동 투입을 합니다.',
+    desc: '배치한 구획에 상주하며 수확·통발·(Lv.3 채광/벌목/출하)을 수행합니다.',
     color: '#ffd166',
+  },
+  {
+    id: 'staff',
+    label: '지부 관리인',
+    short: '지부',
+    desc: '외곽 보조 거점 상주 예약 모드(D5 지부 완공 시 3인 상점 대행).',
+    color: '#f29ce6',
   },
   {
     id: 'stroll',
@@ -120,9 +184,10 @@ export const MIYO_UPGRADES = [
     name: 'Lv.1 견습 조수',
     cost: 0,
     assistRadius: 16,
-    zoneRadius: 24,
+    zoneRadius: 28,
     speed: 4.1,
     actionCooldown: 1.85,
+    sleepActionCap: 5,
     perk: '익은 작물 수확 · 찬 통발 수거 (등급 점수 0.5× 반영)',
   },
   {
@@ -130,9 +195,10 @@ export const MIYO_UPGRADES = [
     name: 'Lv.2 숙련 조수',
     cost: 850,
     assistRadius: 16,
-    zoneRadius: 24,
+    zoneRadius: 32,
     speed: 5.8,
     actionCooldown: 1.15,
+    sleepActionCap: 8,
     perk: '보유 씨앗 자동 재파종(혹한기 제외) · 이동/작업 속도 UP',
   },
   {
@@ -140,10 +206,11 @@ export const MIYO_UPGRADES = [
     name: 'Lv.3 수석 조수',
     cost: 2400,
     assistRadius: 22,
-    zoneRadius: 30,
+    zoneRadius: 42,
     speed: 7.2,
     actionCooldown: 0.72,
-    perk: '인접 광맥 채광 보조 · 출하함 자동 투입 · 반경 확대',
+    sleepActionCap: 12,
+    perk: '인접 광맥 채광 · 벌목(목재) 보조 · 출하함 자동 투입 · 반경 확대',
   },
 ];
 
