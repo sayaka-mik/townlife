@@ -249,13 +249,13 @@ export class MiyoManager {
   settleOffchunkOnSleep(day = 1, isCropsFrozen = false) {
     const reports = [];
     for (const c of this.clones) {
-      if (!c.joined || c.mode !== 'zone' || !c.assignedParcel) continue;
+      if (!c.joined || (c.mode !== 'zone' && c.mode !== 'staff') || !c.assignedParcel) continue;
       const [px, pz] = c.assignedParcel.split(',').map(Number);
       if (!Number.isFinite(px) || !Number.isFinite(pz)) continue;
       if (!this.parcelSystem?.isParcelOwned?.(px, pz)) continue;
 
       const tier = c.getTierDef();
-      const budget = tier.sleepActionCap || 5;
+      const budget = c.mode === 'staff' ? Math.max(24, c.getMiniMiyoCapacity() * 2) : tier.sleepActionCap || 5;
       const bounds = getParcelBounds(px, pz);
       const meta = getParcelMeta(px, pz);
 
@@ -279,7 +279,7 @@ export class MiyoManager {
       let actions = 0;
 
       // 1. Harvest ripe crops & ready fish traps inside this parcel
-      const canReplant = c.level >= 2 && !isCropsFrozen && !this.autoReplantPaused;
+      const canReplant = (c.mode === 'staff' || c.level >= 2) && !isCropsFrozen && !this.autoReplantPaused;
       if (this.tileGrid?.tiles) {
         const candidates = [];
         for (const [k, t] of this.tileGrid.tiles.entries()) {
@@ -341,11 +341,12 @@ export class MiyoManager {
         }
       }
 
-      // 2. Lv.3: Mine up to 2 ore veins inside this parcel
-      if (c.level >= 3 && actions < budget && this.oreManager?.nodes) {
+      // 2. Lv.3 or Staff Manager: Mine ore veins inside this parcel
+      const oreCap = c.mode === 'staff' ? 8 : 2;
+      if ((c.mode === 'staff' || c.level >= 3) && actions < budget && this.oreManager?.nodes) {
         let minedHere = 0;
         for (const node of this.oreManager.nodes) {
-          if (actions >= budget || minedHere >= 2) break;
+          if (actions >= budget || minedHere >= oreCap) break;
           if (node.mined) continue;
           if (node.x < bounds.minX || node.x >= bounds.maxX || node.z < bounds.minZ || node.z >= bounds.maxZ) continue;
           const mRes = this.oreManager.mineSpecificNode(node, 4); // guaranteed single-break on sleep pass
@@ -361,9 +362,10 @@ export class MiyoManager {
         }
       }
 
-      // 3. Lv.3: Passive timber gathering in owned forested parcels (up to 2 trees' worth)
-      if (c.level >= 3 && actions < budget && this.callbacks.collectOffchunkWoodForHelper) {
-        const wRes = this.callbacks.collectOffchunkWoodForHelper(px, pz, Math.min(2, budget - actions));
+      // 3. Lv.3 or Staff Manager: Passive timber gathering in owned forested parcels
+      const woodCap = c.mode === 'staff' ? 4 : 2;
+      if ((c.mode === 'staff' || c.level >= 3) && actions < budget && this.callbacks.collectOffchunkWoodForHelper) {
+        const wRes = this.callbacks.collectOffchunkWoodForHelper(px, pz, Math.min(woodCap, budget - actions));
         if (wRes && wRes.woodCount > 0) {
           this.economy.addItem('wood', wRes.woodCount);
           addItemSummary('wood', wRes.woodCount);
@@ -430,6 +432,9 @@ export class MiyoManager {
           modeShort: mDef.short,
           joined: c.joined,
           autoShip: Boolean(c.autoShip),
+          miniMiyoTier: c.miniMiyoTier || 1,
+          miniMiyoCapacity: c.getMiniMiyoCapacity ? c.getMiniMiyoCapacity() : 10,
+          autoForestRebuild: Boolean(c.autoForestRebuild),
           assignedParcel: c.assignedParcel,
           assignedParcelName: parcelName,
           anchor: c.anchor ? { ...c.anchor } : null,

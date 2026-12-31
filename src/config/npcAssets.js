@@ -152,21 +152,21 @@ export const MIYO_MODES = [
     id: 'assist',
     label: '동행 보조',
     short: '보조',
-    desc: '곁을 따라다니며 반경 내 익은 작물·통발을 자동 수거합니다.',
+    desc: '곁을 따라다니며 작은 미요(최대 30마리)와 주변 작물·통발을 수거합니다.',
     color: '#6ec6ff',
   },
   {
     id: 'zone',
     label: '구획 전담',
     short: '전담',
-    desc: '배치한 구획에 상주하며 수확·통발·(Lv.3 채광/벌목/출하)을 수행합니다.',
+    desc: '지정 반경(28~42u)에 상주하며 직접 수확·통발·채광/벌목/출하를 수행합니다.',
     color: '#ffd166',
   },
   {
     id: 'staff',
     label: '지부 관리인',
     short: '지부',
-    desc: '외곽 개척 지부에 상주하며 매입·대장간·토지·미요 4탭 통합 상점을 대행합니다.',
+    desc: '구획 전체(200×200u)를 작은 미요 10→30마리로 자동 관리 · 지부 4탭 상점 겸임.',
     color: '#f29ce6',
   },
   {
@@ -177,6 +177,28 @@ export const MIYO_MODES = [
     color: '#c7a4ff',
   },
 ];
+
+export const MINI_MIYO_TIERS = [
+  { tier: 1, count: 10, costGold: 0, costWood: 0, name: '기본 분대 (10마리)' },
+  { tier: 2, count: 20, costGold: 1200, costWood: 20, name: '중급 분대 (20마리)' },
+  { tier: 3, count: 30, costGold: 3200, costWood: 45, name: '최대 분대 (30마리)' },
+];
+
+export function getMiniMiyoTierDef(tier = 1) {
+  const safe = Math.max(1, Math.min(3, Math.floor(Number(tier) || 1)));
+  return MINI_MIYO_TIERS[safe - 1] || MINI_MIYO_TIERS[0];
+}
+
+export function getMiniMiyoUpgradeCost(miyoId = 'A', nextTier = 2) {
+  const def = MINI_MIYO_TIERS.find((t) => t.tier === Math.floor(Number(nextTier) || 0));
+  if (!def || def.costGold <= 0) return { gold: 0, wood: 0 };
+  const cloneIndex = getMiyoCloneIndex(miyoId);
+  const mult = 1 + Math.min(cloneIndex, 10) * 0.15;
+  return {
+    gold: Math.round((def.costGold * mult) / 50) * 50,
+    wood: Math.round(def.costWood * (1 + Math.min(cloneIndex, 10) * 0.1)),
+  };
+}
 
 export const MIYO_UPGRADES = [
   {

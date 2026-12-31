@@ -23,6 +23,7 @@ import { Player } from './gameplay/player.js';
 import { OreNodeManager } from './gameplay/oreManager.js';
 import { NpcManager } from './gameplay/npcManager.js';
 import { MiyoManager } from './gameplay/miyoManager.js';
+import { MiniMiyoSwarm } from './gameplay/miniMiyoSwarm.js';
 import { EconomySystem } from './gameplay/economy.js';
 import { FishingSystem, MAX_DAILY_CATCHES_PER_PIER } from './gameplay/fishingSystem.js';
 import { TutorialSystem } from './gameplay/tutorialSystem.js';
@@ -373,6 +374,73 @@ class TownLifeApp {
     this.miyoManager.loadState(saved?.miyos, saved?.miyo, { x: startPos.x + 2.2, z: startPos.z - 1.6 });
     this.miyo = this.miyoManager.getPrimary();
 
+    // High-performance 1-draw-call InstancedMesh Mini-Miyo Swarm (10->20->30 per parcel, follow cap 30, render cap 60)
+    this.miniMiyoSwarm = new MiniMiyoSwarm(
+      this.worldRoot,
+      this.terrain,
+      this.tileGrid,
+      this.oreManager,
+      this.economy,
+      this.parcelSystem,
+      this.miyoManager,
+      {
+        isCropsFrozen: () => Boolean(getCalendarInfo(this.dayNight?.day || 1).effects?.freezeCrops),
+        getParcelBonusesAtWorld: (x, z) => this.parcelBuildings?.getParcelBonusesAtWorld?.(x, z),
+        getChoppedCount: (px, pz) =>
+          this.regionManager.biomePcg.countChoppedInParcel(px, pz, this.macro),
+        getTreesInParcel: (px, pz) => {
+          const out = [];
+          for (const entry of this.regionManager.activeChunks.values()) {
+            for (const t of entry.trees || []) {
+              if (t.px === px && t.pz === pz && !t.isSapling && !this.regionManager.biomePcg.choppedTrees.has(t.key)) {
+                out.push(t);
+              }
+            }
+          }
+          return out;
+        },
+        getActiveTreesNear: (pos, rad) =>
+          (this.regionManager.getActiveTreesNear(pos, rad) || []).filter(
+            (t) => !t.isSapling && !this.regionManager.biomePcg.choppedTrees.has(t.key)
+          ),
+        chopTreeForMini: (tree) => {
+          if (!tree || this.regionManager.biomePcg.choppedTrees.has(tree.key)) return { hit: false };
+          const extraWood = this.parcelBuildings?.getParcelBonusesAtWorld?.(tree.x, tree.z)?.woodBonus || 0;
+          // Mini-Miyo fells cleanly in a single cooperative pass (toolLevel 3 -> 3 dmg)
+          const res = this.regionManager.biomePcg.chopTree(tree, 3, this.parcelSystem, extraWood);
+          if (res.hit && !res.felled) {
+            const res2 = this.regionManager.biomePcg.chopTree(tree, 3, this.parcelSystem, extraWood);
+            if (res2.felled) {
+              this.regionManager.refreshChunkAtWorldPos(tree.x, tree.z);
+              return res2;
+            }
+          }
+          if (res.felled) {
+            this.regionManager.refreshChunkAtWorldPos(tree.x, tree.z);
+          }
+          return res;
+        },
+        onStructureChanged: () => this._syncDynamicColliders(),
+        onAutoForestRebuild: (px, pz, mgr) => {
+          const meta = this.parcelSystem.getOwnedParcels().find((p) => p.px === px && p.pz === pz);
+          const res = this._startForestRebuildProject(px, pz, meta);
+          if (res?.ok && mgr) {
+            this.hud.showToast(`${mgr.displayName}가 [${meta?.name || `(${px},${pz})`}] 자동 숲 재건을 시작했습니다!`, 'gold');
+          }
+        },
+        onSummaryFlush: (summaryText, playSound) => {
+          this.hud?.showToast?.(summaryText, 'gain');
+          if (playSound && this.audio?.playHarvest) this.audio.playHarvest();
+          const now = performance.now();
+          if (now - this._miyoPersistAt > 2500) {
+            this._miyoPersistAt = now;
+            this._persistState();
+          }
+        },
+      }
+    );
+    this.miniMiyoSwarm.onNewMorning(this.player.position);
+
     // Non-combat dusk/night wildlife critters (rabbit, raccoon, fox) blocked by fence/scarecrow
     this.wildlifeManager = new WildlifeManager(
       this.worldRoot,
@@ -560,6 +628,14 @@ class TownLifeApp {
           outposts: this.parcelBuildings?.getOutposts?.() || [],
           roster: this.miyoManager.getRosterState(),
           replantSettings: this.miyoManager.getReplantSettings(),
+          miniMiyoTier: target.miniMiyoTier || 1,
+          miniMiyoCapacity: target.getMiniMiyoCapacity ? target.getMiniMiyoCapacity() : 10,
+          nextMiniUpgrade: target.getNextMiniMiyoUpgrade ? target.getNextMiniMiyoUpgrade() : null,
+          autoForestRebuild: Boolean(target.autoForestRebuild),
+          miniQueueStatus:
+            target.mode === 'staff' && target.assignedParcel
+              ? this.miniMiyoSwarm?.getQueueStatus?.(target.assignedParcel)
+              : this.miniMiyoSwarm?.getQueueStatus?.('follow'),
         };
       },
       onHelperSelect: (miyoId) => {
@@ -608,24 +684,72 @@ class TownLifeApp {
       onHelperModeChange: (modeId, miyoId = null) => {
         const target = (miyoId ? this.miyoManager.getById(miyoId) : null) || this.miyoManager.getSelected();
         if (!target) return;
-        if (modeId !== 'staff') {
-          this.parcelBuildings?.unassignStaffMiyo?.(target.id);
+        if (modeId === 'staff') {
+          let px = 0;
+          let pz = 0;
+          if (target.assignedParcel) {
+            const parts = target.assignedParcel.split(',').map(Number);
+            if (Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+              px = parts[0];
+              pz = parts[1];
+            }
+          } else {
+            const [cpx, cpz] = [
+              Math.round(this.player.position.x / WORLD_CONFIG.PARCEL_SIZE),
+              Math.round(this.player.position.z / WORLD_CONFIG.PARCEL_SIZE),
+            ];
+            if (this.parcelSystem.isParcelOwned(cpx, cpz)) {
+              px = cpx;
+              pz = cpz;
+            }
+          }
+          this._assignMiyoAsOutpostStaff(target.id, px, pz);
+          return;
         }
+        this.parcelBuildings?.unassignStaffMiyo?.(target.id);
         const res = target.setMode(modeId, this.player.position);
         if (res.ok) {
           this.audio.playUiClick();
           const msg =
             modeId === 'zone'
               ? `${target.displayName}: [구획 전담] 지정 완료 (반경 ${target.getWorkRadius()}u)`
-              : modeId === 'staff'
-                ? `${target.displayName}: [지부 관리인] 모드 (개척 지부에서 4탭 상점 대행)`
-                : `${target.displayName} 모드 변경: [${res.mode.label}]`;
+              : `${target.displayName} 모드 변경: [${res.mode.label}]`;
           this.hud.showToast(msg, 'gain');
           this._persistState();
         }
       },
       onHelperAssignStaff: (miyoId, px, pz) => {
         this._assignMiyoAsOutpostStaff(miyoId, px, pz);
+      },
+      onHelperUpgradeMiniMiyo: (miyoId = null) => {
+        const target = (miyoId ? this.miyoManager.getById(miyoId) : null) || this.miyoManager.getSelected();
+        if (!target) return;
+        const res = target.upgradeMiniMiyoTier();
+        if (!res.ok) {
+          this.audio.playError();
+          this.hud.showToast(res.reason, 'warn');
+          return;
+        }
+        this.audio.playPerfectCatch();
+        this.vfx.spawnBurst(target.position.x, target.position.y + 1.5, target.position.z, 0xf29ce6, 18, 4.8);
+        this.hud.showToast(
+          `${target.displayName} 작은 미요 증원 완료! [${res.upgrade.name}]`,
+          'gold'
+        );
+        this._persistState();
+      },
+      onHelperAutoForestToggle: (enabled, miyoId = null) => {
+        const target = (miyoId ? this.miyoManager.getById(miyoId) : null) || this.miyoManager.getSelected();
+        if (!target) return;
+        target.setAutoForestRebuild(enabled);
+        this.audio.playUiClick();
+        this.hud.showToast(
+          enabled
+            ? `${target.displayName} 자동 숲 재건 ON (벌목 누적 시 자동 실행)`
+            : `${target.displayName} 자동 숲 재건 OFF`,
+          'gain'
+        );
+        this._persistState();
       },
       onHelperAssignParcel: (miyoId, px, pz) => {
         const target = this.miyoManager.getById(miyoId) || this.miyoManager.getSelected();
@@ -2146,6 +2270,8 @@ class TownLifeApp {
     const miyoReports = this.miyoManager
       ? this.miyoManager.settleOffchunkOnSleep(day, Boolean(newCal.effects?.freezeCrops))
       : [];
+    // Refresh Mini-Miyo Swarm queues for the new morning so active squads deploy right at 07:55!
+    this.miniMiyoSwarm?.onNewMorning?.(this.player.position);
     // Settle shipping bin using the PREVIOUS week's event/featured multipliers so festival-night deposits pay full value!
     const settled = this.economy.settleShippingBinOnSleep(prevDay);
     this.economy.setCalendarDay(day);
@@ -2399,42 +2525,61 @@ class TownLifeApp {
   _assignMiyoAsOutpostStaff(miyoId, px, pz) {
     const target = this.miyoManager.getById(miyoId) || this.miyoManager.getSelected();
     if (!target) return { ok: false, reason: '미요 없음' };
-    const outpost = this.parcelBuildings.getOutpost(px, pz);
-    if (!outpost) {
+    if (!this.parcelSystem.isParcelOwned(px, pz)) {
       this.audio.playError();
-      this.hud.showToast('먼저 해당 구획에 개척 지부를 건설하세요.', 'warn');
-      return { ok: false, reason: '지부 없음' };
+      this.hud.showToast('소유한 구획에만 지부 관리인을 배치할 수 있습니다.', 'warn');
+      return { ok: false, reason: '미소유 구획' };
     }
+    const pKey = `${px},${pz}`;
     const wasFollowing = target.id === 'A' && (target.mode === 'assist' || target.mode === 'stroll');
-    const assignRes = this.parcelBuildings.assignStaffMiyo(px, pz, target.id);
-    if (!assignRes.ok) {
-      this.audio.playError();
-      this.hud.showToast(assignRes.reason, 'warn');
-      return assignRes;
-    }
-    // If another Miyo previously staffed this outpost, return them to assist mode cleanly
-    if (assignRes.prevStaffId && assignRes.prevStaffId !== target.id) {
-      const prev = this.miyoManager.getById(assignRes.prevStaffId);
-      if (prev && prev.mode === 'staff') {
-        prev.setMode('assist', this.player.position);
+
+    // Unassign any previous staff Miyo on this exact parcel so 1 parcel = 1 senior manager
+    for (const other of this.miyoManager.clones) {
+      if (other.id !== target.id && other.mode === 'staff' && other.assignedParcel === pKey) {
+        other.setMode('assist', this.player.position);
       }
     }
-    const safeStaff = target._findSafeSpotNear(outpost.staffX, outpost.staffZ, null, 0.75);
-    target.joined = true;
-    target.mode = 'staff';
-    target.assignedParcel = outpost.key;
-    target.anchor = { x: safeStaff.x, z: safeStaff.z };
-    target.pendingTarget = null;
-    target.teleportTo(safeStaff.x, safeStaff.z);
-    target._refreshNameplate();
+    this.parcelBuildings?.unassignStaffMiyo?.(target.id);
+
+    const outpost = this.parcelBuildings.getOutpost(px, pz);
+    let assignedOutpost = null;
+    if (outpost) {
+      const assignRes = this.parcelBuildings.assignStaffMiyo(px, pz, target.id);
+      if (assignRes.ok) {
+        assignedOutpost = assignRes.outpost;
+        if (assignRes.prevStaffId && assignRes.prevStaffId !== target.id) {
+          const prev = this.miyoManager.getById(assignRes.prevStaffId);
+          if (prev && prev.mode === 'staff') {
+            prev.setMode('assist', this.player.position);
+          }
+        }
+      }
+      const safeStaff = target._findSafeSpotNear(outpost.staffX, outpost.staffZ, null, 0.75);
+      target.joined = true;
+      target.mode = 'staff';
+      target.assignedParcel = outpost.key;
+      target.anchor = { x: safeStaff.x, z: safeStaff.z };
+      target.pendingTarget = null;
+      target.teleportTo(safeStaff.x, safeStaff.z);
+      target._refreshNameplate();
+    } else {
+      // Works seamlessly on (0,0) hub and any owned parcel even before building an outpost hub!
+      target.assignToParcel(px, pz, 'staff', true);
+    }
+
+    this.miniMiyoSwarm?.refreshParcelQueue?.(px, pz);
     this.audio.playBuild();
+    const pMeta = this.parcelSystem.getOwnedParcels().find((p) => p.px === px && p.pz === pz);
+    const label = assignedOutpost ? assignedOutpost.name : pMeta?.name || `구획 (${px},${pz})`;
+    const cap = target.getMiniMiyoCapacity ? target.getMiniMiyoCapacity() : 10;
+    const extraNote = assignedOutpost ? '4탭 상점 + ' : '';
     const followReleaseNote = wasFollowing ? ' · 동행 보조에서 해제됨' : '';
     this.hud.showToast(
-      `${target.displayName} → [${outpost.name}] 관리인 배치 완료! (대화 시 4탭 통합 상점${followReleaseNote})`,
+      `${target.displayName} → [${label}] 지부 관리인 배치! (${extraNote}작은 미요 ${cap}마리 구획 전체 관리${followReleaseNote})`,
       'gold'
     );
     this._persistState();
-    return { ok: true, outpost: assignRes.outpost, clone: target, releasedFollow: wasFollowing };
+    return { ok: true, outpost: assignedOutpost, clone: target, releasedFollow: wasFollowing };
   }
 
   _regenerateWithNewSeed() {
@@ -2601,6 +2746,12 @@ class TownLifeApp {
       this.elapsedTime,
       this.player.position,
       this.player.yaw,
+      this._isAnyModalOpen() || this.isSleeping
+    );
+    this.miniMiyoSwarm?.update(
+      dt,
+      this.elapsedTime,
+      this.player.position,
       this._isAnyModalOpen() || this.isSleeping
     );
     this.wildlifeManager?.update(

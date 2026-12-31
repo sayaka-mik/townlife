@@ -4651,3 +4651,20 @@ body.modal-open .mobile-controls-layer {
     font-size: 9.5px;
   }
 }
+
+.miyo-squad-bar {
+  background: rgba(54, 28, 52, 0.45);
+  border-color: rgba(242, 156, 230, 0.4);
+}
+
+.msb-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.msb-info strong {
+  color: #f8c4f0;
+  font-size: 12px;
+}

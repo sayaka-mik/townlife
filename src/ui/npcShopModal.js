@@ -1211,29 +1211,37 @@ export class NpcShopModal {
     });
     modeSec.appendChild(assignRow);
 
-    // Outpost Staff Assignment Row (assign this Miyo to staff any built 개척 지부)
+    // Staff Manager Assignment Row (works on ALL owned parcels including (0,0)! Deploys 10->30 Mini-Miyos)
     const outposts = Array.isArray(hs.outposts) ? hs.outposts : [];
-    if (outposts.length > 0 && this.callbacks.onHelperAssignStaff) {
+    const outpostByKey = new Map(outposts.map((o) => [o.key, o]));
+    if (ownedParcels.length > 0 && this.callbacks.onHelperAssignStaff) {
       const staffRow = document.createElement('div');
       staffRow.className = 'miyo-pin-row miyo-staff-row';
-      const opOpts = outposts
-        .map(
-          (op) =>
-            `<option value="${op.px},${op.pz}" ${hs.mode === 'staff' && hs.assignedParcel === op.key ? 'selected' : ''}>${op.name}${op.staffMiyoId ? ` (현: 미요 ${op.staffMiyoId})` : ''}</option>`
-        )
+      const staffOpts = ownedParcels
+        .map((p) => {
+          const op = outpostByKey.get(p.key);
+          const opTag = op
+            ? ` · 지부4탭${op.staffMiyoId ? `(현:${op.staffMiyoId})` : ''}`
+            : p.isHub
+              ? ' · 본 거점'
+              : '';
+          return `<option value="${p.px},${p.pz}" ${hs.mode === 'staff' && hs.assignedParcel === p.key ? 'selected' : ''}>${p.name} [${p.shortBadge}]${opTag}</option>`;
+        })
         .join('');
       const primaryFollowWarn =
         hs.id === 'A' && (hs.mode === 'assist' || hs.mode === 'stroll')
           ? `<div class="miyo-staff-warn" style="color:#ffd27a;font-size:11px;margin-top:4px;">※ 미요 A를 지부 관리인으로 배치하면 동행 보조에서 해제됩니다.</div>`
           : '';
+      const autoForestOn = Boolean(hs.autoForestRebuild);
       staffRow.innerHTML = `
         <div>
-          <span>개척 지부 관리인 배치 (4탭 통합 상점 대행):</span>
+          <span>지부 관리인 배치 (구획 전체 200×200u · 작은 미요 ${hs.miniMiyoCapacity || 10}마리 통솔):</span>
           ${primaryFollowWarn}
         </div>
         <div class="miyo-assign-controls">
-          <select class="miyo-parcel-select" id="miyo-staff-select">${opOpts}</select>
-          <button class="accent-btn compact-btn" id="btn-miyo-assign-staff" type="button">지부 배치</button>
+          <select class="miyo-parcel-select" id="miyo-staff-select">${staffOpts}</select>
+          <button class="accent-btn compact-btn" id="btn-miyo-assign-staff" type="button">관리인 배치</button>
+          <button class="secondary-btn compact-btn ${autoForestOn ? 'toggle-on' : ''}" id="btn-miyo-autoforest" type="button" title="벌목 나무가 쌓이고 골드가 충분하면 자동으로 숲 재건 시작">${autoForestOn ? '자동 숲재건 ON' : '자동 숲재건 OFF'}</button>
         </div>
       `;
       staffRow.querySelector('#btn-miyo-assign-staff')?.addEventListener('click', () => {
@@ -1244,8 +1252,39 @@ export class NpcShopModal {
           this.render();
         }
       });
+      staffRow.querySelector('#btn-miyo-autoforest')?.addEventListener('click', () => {
+        this.callbacks.onHelperAutoForestToggle?.(!autoForestOn, hs.id);
+        this.render();
+      });
       modeSec.appendChild(staffRow);
     }
+
+    // Mini-Miyo Squad Capacity Upgrade Strip (10 -> 20 -> 30 Mini-Miyos!)
+    const miniCap = hs.miniMiyoCapacity || 10;
+    const nextMini = hs.nextMiniUpgrade || null;
+    const qStat = hs.miniQueueStatus || { pending: 0, activeBots: 0 };
+    const squadBar = document.createElement('div');
+    squadBar.className = 'miyo-pin-row miyo-squad-bar';
+    const canUpMini = Boolean(
+      nextMini && this.economy.gold >= nextMini.costGold && (hs.woodHave || 0) >= nextMini.costWood
+    );
+    const miniBtnHtml = nextMini
+      ? `<button class="accent-btn compact-btn" id="btn-miyo-mini-upgrade" type="button" ${canUpMini ? '' : 'title="골드 또는 목재 부족"'}>${nextMini.count}마리 증원 (${nextMini.costGold.toLocaleString()}G · 목재${nextMini.costWood})</button>`
+      : `<span class="done-badge">최대 분대 30마리 ✓</span>`;
+    squadBar.innerHTML = `
+      <div class="msb-info">
+        <strong>작은 미요 분대: ${miniCap} / 30마리</strong>
+        <span class="mrb-hint">출동 ${qStat.activeBots} · 대기 작업 ${qStat.pending} · 수확/기억재파종/통발/채광/벌목 지원 (동행 합산 최대 30마리)</span>
+      </div>
+      <div class="miyo-assign-controls">
+        ${miniBtnHtml}
+      </div>
+    `;
+    squadBar.querySelector('#btn-miyo-mini-upgrade')?.addEventListener('click', () => {
+      this.callbacks.onHelperUpgradeMiniMiyo?.(hs.id);
+      this.render();
+    });
+    modeSec.appendChild(squadBar);
     this.contentEl.appendChild(modeSec);
 
     // 3. 3-Tier Helper Level Upgrades (per Miyo; A keeps base price, B~Z escalate +30% per clone index)

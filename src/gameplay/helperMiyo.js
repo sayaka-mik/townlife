@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import {
+  MINI_MIYO_TIERS,
   MIYO_MODES,
   MIYO_UPGRADES,
   createMiyoDef,
+  getMiniMiyoTierDef,
+  getMiniMiyoUpgradeCost,
   getMiyoCloneAccent,
   getMiyoTierDef,
   getMiyoUpgradeCost,
@@ -78,6 +81,8 @@ export class HelperMiyo {
     this.mode = 'assist'; // 'assist' | 'zone' | 'staff' | 'stroll'
     this.joined = false; // Joins automatically after tutorial step 3 or manual opt-in (legacy saves default true)
     this.autoShip = true; // Only ships Miyo's own freshly harvested crops/fish (protects wood/ores/quests)
+    this.miniMiyoTier = 1; // 1: 10 minis, 2: 20 minis, 3: 30 minis
+    this.autoForestRebuild = false; // For `staff` managers: auto-starts Forest Rebuild when chopped trees accumulate
     this.assignedParcel = null; // "px,pz" for zone/staff assignment
     this.anchor = null; // { x, z } for zone/staff mode
     this.stats = {
@@ -460,6 +465,8 @@ export class HelperMiyo {
       // Backward compatibility: legacy saves with a miyo block already had her active.
       this.joined = saved.joined !== undefined ? Boolean(saved.joined) : true;
       this.autoShip = saved.autoShip !== undefined ? Boolean(saved.autoShip) : true;
+      this.miniMiyoTier = Math.max(1, Math.min(3, Math.floor(Number(saved.miniMiyoTier) || 1)));
+      this.autoForestRebuild = Boolean(saved.autoForestRebuild);
       if (saved.anchor && Number.isFinite(saved.anchor.x) && Number.isFinite(saved.anchor.z)) {
         const safeAnchor = this._findSafeSpotNear(Number(saved.anchor.x), Number(saved.anchor.z));
         this.anchor = safeAnchor;
@@ -493,6 +500,8 @@ export class HelperMiyo {
       this.mode = 'assist';
       this.joined = false;
       this.autoShip = true;
+      this.miniMiyoTier = 1;
+      this.autoForestRebuild = false;
       this.assignedParcel = null;
       this.anchor = null;
       const safeFb = this._findSafeSpotNear(fallbackPos.x, fallbackPos.z);
@@ -508,6 +517,8 @@ export class HelperMiyo {
       mode: this.mode,
       joined: this.joined,
       autoShip: this.autoShip,
+      miniMiyoTier: this.miniMiyoTier,
+      autoForestRebuild: this.autoForestRebuild,
       assignedParcel: this.assignedParcel,
       anchor: this.anchor ? { x: Number(this.anchor.x.toFixed(1)), z: Number(this.anchor.z.toFixed(1)) } : null,
       pos: { x: Number(this.position.x.toFixed(2)), z: Number(this.position.z.toFixed(2)) },
@@ -537,6 +548,44 @@ export class HelperMiyo {
 
   getTierDef() {
     return getMiyoTierDef(this.level);
+  }
+
+  getMiniMiyoCapacity() {
+    return getMiniMiyoTierDef(this.miniMiyoTier).count;
+  }
+
+  getNextMiniMiyoUpgrade() {
+    const nextTier = this.miniMiyoTier + 1;
+    const def = MINI_MIYO_TIERS.find((t) => t.tier === nextTier);
+    if (!def) return null;
+    const cost = getMiniMiyoUpgradeCost(this.id, nextTier);
+    return {
+      ...def,
+      costGold: cost.gold,
+      costWood: cost.wood,
+    };
+  }
+
+  upgradeMiniMiyoTier() {
+    const next = this.getNextMiniMiyoUpgrade();
+    if (!next) return { ok: false, reason: '이미 최대 분대(작은 미요 30마리)입니다.' };
+    if ((this.economy.gold || 0) < next.costGold) {
+      return { ok: false, reason: `골드가 부족합니다 (필요: ${next.costGold.toLocaleString()} G)` };
+    }
+    const haveWood = this.economy.inventory.wood || 0;
+    if (haveWood < next.costWood) {
+      return { ok: false, reason: `목재가 부족합니다 (필요: ${next.costWood}개, 보유: ${haveWood}개)` };
+    }
+    this.economy.gold -= next.costGold;
+    this.economy.inventory.wood -= next.costWood;
+    this.miniMiyoTier = next.tier;
+    this.joined = true;
+    return { ok: true, upgrade: next };
+  }
+
+  setAutoForestRebuild(enabled) {
+    this.autoForestRebuild = Boolean(enabled);
+    return this.autoForestRebuild;
   }
 
   getModeDef() {
