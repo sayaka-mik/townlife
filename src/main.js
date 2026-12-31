@@ -278,7 +278,8 @@ class TownLifeApp {
       this.parcelSystem,
       {
         isCropsFrozen: () => Boolean(getCalendarInfo(this.dayNight?.day || 1).effects?.freezeCrops),
-        isPositionBlocked: (x, z, pad = 0.55) => Boolean(this.collision?.isPositionBlocked?.(x, z, pad)),
+        isPositionBlocked: (x, z, pad = 0.55) =>
+          Boolean(this.collision?.isPositionBlocked?.(x, z, pad, { buildingsOnly: true })),
         getParcelBonusesAtWorld: (x, z) => this.parcelBuildings?.getParcelBonusesAtWorld?.(x, z),
         findChoppableTreeForHelper: (centerPos, maxRadius, sortFromPos) => {
           const trees = this.regionManager.getActiveTreesNear(centerPos, maxRadius);
@@ -331,6 +332,16 @@ class TownLifeApp {
             this._recordTutorialFlag('minedOre');
           } else if (kind === 'tree' && res?.tree) {
             this.vfx.spawnBurst(res.tree.x, res.tree.y + 1.1, res.tree.z, 0x73bf5e, 9);
+          } else if (kind === 'replant') {
+            const col = res?.cropId === 'pumpkin' ? 0xffb35c : 0x7fd668;
+            this.vfx.spawnBurst(res.wx, this.terrain.getHeight(res.wx, res.wz) + 0.3, res.wz, col, 6, 3.0);
+            if (this.audio?.playPlant && (!clone || !clone.isFarCulled)) this.audio.playPlant();
+            const now = performance.now();
+            if (now - this._miyoPersistAt > 2500) {
+              this._miyoPersistAt = now;
+              this._persistState();
+            }
+            return;
           } else if (kind === 'fish_trap') {
             this.vfx.spawnBurst(res.wx, Math.max(this.terrain.getHeight(res.wx, res.wz), -0.45) + 0.4, res.wz, 0x7ef2ff, 8);
             this._recordTutorialFlag('waterActivity');
@@ -548,6 +559,7 @@ class TownLifeApp {
           ownedParcels: this.parcelSystem.getOwnedParcels(),
           outposts: this.parcelBuildings?.getOutposts?.() || [],
           roster: this.miyoManager.getRosterState(),
+          replantSettings: this.miyoManager.getReplantSettings(),
         };
       },
       onHelperSelect: (miyoId) => {
@@ -649,6 +661,28 @@ class TownLifeApp {
           enabled
             ? `${target.displayName} 자동출하 ON (본인 수확 작물·어획 초과분만 투입)`
             : `${target.displayName} 자동출하 OFF (모든 수확물 가방 보관)`,
+          'gain'
+        );
+        this._persistState();
+      },
+      onHelperReplantPauseToggle: (paused) => {
+        const next = this.miyoManager.setAutoReplantPaused(paused);
+        this.audio.playUiClick();
+        this.hud.showToast(
+          next
+            ? '자동 재파종 일시정지 — 미요가 씨앗을 사용하지 않습니다'
+            : '자동 재파종 재개 — 빈 밭(기억 작물)에 씨앗 입고 시 자동 파종',
+          next ? 'warn' : 'gain'
+        );
+        this._persistState();
+      },
+      onHelperSeedReserveChange: (qty) => {
+        const next = this.miyoManager.setSeedReserveQty(qty);
+        this.audio.playUiClick();
+        this.hud.showToast(
+          next > 0
+            ? `씨앗 가방 예비분 ${next}개 보호 설정 (초과분만 미요 자동 파종)`
+            : '씨앗 예비분 해제 — 보유 씨앗 전량 미요 자동 파종 허용',
           'gain'
         );
         this._persistState();

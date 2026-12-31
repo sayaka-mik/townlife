@@ -596,7 +596,7 @@ def run_browser_check(label: str, wait_ms: int = 2500) -> dict[str, Any]:
                                 // 6. C5 Companion Helper NPC '미요' checks + D2 freeze replant guard
                                 const miyoExists = Boolean(app.miyo && app.miyo.group && app.miyo.group.parent);
                                 app.economy.gold = Math.max(app.economy.gold, 4000);
-                                app.economy.inventory.wheat_seed = 5;
+                                app.economy.inventory.wheat_seed = 15;
                                 const wheatBeforeMiyo = app.economy.inventory.wheat || 0;
                                 app.miyo.setMode('assist', app.player.position);
                                 const lv2Res = app.miyo.upgradeLevel();

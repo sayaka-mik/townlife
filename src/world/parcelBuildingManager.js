@@ -763,7 +763,7 @@ export class ParcelBuildingManager {
   getActiveColliders() {
     const out = [];
     for (const item of this._meshes.values()) {
-      for (const c of item.colliders) out.push(c);
+      for (const c of item.colliders) out.push({ ...c, category: 'building' });
     }
     return out;
   }

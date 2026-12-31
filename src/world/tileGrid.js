@@ -1387,6 +1387,7 @@ export class TileGridSystem {
         obj,
         stage,
         watered: false,
+        meta: obj === 'wheat' ? { lastCrop: 'wheat' } : null,
       });
     }
     // Demo Pumpkin Patch (vine on [-3,3] + ripe adjacent pumpkin fruit on [-2,3] + empty tilled [-3,4])
@@ -1395,7 +1396,7 @@ export class TileGridSystem {
       obj: 'pumpkin',
       stage: 2,
       watered: false,
-      meta: { fruitKey: tileKey(-2, 3) },
+      meta: { fruitKey: tileKey(-2, 3), lastCrop: 'pumpkin' },
     });
     this.tiles.set(tileKey(-2, 3), {
       floor: 'tilled_soil',
@@ -1425,20 +1426,26 @@ export class TileGridSystem {
     if (savedTiles && typeof savedTiles === 'object') {
       for (const [k, v] of Object.entries(savedTiles)) {
         if (v && (v.floor || v.obj)) {
+          const baseMeta =
+            v.meta && typeof v.meta === 'object'
+              ? {
+                  ...v.meta,
+                  ...(v.meta.catchItems && typeof v.meta.catchItems === 'object'
+                    ? { catchItems: { ...v.meta.catchItems } }
+                    : {}),
+                }
+              : null;
+          // Auto-migrate existing wheat/pumpkin tiles to remember lastCrop for seamless auto-replanting
+          let migratedMeta = baseMeta;
+          if ((v.obj === 'wheat' || v.obj === 'pumpkin') && !migratedMeta?.lastCrop) {
+            migratedMeta = { ...(migratedMeta || {}), lastCrop: v.obj };
+          }
           this.tiles.set(k, {
             floor: v.floor || null,
             obj: v.obj || null,
             stage: Number(v.stage || 0),
             watered: Boolean(v.watered),
-            meta:
-              v.meta && typeof v.meta === 'object'
-                ? {
-                    ...v.meta,
-                    ...(v.meta.catchItems && typeof v.meta.catchItems === 'object'
-                      ? { catchItems: { ...v.meta.catchItems } }
-                      : {}),
-                  }
-                : null,
+            meta: migratedMeta,
           });
         }
       }
@@ -1942,13 +1949,83 @@ export class TileGridSystem {
   }
 
   /**
-   * Harvests a single ripe crop or collects a ready fish trap for helper Miyo.
-   * When `canReplant` is true and the tile was wheat, automatically replants wheat_seed if owned.
+   * Maps remembered tile crop IDs (`meta.lastCrop`) to their corresponding seed item IDs.
    */
-  harvestTileForHelper(tx, tz, inventory, canReplant = false) {
+  getSeedIdForCrop(cropId) {
+    if (cropId === 'wheat') return 'wheat_seed';
+    if (cropId === 'pumpkin') return 'pumpkin_seed';
+    return null;
+  }
+
+  /**
+   * Finds the nearest empty tilled_soil tile with remembered `meta.lastCrop` whose seed is
+   * currently available ABOVE the player's protected `seedReserveQty`.
+   */
+  findNearestEmptyReplantTileForHelper(
+    centerPos,
+    maxRadius = 16,
+    inventory = null,
+    seedReserveQty = 0,
+    sortFromPos = null,
+    excludeKeys = null
+  ) {
+    if (!inventory) return null;
+    const reserve = Math.max(0, Math.floor(Number(seedReserveQty) || 0));
+    let best = null;
+    let bestDist = Infinity;
+    const ref = sortFromPos || centerPos;
+    for (const [k, t] of this.tiles.entries()) {
+      if (t.floor !== 'tilled_soil' || t.obj) continue;
+      const lastCrop = t.meta?.lastCrop;
+      const seedId = this.getSeedIdForCrop(lastCrop);
+      if (!seedId) continue;
+      if ((inventory[seedId] || 0) <= reserve) continue;
+      if (excludeKeys && excludeKeys.has(`tile:${k}`)) continue;
+      const [tx, tz] = k.split(',').map(Number);
+      const [wx, wz] = tileToWorldCenter(tx, tz);
+      const dCenter = Math.hypot(wx - centerPos.x, wz - centerPos.z);
+      if (dCenter > maxRadius) continue;
+      if (!this.parcelSystem?.isWorldPosOwned?.(wx, wz)) continue;
+      const dRef = Math.hypot(wx - ref.x, wz - ref.z);
+      if (dRef < bestDist) {
+        bestDist = dRef;
+        best = { tx, tz, x: wx, z: wz, kind: 'replant', cropId: lastCrop, seedId };
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Plants a remembered `meta.lastCrop` on an empty tilled_soil tile if seeds > `seedReserveQty`.
+   */
+  replantRememberedTileForHelper(tx, tz, inventory, seedReserveQty = 0) {
+    const t = this.getTile(tx, tz);
+    if (!t || t.floor !== 'tilled_soil' || t.obj) return { ok: false };
+    const cropId = t.meta?.lastCrop;
+    const seedId = this.getSeedIdForCrop(cropId);
+    if (!seedId || !inventory) return { ok: false };
+    const reserve = Math.max(0, Math.floor(Number(seedReserveQty) || 0));
+    if ((inventory[seedId] || 0) <= reserve) return { ok: false, reason: 'reserve' };
+
+    inventory[seedId] -= 1;
+    t.obj = cropId;
+    t.stage = 0;
+    t.meta = { lastCrop: cropId };
+    this.rebuildVisuals();
+    const [wx, wz] = tileToWorldCenter(tx, tz);
+    return { ok: true, kind: 'replant', cropId, seedId, wx, wz };
+  }
+
+  /**
+   * Harvests a single ripe crop or collects a ready fish trap for helper Miyo.
+   * Always remembers `meta.lastCrop = 'wheat'` on wheat plots so Miyo auto-replants once seeds arrive!
+   * Respects `seedReserveQty` so the player's manual seed reserve is never stolen.
+   */
+  harvestTileForHelper(tx, tz, inventory, canReplant = false, seedReserveQty = 0) {
     const t = this.getTile(tx, tz);
     if (!t || !this._isRipeHarvestable(t)) return { ok: false };
     const [wx, wz] = tileToWorldCenter(tx, tz);
+    const reserve = Math.max(0, Math.floor(Number(seedReserveQty) || 0));
 
     if (t.obj === 'fish_trap' && t.stage >= 1) {
       const rawCatch = t.meta?.catchItems;
@@ -1971,16 +2048,16 @@ export class TileGridSystem {
     if (t.obj === 'wheat' && t.stage >= 2) {
       const qty = 2 + extra;
       let replanted = false;
-      if (canReplant && inventory && (inventory.wheat_seed || 0) > 0) {
+      if (canReplant && inventory && (inventory.wheat_seed || 0) > reserve) {
         inventory.wheat_seed -= 1;
         t.obj = 'wheat';
         t.stage = 0;
-        t.meta = null;
+        t.meta = { lastCrop: 'wheat' };
         replanted = true;
       } else {
         t.obj = null;
         t.stage = 0;
-        t.meta = null;
+        t.meta = { lastCrop: 'wheat' };
       }
       this.rebuildVisuals();
       return {
@@ -1997,9 +2074,10 @@ export class TileGridSystem {
 
     if (t.obj === 'pumpkin_fruit') {
       const qty = 1 + extra;
+      const keepCrop = t.meta?.lastCrop || null;
       t.obj = null;
       t.stage = 0;
-      t.meta = null;
+      t.meta = keepCrop ? { lastCrop: keepCrop } : null;
       this.rebuildVisuals();
       return {
         ok: true,
@@ -2965,7 +3043,7 @@ export class TileGridSystem {
         inventory.wheat_seed -= 1;
         existing.obj = 'wheat';
         existing.stage = 0;
-        existing.meta = null;
+        existing.meta = { lastCrop: 'wheat' };
         actedCount++;
         changedCenters.push([wx, wz]);
       } else if (slotId === 'pumpkin_seed') {
@@ -2973,7 +3051,7 @@ export class TileGridSystem {
         inventory.pumpkin_seed -= 1;
         existing.obj = 'pumpkin';
         existing.stage = 0;
-        existing.meta = {};
+        existing.meta = { lastCrop: 'pumpkin' };
         actedCount++;
         changedCenters.push([wx, wz]);
       } else if (slotId === 'apple_sapling') {
@@ -3090,7 +3168,7 @@ export class TileGridSystem {
         if (existing.obj === 'wheat' && existing.stage >= 2) {
           existing.obj = null;
           existing.stage = 0;
-          existing.meta = null;
+          existing.meta = { lastCrop: 'wheat' };
           const { extra, label } = this._rollCropBonus(wx, wz);
           if (extra > 0) {
             cropBonusCount += extra;
@@ -3102,9 +3180,10 @@ export class TileGridSystem {
           actedCount++;
           changedCenters.push([wx, wz]);
         } else if (existing.obj === 'pumpkin_fruit') {
+          const keepCrop = existing.meta?.lastCrop || null;
           existing.obj = null;
           existing.stage = 0;
-          existing.meta = null;
+          existing.meta = keepCrop ? { lastCrop: keepCrop } : null;
           const { extra, label } = this._rollCropBonus(wx, wz);
           if (extra > 0) {
             cropBonusCount += extra;

@@ -190,7 +190,11 @@ export class RegionManager {
         const y = this.terrain.getGroundHeight(lm.x, lm.z);
         const built = this.propFactory.buildLandmark(lm, y, this.macro.palette);
         if (built.mesh) group.add(built.mesh);
-        if (built.colliders) colliders.push(...built.colliders);
+        if (built.colliders) {
+          for (const c of built.colliders) {
+            colliders.push({ ...c, category: 'building' });
+          }
+        }
         if (built.animate) animatedObjects.push(built.animate);
       }
       for (const prop of poi.props || []) {

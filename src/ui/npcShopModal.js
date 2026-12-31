@@ -1110,6 +1110,38 @@ export class NpcShopModal {
     });
     this.contentEl.appendChild(statsSec);
 
+    // 1b. Global Auto-Replant Pause & Seed Reserve Protection Bar (shared across all Miyos)
+    const rp = hs.replantSettings || { autoReplantPaused: false, seedReserveQty: 10 };
+    const rpBar = document.createElement('div');
+    rpBar.className = `miyo-replant-bar ${rp.autoReplantPaused ? 'is-paused' : ''}`;
+    rpBar.innerHTML = `
+      <div class="mrb-left">
+        <button class="secondary-btn compact-btn ${rp.autoReplantPaused ? 'btn-sell-armed' : 'toggle-on'}" id="btn-miyo-replant-pause" type="button">
+          ${rp.autoReplantPaused ? '자동 재파종 일시정지 중' : '자동 재파종 활성'}
+        </button>
+        <span class="mrb-hint">빈 밭(마지막 작물 기억) 씨앗 입고 시 자동 파종 · 가방 예비분 보호</span>
+      </div>
+      <div class="mrb-reserve-pills" role="group" aria-label="씨앗 예비분 보호">
+        ${[0, 10, 20]
+          .map(
+            (n) =>
+              `<button class="sell-qbtn ${rp.seedReserveQty === n ? 'accent active-reserve' : ''}" data-seed-reserve="${n}" type="button">예비 ${n}개</button>`
+          )
+          .join('')}
+      </div>
+    `;
+    rpBar.querySelector('#btn-miyo-replant-pause')?.addEventListener('click', () => {
+      this.callbacks.onHelperReplantPauseToggle?.(!rp.autoReplantPaused);
+      this.render();
+    });
+    rpBar.querySelectorAll('[data-seed-reserve]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.callbacks.onHelperSeedReserveChange?.(Number(btn.dataset.seedReserve));
+        this.render();
+      });
+    });
+    this.contentEl.appendChild(rpBar);
+
     // 2. 4 Behavior Modes + Owned Parcel Assignment
     const modeSec = document.createElement('div');
     modeSec.className = 'shop-section';

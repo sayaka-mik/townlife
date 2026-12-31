@@ -517,7 +517,7 @@ export class VillageDecorManager {
     const out = [];
     for (const [id, slot] of this.slots.entries()) {
       if (!this.owned.has(id)) continue;
-      for (const c of slot.colliders) out.push(c);
+      for (const c of slot.colliders) out.push({ ...c, category: 'building' });
     }
     return out;
   }

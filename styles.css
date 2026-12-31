@@ -4598,3 +4598,56 @@ body.modal-open .mobile-controls-layer {
     font-size: 9.5px;
   }
 }
+
+/* Miyo Auto-Replant Pause & Seed Reserve Protection Bar */
+.miyo-replant-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(24, 42, 34, 0.55);
+  border: 1px solid rgba(107, 227, 159, 0.35);
+}
+
+.miyo-replant-bar.is-paused {
+  background: rgba(54, 34, 20, 0.62);
+  border-color: rgba(255, 179, 71, 0.55);
+}
+
+.mrb-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+}
+
+.mrb-hint {
+  font-size: 10.5px;
+  color: var(--text-dim);
+}
+
+.mrb-reserve-pills {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.mrb-reserve-pills .active-reserve {
+  box-shadow: 0 0 0 1px rgba(242, 200, 100, 0.8);
+  font-weight: 800;
+}
+
+@media (max-width: 960px), (max-height: 500px) {
+  .miyo-replant-bar {
+    padding: 5px 8px;
+    gap: 5px;
+  }
+  .mrb-hint {
+    font-size: 9.5px;
+  }
+}

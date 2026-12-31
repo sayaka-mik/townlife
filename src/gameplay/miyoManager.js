@@ -25,6 +25,27 @@ export class MiyoManager {
 
     this.clones = [];
     this.selectedId = 'A';
+    // Global auto-replant controls (shared across all Miyos & future Mini-Miyos)
+    this.autoReplantPaused = false;
+    this.seedReserveQty = 10;
+  }
+
+  setAutoReplantPaused(paused) {
+    this.autoReplantPaused = Boolean(paused);
+    return this.autoReplantPaused;
+  }
+
+  setSeedReserveQty(qty) {
+    const n = Math.max(0, Math.min(999, Math.floor(Number(qty) || 0)));
+    this.seedReserveQty = n;
+    return this.seedReserveQty;
+  }
+
+  getReplantSettings() {
+    return {
+      autoReplantPaused: this.autoReplantPaused,
+      seedReserveQty: this.seedReserveQty,
+    };
   }
 
   _clearClones() {
@@ -35,6 +56,11 @@ export class MiyoManager {
   }
 
   _spawnInstance(id) {
+    const helperCallbacks = {
+      ...this.callbacks,
+      isAutoReplantPaused: () => this.autoReplantPaused,
+      getSeedReserveQty: () => this.seedReserveQty,
+    };
     const inst = new HelperMiyo(
       this.worldRoot,
       this.terrain,
@@ -42,7 +68,7 @@ export class MiyoManager {
       this.tileGrid,
       this.oreManager,
       this.economy,
-      this.callbacks,
+      helperCallbacks,
       id
     );
     this.clones.push(inst);
@@ -89,6 +115,17 @@ export class MiyoManager {
   loadState(savedMiyos, legacyMiyo, fallbackPos = { x: 2.2, z: -1.6 }) {
     this._clearClones();
 
+    // Restore global auto-replant & seed reserve policy
+    if (savedMiyos && typeof savedMiyos === 'object') {
+      this.autoReplantPaused = Boolean(savedMiyos.autoReplantPaused);
+      this.seedReserveQty = Number.isFinite(Number(savedMiyos.seedReserveQty))
+        ? Math.max(0, Math.min(999, Math.floor(Number(savedMiyos.seedReserveQty))))
+        : 10;
+    } else {
+      this.autoReplantPaused = false;
+      this.seedReserveQty = 10;
+    }
+
     // New multi-clone format (`saved.miyos`)
     if (savedMiyos && Array.isArray(savedMiyos.list) && savedMiyos.list.length > 0) {
       const seen = new Set();
@@ -120,6 +157,8 @@ export class MiyoManager {
     return {
       version: 1,
       selectedId: this.selectedId,
+      autoReplantPaused: this.autoReplantPaused,
+      seedReserveQty: this.seedReserveQty,
       list: this.clones.map((c) => c.serialize()),
     };
   }
@@ -240,6 +279,7 @@ export class MiyoManager {
       let actions = 0;
 
       // 1. Harvest ripe crops & ready fish traps inside this parcel
+      const canReplant = c.level >= 2 && !isCropsFrozen && !this.autoReplantPaused;
       if (this.tileGrid?.tiles) {
         const candidates = [];
         for (const [k, t] of this.tileGrid.tiles.entries()) {
@@ -249,10 +289,15 @@ export class MiyoManager {
           if (wx < bounds.minX || wx >= bounds.maxX || wz < bounds.minZ || wz >= bounds.maxZ) continue;
           candidates.push({ tx, tz, wx, wz });
         }
-        const canReplant = c.level >= 2 && !isCropsFrozen;
         for (const cand of candidates) {
           if (actions >= budget) break;
-          const res = this.tileGrid.harvestTileForHelper(cand.tx, cand.tz, this.economy.inventory, canReplant);
+          const res = this.tileGrid.harvestTileForHelper(
+            cand.tx,
+            cand.tz,
+            this.economy.inventory,
+            canReplant,
+            this.seedReserveQty
+          );
           if (!res.ok) continue;
           actions++;
           for (const ev of res.events) {
@@ -269,6 +314,27 @@ export class MiyoManager {
             }
           }
           if (res.replanted) {
+            c.stats.replanted += 1;
+            summary.replanted += 1;
+          }
+        }
+
+        // 1b. Replant remembered empty `lastCrop` plots inside this parcel once seeds arrive above reserve
+        if (canReplant && actions < budget) {
+          for (const [k, t] of this.tileGrid.tiles.entries()) {
+            if (actions >= budget) break;
+            if (t.floor !== 'tilled_soil' || t.obj || !t.meta?.lastCrop) continue;
+            const [tx, tz] = k.split(',').map(Number);
+            const [wx, wz] = tileToWorldCenter(tx, tz);
+            if (wx < bounds.minX || wx >= bounds.maxX || wz < bounds.minZ || wz >= bounds.maxZ) continue;
+            const rRes = this.tileGrid.replantRememberedTileForHelper(
+              tx,
+              tz,
+              this.economy.inventory,
+              this.seedReserveQty
+            );
+            if (!rRes.ok) continue;
+            actions++;
             c.stats.replanted += 1;
             summary.replanted += 1;
           }

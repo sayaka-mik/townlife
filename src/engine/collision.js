@@ -91,9 +91,10 @@ export class CollisionSystem {
     return [nx, nz];
   }
 
-  _hitsAnyCollider(nx, nz, radius, list) {
+  _hitsAnyCollider(nx, nz, radius, list, buildingsOnly = false) {
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
+      if (buildingsOnly && c.category !== 'building') continue;
       if (c.type === 'circle') {
         const ox = nx - c.x;
         const oz = nz - c.z;
@@ -117,7 +118,7 @@ export class CollisionSystem {
     return false;
   }
 
-  isPositionBlocked(x, z, radius = 0.6) {
+  isPositionBlocked(x, z, radius = 0.6, options = null) {
     if (
       x < this.worldBounds.minX ||
       x > this.worldBounds.maxX ||
@@ -126,16 +127,24 @@ export class CollisionSystem {
     ) {
       return true;
     }
+    const buildingsOnly = Boolean(options && options.buildingsOnly);
     const [acx, acz] = worldToChunkCoord(x, z);
     for (let oxChunk = -1; oxChunk <= 1; oxChunk++) {
       for (let ozChunk = -1; ozChunk <= 1; ozChunk++) {
         const colliders = this.regionColliders.get(chunkCoordKey(acx + oxChunk, acz + ozChunk));
-        if (colliders && colliders.length > 0 && this._hitsAnyCollider(x, z, radius, colliders)) {
+        if (
+          colliders &&
+          colliders.length > 0 &&
+          this._hitsAnyCollider(x, z, radius, colliders, buildingsOnly)
+        ) {
           return true;
         }
       }
     }
-    if (this.dynamicColliders.length > 0 && this._hitsAnyCollider(x, z, radius, this.dynamicColliders)) {
+    if (
+      this.dynamicColliders.length > 0 &&
+      this._hitsAnyCollider(x, z, radius, this.dynamicColliders, buildingsOnly)
+    ) {
       return true;
     }
     return false;

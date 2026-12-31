@@ -672,6 +672,45 @@ export class HelperMiyo {
       }
     }
 
+    // 1b. Lv.2+ auto-replant remembered empty `lastCrop` plots once seeds arrive (respecting pause & reserve!)
+    const isFrozen = Boolean(
+      this.callbacks.isCropsFrozen?.() ?? this.economy?.getCalendarEffects?.().freezeCrops
+    );
+    const isReplantPaused = Boolean(this.callbacks.isAutoReplantPaused?.());
+    const reserveQty = this.callbacks.getSeedReserveQty?.() ?? 0;
+    if (this.level >= 2 && !isFrozen && !isReplantPaused && this.tileGrid?.findNearestEmptyReplantTileForHelper) {
+      for (let tries = 0; tries < 4; tries++) {
+        const emptyPlot = this.tileGrid.findNearestEmptyReplantTileForHelper(
+          centerPos,
+          radius,
+          this.economy.inventory,
+          reserveQty,
+          this.position,
+          exclude
+        );
+        if (!emptyPlot) break;
+        const eKey = this.getTargetKey(emptyPlot);
+        const plan = findMiyoPath(
+          this.position.x,
+          this.position.z,
+          emptyPlot.x,
+          emptyPlot.z,
+          (wx, wz) => this._isWalkableForPath(wx, wz),
+          { standMaxReach: 1.95, allowPartial: false, maxRadiusCells: 22, maxExpansions: 520 }
+        );
+        if (plan && plan.ok) {
+          this._path = plan.waypoints;
+          this._pathGoal = { x: emptyPlot.x, z: emptyPlot.z };
+          this._pathReplanTimer = 0.7;
+          return emptyPlot;
+        }
+        if (eKey) {
+          exclude.add(eKey);
+          this._unreachableUntil.set(eKey, now + 8.0);
+        }
+      }
+    }
+
     if (this.level >= 3 && this.oreManager) {
       const ore = this.oreManager.findNearestOwnedMineable(centerPos, radius, this.position);
       if (ore && !exclude.has(`ore:${ore.id}`)) {
@@ -784,12 +823,33 @@ export class HelperMiyo {
     const isFrozen = Boolean(
       this.callbacks.isCropsFrozen?.() ?? this.economy?.getCalendarEffects?.().freezeCrops
     );
-    const canReplant = this.level >= 2 && !isFrozen;
+    const isReplantPaused = Boolean(this.callbacks.isAutoReplantPaused?.());
+    const reserveQty = this.callbacks.getSeedReserveQty?.() ?? 0;
+
+    if (target.kind === 'replant') {
+      if (this.level < 2 || isFrozen || isReplantPaused) return false;
+      const rRes = this.tileGrid.replantRememberedTileForHelper(
+        target.tx,
+        target.tz,
+        this.economy.inventory,
+        reserveQty
+      );
+      if (!rRes.ok) return false;
+      this.stats.replanted += 1;
+      this.lastActionLabel = rRes.cropId === 'pumpkin' ? '호박 자동 파종' : '밀 자동 파종';
+      if (!quiet) {
+        this.callbacks.onWorkDone?.('replant', rRes, this);
+      }
+      return true;
+    }
+
+    const canReplant = this.level >= 2 && !isFrozen && !isReplantPaused;
     const res = this.tileGrid.harvestTileForHelper(
       target.tx,
       target.tz,
       this.economy.inventory,
-      canReplant
+      canReplant,
+      reserveQty
     );
     if (!res.ok) return false;
 
@@ -926,6 +986,27 @@ export class HelperMiyo {
           }
         } else if (pt.kind === 'tree') {
           if (!pt.tree || this.callbacks.isTreeChopped?.(pt.tree)) {
+            this.pendingTarget = null;
+            this._clearPath();
+          }
+        } else if (pt.kind === 'replant') {
+          const tile = this.tileGrid.getTile(pt.tx, pt.tz);
+          const isFrozen = Boolean(
+            this.callbacks.isCropsFrozen?.() ?? this.economy?.getCalendarEffects?.().freezeCrops
+          );
+          const isPaused = Boolean(this.callbacks.isAutoReplantPaused?.());
+          const reserveQty = this.callbacks.getSeedReserveQty?.() ?? 0;
+          const seedId = pt.seedId || this.tileGrid.getSeedIdForCrop?.(tile?.meta?.lastCrop);
+          if (
+            !tile ||
+            tile.floor !== 'tilled_soil' ||
+            tile.obj ||
+            !tile.meta?.lastCrop ||
+            isFrozen ||
+            isPaused ||
+            !seedId ||
+            (this.economy.inventory[seedId] || 0) <= reserveQty
+          ) {
             this.pendingTarget = null;
             this._clearPath();
           }
