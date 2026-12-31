@@ -27,6 +27,13 @@ export class RegionManager {
     this.debugAnchorsVisible = false;
     this.lastPlayerChunkKey = null;
     this._fallingTrees = [];
+    this.onActiveChunksChanged = null;
+  }
+
+  isWorldPosInActiveChunks(wx, wz) {
+    if (this.activeChunks.size === 0) return true;
+    const [cx, cz] = worldToChunkCoord(wx, wz);
+    return this.activeChunks.has(chunkCoordKey(cx, cz));
   }
 
   setTileGrid(tileGrid) {
@@ -78,6 +85,7 @@ export class RegionManager {
   updateStreaming(playerX, playerZ, forceImmediate = false) {
     const [pcx, pcz] = worldToChunkCoord(playerX, playerZ);
     const currentKey = chunkCoordKey(pcx, pcz);
+    let chunksChanged = false;
 
     if (forceImmediate || currentKey !== this.lastPlayerChunkKey) {
       this.lastPlayerChunkKey = currentKey;
@@ -100,7 +108,10 @@ export class RegionManager {
       }
 
       for (const key of [...this.activeChunks.keys()]) {
-        if (!needed.has(key)) this._unloadChunk(key);
+        if (!needed.has(key)) {
+          this._unloadChunk(key);
+          chunksChanged = true;
+        }
       }
 
       if (this.buildQueue.length > 0) {
@@ -115,6 +126,7 @@ export class RegionManager {
       for (const item of missing) {
         if (forceImmediate) {
           this._loadChunk(item.cx, item.cz, item.key);
+          chunksChanged = true;
         } else {
           this.buildQueue.push(item);
           this.queuedChunkKeys.add(item.key);
@@ -127,7 +139,12 @@ export class RegionManager {
       this.queuedChunkKeys.delete(next.key);
       if (!this.activeChunks.has(next.key)) {
         this._loadChunk(next.cx, next.cz, next.key);
+        chunksChanged = true;
       }
+    }
+
+    if (chunksChanged) {
+      this.onActiveChunksChanged?.();
     }
   }
 

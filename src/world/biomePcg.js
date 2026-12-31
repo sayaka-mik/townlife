@@ -28,6 +28,12 @@ export class BiomePCG {
     this.broadleafGeom.scale(1.08, 0.9, 1.08);
     this.broadleafGeom.translate(0, 3.55, 0);
 
+    // Cut tree stump geometry (marks chopped tree spots where Forest Rebuild will regrow!)
+    this.stumpBarkGeom = new THREE.CylinderGeometry(0.32, 0.42, 0.42, 6);
+    this.stumpBarkGeom.translate(0, 0.21, 0);
+    this.stumpTopGeom = new THREE.CylinderGeometry(0.28, 0.3, 0.06, 6);
+    this.stumpTopGeom.translate(0, 0.43, 0);
+
     this.boulderGeom = new THREE.DodecahedronGeometry(1.0, 0);
 
     // Persistent delta set of chopped tree cell keys ("gx,gz")
@@ -49,38 +55,42 @@ export class BiomePCG {
     return [...this.choppedTrees];
   }
 
-  countChoppedInParcel(px, pz, macro = null) {
+  getTreeWorldPos(gx, gz, macro = null) {
     const tCell = macro?.biomePcg?.treeCellSize || 13;
+    const seed = macro?.seed || 202604;
+    const jx = (hash2D(gx, gz, seed + 11) - 0.5) * 0.78;
+    const jz = (hash2D(gx, gz, seed + 23) - 0.5) * 0.78;
+    return {
+      x: (gx + 0.5 + jx) * tCell,
+      z: (gz + 0.5 + jz) * tCell,
+    };
+  }
+
+  getChoppedEntriesInParcel(px, pz, macro = null) {
     const b = getParcelBounds(px, pz);
-    let count = 0;
+    const out = [];
     for (const k of this.choppedTrees) {
       const [gx, gz] = k.split(',').map(Number);
       if (!Number.isFinite(gx) || !Number.isFinite(gz)) continue;
-      const wx = (gx + 0.5) * tCell;
-      const wz = (gz + 0.5) * tCell;
-      if (wx >= b.minX && wx < b.maxX && wz >= b.minZ && wz < b.maxZ) {
-        count++;
+      const pos = this.getTreeWorldPos(gx, gz, macro);
+      if (pos.x >= b.minX && pos.x < b.maxX && pos.z >= b.minZ && pos.z < b.maxZ) {
+        out.push({ key: k, gx, gz, x: pos.x, z: pos.z });
       }
     }
-    return count;
+    return out;
+  }
+
+  countChoppedInParcel(px, pz, macro = null) {
+    return this.getChoppedEntriesInParcel(px, pz, macro).length;
   }
 
   clearChoppedInParcel(px, pz, macro = null) {
-    const tCell = macro?.biomePcg?.treeCellSize || 13;
-    const b = getParcelBounds(px, pz);
-    let cleared = 0;
-    for (const k of [...this.choppedTrees]) {
-      const [gx, gz] = k.split(',').map(Number);
-      if (!Number.isFinite(gx) || !Number.isFinite(gz)) continue;
-      const wx = (gx + 0.5) * tCell;
-      const wz = (gz + 0.5) * tCell;
-      if (wx >= b.minX && wx < b.maxX && wz >= b.minZ && wz < b.maxZ) {
-        this.choppedTrees.delete(k);
-        this.treeHp.delete(k);
-        cleared++;
-      }
+    const entries = this.getChoppedEntriesInParcel(px, pz, macro);
+    for (const entry of entries) {
+      this.choppedTrees.delete(entry.key);
+      this.treeHp.delete(entry.key);
     }
-    return cleared;
+    return entries.length;
   }
 
   getTreeHp(tree) {
@@ -152,6 +162,7 @@ export class BiomePCG {
     const palette = getPalette(macro.palette);
 
     const trees = [];
+    const stumps = [];
     const boulders = [];
     const colliders = [];
 
@@ -167,7 +178,7 @@ export class BiomePCG {
     for (let gx = tx0; gx <= tx1; gx++) {
       for (let gz = tz0; gz <= tz1; gz++) {
         const key = `${gx},${gz}`;
-        if (this.choppedTrees.has(key)) continue;
+        const isChopped = this.choppedTrees.has(key);
 
         const jx = (hash2D(gx, gz, seed + 11) - 0.5) * 0.78;
         const jz = (hash2D(gx, gz, seed + 23) - 0.5) * 0.78;
@@ -182,27 +193,46 @@ export class BiomePCG {
         ) {
           continue;
         }
-        if (tileGrid && tileGrid.isMaskedByPlayer(wx, wz)) continue;
 
         const [px, pz] = worldToParcel(wx, wz);
         const biomeId = getParcelBiomeId(px, pz);
         const proj = parcelSystem?.getForestProject?.(px, pz) || null;
+        const isRegrowingSpot = Boolean(
+          proj &&
+            proj.stage === 1 &&
+            proj.weeksLeft > 0 &&
+            Array.isArray(proj.regrowingKeys) &&
+            proj.regrowingKeys.includes(key)
+        );
         const isCleared = parcelSystem ? parcelSystem.isParcelCleared(px, pz) : false;
         // Skip cleared masking when a parcel has an active/completed reforestation project!
         if (isCleared && !proj) continue;
+
+        // Player tiles mask untouched natural trees, while explicitly regrowing trees have priority!
+        if (!isChopped && !isRegrowingSpot && tileGrid && tileGrid.isMaskedByPlayer(wx, wz)) continue;
 
         if (macro.mineOutcrops?.some((oc) => Math.hypot(wx - oc.x, wz - oc.z) < (oc.clearRadius || 10))) {
           continue;
         }
 
         const isReserve = biomeId === 'forest_reserve';
+        const isStarter = px === 0 && pz === 0;
         const groveDensity = valueNoise2D(wx * pcg.groveNoiseScale, wz * pcg.groveNoiseScale, seed + 503);
         const inDenseGrove = isReserve ? groveDensity > 0.3 : groveDensity > pcg.groveThreshold;
-        const prob = isReserve
+        let prob = isReserve
           ? (inDenseGrove ? 0.78 : 0.42)
           : inDenseGrove
             ? pcg.treeDensityInGrove
             : pcg.loneTreeDensity;
+        // Guarantee reliable starter timber fringe in (0,0) outside village plaza/meadow so player is never wood-starved
+        if (isStarter) {
+          const inStarterMeadow =
+            macro.starterMeadow &&
+            Math.hypot(wx - macro.starterMeadow.x, wz - macro.starterMeadow.z) < 38;
+          if (!inStarterMeadow) {
+            prob = Math.max(prob, 0.28);
+          }
+        }
         if (hash2D(gx, gz, seed + 37) > prob) continue;
 
         const excl = terrain.getExclusionInfo(wx, wz);
@@ -223,14 +253,27 @@ export class BiomePCG {
         const rawT = Math.min(1, hash2D(gx, gz, seed + 53) * 0.85 + coreBoost);
         let scale = scaleMin + rawT * (scaleMax - scaleMin);
         if (isReserve) scale *= 1.08;
+        const yaw = hash2D(gx, gz, seed + 71) * Math.PI * 2;
 
-        const isSapling = Boolean(proj && proj.stage === 1 && proj.weeksLeft > 0);
+        // Chopped trees leave a low-poly cut stump marking exact regrowth location (walkable, no collision)
+        if (isChopped) {
+          stumps.push({ key, x: wx, y, z: wz, scale: Math.max(0.75, Math.min(1.35, scale)), yaw });
+          continue;
+        }
+
+        // Only chopped trees currently being regrown render as saplings; intact mature trees NEVER roll back!
+        const hasSpecificRegrowList = Boolean(proj && Array.isArray(proj.regrowingKeys) && proj.regrowingKeys.length > 0);
+        const isSapling = Boolean(
+          proj &&
+            proj.stage === 1 &&
+            proj.weeksLeft > 0 &&
+            (!hasSpecificRegrowList || isRegrowingSpot)
+        );
         const regrownBoost = Boolean(proj && proj.regrownBoost);
         if (isSapling) {
           scale = 0.42 + (proj.totalWeeks > 1 && proj.weeksLeft < proj.totalWeeks ? 0.22 : 0.08);
         }
 
-        const yaw = hash2D(gx, gz, seed + 71) * Math.PI * 2;
         const isBroadleaf = isReserve && hash2D(gx, gz, seed + 229) > 0.48;
         trees.push({
           key,
@@ -394,6 +437,41 @@ export class BiomePCG {
       }
     }
 
+    // Cut tree stumps marking exact chopped/regrowth locations
+    if (stumps.length > 0) {
+      if (!this._sharedStumpMats) {
+        const barkMat = new THREE.MeshStandardMaterial({
+          color: palette.woodDark,
+          flatShading: true,
+          roughness: 0.92,
+        });
+        const topMat = new THREE.MeshStandardMaterial({
+          color: 0xd9be8c,
+          flatShading: true,
+          roughness: 0.88,
+        });
+        barkMat.userData = { shared: true };
+        topMat.userData = { shared: true };
+        this._sharedStumpMats = { barkMat, topMat };
+      }
+      const barkInst = new THREE.InstancedMesh(this.stumpBarkGeom, this._sharedStumpMats.barkMat, stumps.length);
+      const topInst = new THREE.InstancedMesh(this.stumpTopGeom, this._sharedStumpMats.topMat, stumps.length);
+      barkInst.receiveShadow = true;
+      topInst.receiveShadow = true;
+      for (let i = 0; i < stumps.length; i++) {
+        const st = stumps[i];
+        dummy.position.set(st.x, st.y - 0.08, st.z);
+        dummy.rotation.set(0, st.yaw, 0);
+        dummy.scale.setScalar(st.scale);
+        dummy.updateMatrix();
+        barkInst.setMatrixAt(i, dummy.matrix);
+        topInst.setMatrixAt(i, dummy.matrix);
+      }
+      barkInst.instanceMatrix.needsUpdate = true;
+      topInst.instanceMatrix.needsUpdate = true;
+      group.add(barkInst, topInst);
+    }
+
     if (boulders.length > 0) {
       if (!this._sharedRockMat) {
         const tex = getProceduralTextures();
@@ -421,6 +499,6 @@ export class BiomePCG {
       group.add(boulderInst);
     }
 
-    return { group, colliders, trees };
+    return { group, colliders, trees, stumps };
   }
 }

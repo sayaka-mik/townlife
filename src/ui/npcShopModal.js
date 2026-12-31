@@ -876,11 +876,11 @@ export class NpcShopModal {
       this.contentEl.appendChild(pbSec);
     }
 
-    // 2. Owned Parcel Terrain Clear / Gentle Flatten & Forest Rebuild Project Management
+    // 2. Owned Parcel Forest Rebuild Project Management (terrain flattening removed; intact forests protected)
     const manageSec = document.createElement('div');
     manageSec.className = 'shop-section';
     manageSec.innerHTML = `
-      <div class="shop-sec-title">소유 구획 지형 정리 · 숲 재건 프로젝트 <span class="sr-have">나무는 [4] 도끼로 직접 벌목해 목재 획득</span></div>
+      <div class="shop-sec-title">소유 구획 숲 재건 프로젝트 <span class="sr-have">[4] 도끼로 벌목한 자리만 묘목 복원</span></div>
     `;
     const manageList = document.createElement('div');
     manageList.className = 'shop-list';
@@ -894,21 +894,26 @@ export class NpcShopModal {
       const forestNote = fProj
         ? fProj.stage === 1 && fProj.weeksLeft > 0
           ? ` · 재건 중(${fProj.weeksLeft}주)`
-          : ` · 재건 목재 보너스 활성`
+          : choppedCnt > 0
+            ? ` · 재건 목재 보너스 · 벌목 ${choppedCnt}그루`
+            : ` · 재건 목재 보너스 활성`
         : choppedCnt > 0
-          ? ` · 벌목 ${choppedCnt}그루`
-          : '';
+          ? ` · 벌목 ${choppedCnt}그루 (그루터기 복원 가능)`
+          : ` · 숲 온전`;
       const subText = p.isHub
         ? `${p.bonusLabel}${forestNote}`
         : isMineBiome
-          ? `${p.bonusLabel} · 고원 광맥 보호${forestNote}`
-          : `${p.bonusLabel} · 강/연못/도로 보호${forestNote}`;
+          ? `${p.bonusLabel} · 고원 광맥 지대${forestNote}`
+          : `${p.bonusLabel}${forestNote}`;
       const rebuildActive = Boolean(fProj && fProj.stage === 1 && fProj.weeksLeft > 0);
+      const canRebuild = !rebuildActive && choppedCnt > 0;
       const rebuildLabel = rebuildActive
         ? `재건 중(${fProj.weeksLeft}주)`
-        : `숲 재건 (${spec.cost}G)`;
+        : choppedCnt <= 0
+          ? '숲 온전 (0그루)'
+          : `숲 재건 (${choppedCnt}그루 · ${spec.cost}G)`;
       const row = document.createElement('div');
-      row.className = `shop-row ${p.cleared || rebuildActive ? 'featured-row' : ''}`;
+      row.className = `shop-row ${rebuildActive ? 'featured-row' : ''}`;
       row.innerHTML = `
         <div class="sr-info">
           <span class="sr-icon">${getIconSvg(fProj || p.biomeId === 'forest_reserve' ? 'forest_project' : 'parcel')}</span>
@@ -918,16 +923,9 @@ export class NpcShopModal {
           </div>
         </div>
         <div class="sr-actions">
-          <button class="secondary-btn compact-btn" data-action="forest" type="button" title="${spec.weeks}주 소요" ${rebuildActive ? 'disabled' : ''}>${rebuildLabel}</button>
-          <button class="${p.cleared ? 'secondary-btn' : 'accent-btn'} compact-btn" data-action="flatten" type="button">
-            ${p.cleared ? '원형 복구' : '평탄화'}
-          </button>
+          <button class="${canRebuild ? 'accent-btn' : 'secondary-btn'} compact-btn" data-action="forest" type="button" title="${canRebuild ? `${spec.weeks}주 소요 · 벌목한 그루터기 자리만 복원` : '벌목된 나무가 없습니다'}" ${canRebuild ? '' : 'disabled'}>${rebuildLabel}</button>
         </div>
       `;
-      row.querySelector('[data-action="flatten"]')?.addEventListener('click', () => {
-        this.callbacks.onToggleParcelClear?.(p.px, p.pz, !p.cleared, p);
-        this.render();
-      });
       row.querySelector('[data-action="forest"]')?.addEventListener('click', () => {
         this.callbacks.onStartForestProject?.(p.px, p.pz, p);
         this.render();

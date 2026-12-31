@@ -1244,24 +1244,117 @@ export class TileGridSystem {
       this.cursorCells.push({ group: cell, fillMat, lineMat });
     }
 
-    // Subtle radius-5 protection preview ring shown when placing a scarecrow
+    // Radius-5 protection zone preview (translucent fill disc + bright border ring) when placing/hovering scarecrows
     const ringR = SCARECROW_PROTECT_RADIUS * TILE_SIZE;
-    const scRingGeom = new THREE.RingGeometry(ringR - 0.18, ringR, 40);
+    this.scarecrowPreviewGroup = new THREE.Group();
+    const scRingGeom = new THREE.RingGeometry(ringR - 0.28, ringR, 48);
     scRingGeom.rotateX(-Math.PI / 2);
     this.scarecrowPreviewRing = new THREE.Mesh(
       scRingGeom,
       new THREE.MeshBasicMaterial({
-        color: 0xffd966,
+        color: 0xffdf6b,
         transparent: true,
-        opacity: 0.62,
+        opacity: 0.78,
         side: THREE.DoubleSide,
         depthWrite: false,
       })
     );
-    this.scarecrowPreviewRing.visible = false;
-    this.cursorGroup.add(this.scarecrowPreviewRing);
+    const scDiscGeom = new THREE.CircleGeometry(ringR - 0.28, 48);
+    scDiscGeom.rotateX(-Math.PI / 2);
+    this.scarecrowPreviewDisc = new THREE.Mesh(
+      scDiscGeom,
+      new THREE.MeshBasicMaterial({
+        color: 0xffdf6b,
+        transparent: true,
+        opacity: 0.11,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    this.scarecrowPreviewGroup.add(this.scarecrowPreviewDisc, this.scarecrowPreviewRing);
+    this.scarecrowPreviewGroup.visible = false;
+    this.cursorGroup.add(this.scarecrowPreviewGroup);
 
+    // Pool of existing-scarecrow coverage rings shown ONLY while holding the scarecrow item
+    this.existingScarecrowRings = [];
+    const exRingGeom = new THREE.RingGeometry(ringR - 0.2, ringR, 40);
+    exRingGeom.rotateX(-Math.PI / 2);
+    const exRingMat = new THREE.MeshBasicMaterial({
+      color: 0x8cf0ff,
+      transparent: true,
+      opacity: 0.45,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    for (let i = 0; i < 16; i++) {
+      const m = new THREE.Mesh(exRingGeom, exRingMat);
+      m.visible = false;
+      this.cursorGroup.add(m);
+      this.existingScarecrowRings.push(m);
+    }
+
+    this._isChunkVisible = null;
     this.worldRoot.add(this.cursorGroup);
+  }
+
+  setChunkVisibilityFilter(fn) {
+    this._isChunkVisible = typeof fn === 'function' ? fn : null;
+    this.rebuildVisuals();
+  }
+
+  /**
+   * Regen / Building priority cleanup: removes any player tiles overlapping (wx, wz, radius)
+   * and refunds recoverable items back to the player's inventory.
+   */
+  clearTilesInArea(wx, wz, radius, inventory = null) {
+    const rSq = radius * radius;
+    let clearedCount = 0;
+    const refunded = {};
+    const addRefund = (itemId, qty = 1) => {
+      if (!itemId || !inventory) return;
+      inventory[itemId] = (inventory[itemId] || 0) + qty;
+      refunded[itemId] = (refunded[itemId] || 0) + qty;
+    };
+
+    const directRefundObjs = new Set([
+      'shipping_bin',
+      'fish_trap',
+      'fence',
+      'street_lamp',
+      'warp_obelisk',
+      'wood_bench',
+      'flower_planter',
+      'stone_well',
+      'wooden_arch',
+      'scarecrow',
+    ]);
+
+    for (const [k, t] of [...this.tiles.entries()]) {
+      const [tx, tz] = k.split(',').map(Number);
+      const [cx, cz] = tileToWorldCenter(tx, tz);
+      const dx = cx - wx;
+      const dz = cz - wz;
+      if (dx * dx + dz * dz > rSq) continue;
+
+      if (t.floor === 'stone_path') addRefund('stone_path', 1);
+      else if (t.floor === 'wooden_pier') addRefund('wooden_pier', 1);
+
+      if (t.obj) {
+        if (directRefundObjs.has(t.obj)) addRefund(t.obj, 1);
+        else if (t.obj === 'wheat') addRefund(t.stage >= 2 ? 'wheat' : 'wheat_seed', 1);
+        else if (t.obj === 'pumpkin') addRefund('pumpkin_seed', 1);
+        else if (t.obj === 'pumpkin_fruit') addRefund('pumpkin', 1);
+        else if (t.obj === 'apple_tree') addRefund('apple_sapling', 1);
+      }
+
+      this.tiles.delete(k);
+      clearedCount++;
+    }
+
+    if (clearedCount > 0) {
+      this.rebuildVisuals();
+    }
+    return { clearedCount, refunded };
   }
 
   seedStarterTiles() {
@@ -2632,10 +2725,28 @@ export class TileGridSystem {
   }
 
   updateCursor(playerPos, playerYaw, slotId, toolLevel, inventory, visible = true, overrideTile = null) {
-    if (this.scarecrowPreviewRing) this.scarecrowPreviewRing.visible = false;
+    if (this.scarecrowPreviewGroup) this.scarecrowPreviewGroup.visible = false;
+    if (this.existingScarecrowRings) {
+      for (const rm of this.existingScarecrowRings) rm.visible = false;
+    }
     if (!visible || slotId === 'pickaxe' || slotId === 'axe') {
       for (const c of this.cursorCells) c.group.visible = false;
       return null;
+    }
+
+    // While placing a scarecrow, also softly highlight nearby existing scarecrows' 5-tile coverage
+    if (slotId === 'scarecrow' && this.existingScarecrowRings) {
+      let exIdx = 0;
+      for (const [k, t] of this.tiles.entries()) {
+        if (t.obj !== 'scarecrow' || exIdx >= this.existingScarecrowRings.length) continue;
+        const [stx, stz] = k.split(',').map(Number);
+        const [swx, swz] = tileToWorldCenter(stx, stz);
+        if (Math.hypot(swx - playerPos.x, swz - playerPos.z) > 65) continue;
+        const sy = Math.max(this.terrain.getGroundHeight(swx, swz), -0.82);
+        const rm = this.existingScarecrowRings[exIdx++];
+        rm.position.set(swx, sy + 0.1, swz);
+        rm.visible = true;
+      }
     }
 
     const smart = this.getSmartTargetCenter(playerPos, playerYaw, slotId, inventory, overrideTile);
@@ -2782,10 +2893,13 @@ export class TileGridSystem {
         cell.lineMat.color.setHex(0xff9494);
       }
 
-      if (i === 0 && slotId === 'scarecrow' && this.scarecrowPreviewRing) {
-        this.scarecrowPreviewRing.position.set(wx, y + 0.12, wz);
-        this.scarecrowPreviewRing.material.color.setHex(ev.valid ? 0xffdf6b : 0xff7b7b);
-        this.scarecrowPreviewRing.visible = true;
+      if (i === 0 && (slotId === 'scarecrow' || existing?.obj === 'scarecrow') && this.scarecrowPreviewGroup) {
+        const isExistingHover = slotId !== 'scarecrow' && existing?.obj === 'scarecrow';
+        const col = isExistingHover ? 0x8cf0ff : ev.valid ? 0xffdf6b : 0xff7b7b;
+        this.scarecrowPreviewGroup.position.set(wx, y + 0.12, wz);
+        this.scarecrowPreviewRing.material.color.setHex(col);
+        this.scarecrowPreviewDisc.material.color.setHex(col);
+        this.scarecrowPreviewGroup.visible = true;
       }
     }
     return primaryEval;
@@ -3369,6 +3483,7 @@ export class TileGridSystem {
     for (const [k, t] of this.tiles.entries()) {
       const [tx, tz] = k.split(',').map(Number);
       const [wx, wz] = tileToWorldCenter(tx, tz);
+      if (this._isChunkVisible && !this._isChunkVisible(wx, wz)) continue;
       const groundY = this.terrain.getGroundHeight(wx, wz);
 
       if (t.floor === 'tilled_soil' && cSoil < MAX_INSTANCES) {

@@ -647,8 +647,9 @@ export class WorldMapModal {
     }
     if (owned) {
       const isMineBiome = meta.biomeId === 'highland_mine' || meta.biomeId === 'outer_plateau';
-      this.parcelStatusEl.textContent = cleared ? '소유 · 평탄화' : '소유 · 원형';
-      this.parcelStatusEl.className = `mpp-status ${cleared ? 'cleared' : 'owned'}`;
+      const choppedCnt = this.callbacks.getChoppedCount ? this.callbacks.getChoppedCount(px, pz) : 0;
+      this.parcelStatusEl.textContent = '소유';
+      this.parcelStatusEl.className = 'mpp-status owned';
       const biomePrefix =
         meta.name === meta.biome
           ? ''
@@ -658,28 +659,26 @@ export class WorldMapModal {
         ? fProj.stage === 1 && fProj.weeksLeft > 0
           ? ` · 숲 재건 ${fProj.weeksLeft}주`
           : ' · 재건 목재 보너스'
-        : '';
-      this.parcelBiomeEl.innerHTML = `${biomePrefix}${meta.bonusLabel}${forestHint}${isMineBiome ? ' <span class="mpp-protect-note">(광맥 지대 보호)</span>' : ''}`;
-      this.parcelToggleBtn.disabled = false;
-      this.parcelToggleBtn.className = `${cleared ? 'secondary-btn' : 'accent-btn'} compact-btn`;
-      this.parcelToggleBtn.textContent = cleared
-        ? '원형 지형 복구'
-        : px === 0 && pz === 0
-          ? '외곽 평탄화 (보호)'
-          : isMineBiome
-            ? '평탄화 (광맥 보호)'
-            : '지형 평탄화';
+        : choppedCnt > 0
+          ? ` · 벌목 ${choppedCnt}그루`
+          : '';
+      this.parcelBiomeEl.innerHTML = `${biomePrefix}${meta.bonusLabel}${forestHint}${isMineBiome ? ' <span class="mpp-protect-note">(광맥 지대)</span>' : ''}`;
+      // Terrain flattening removed (natural terrain preserved cleanly)
+      this.parcelToggleBtn.classList.add('hidden');
       if (this.parcelForestBtn) {
-        const fProj = this.parcelSystem.getForestProject?.(px, pz);
         const spec = this.parcelSystem.getForestRebuildSpec?.(px, pz) || { cost: 180, weeks: 2 };
         const active = Boolean(fProj && fProj.stage === 1 && fProj.weeksLeft > 0);
+        const canRebuild = !active && choppedCnt > 0;
         this.parcelForestBtn.classList.remove('hidden');
-        this.parcelForestBtn.disabled = active;
+        this.parcelForestBtn.disabled = !canRebuild;
         this.parcelForestBtn.textContent = active
           ? `숲 재건 중 (${fProj.weeksLeft}주)`
-          : `숲 재건 (${spec.cost}G·${spec.weeks}주)`;
+          : choppedCnt <= 0
+            ? '숲 온전 (벌목 0)'
+            : `숲 재건 (${choppedCnt}그루·${spec.cost}G)`;
       }
     } else if (isAdj) {
+      this.parcelToggleBtn.classList.remove('hidden');
       const ownedCount = this.parcelSystem.getOwnedCount();
       const escMult = this.parcelSystem.getParcelEscalationMultiplier(ownedCount);
       const escalatedPrice = this.parcelSystem.getEscalatedParcelPrice(meta.price, ownedCount);
@@ -698,6 +697,7 @@ export class WorldMapModal {
       this.parcelToggleBtn.title = escNote;
       this.parcelForestBtn?.classList.add('hidden');
     } else {
+      this.parcelToggleBtn.classList.remove('hidden');
       this.parcelStatusEl.textContent = '미소유';
       this.parcelStatusEl.className = 'mpp-status locked';
       this.parcelBiomeEl.innerHTML = `<span style="color:${meta.bonusColor};font-weight:700">${meta.biome}</span> · ${meta.bonusDesc}`;

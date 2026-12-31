@@ -23,11 +23,12 @@ export class VillageDecorManager {
     this.group.name = 'village_decor_upgrades';
     this.worldRoot.add(this.group);
 
-    this.slots = new Map(); // id -> { group, colliders }
+    this.slots = new Map(); // id -> { group, plannedGroup, x, z, radius, colliders }
     this.owned = new Set();
     this.nightMats = [];
     this.pointLights = [];
     this._nightFactor = 0;
+    this._isChunkVisible = null;
 
     this._beaconPivot = null;
     this._monumentCrystal = null;
@@ -44,6 +45,74 @@ export class VillageDecorManager {
   _addNightGlowMat(mat, baseEmissive = 0.25, nightBoost = 1.6) {
     this.nightMats.push({ mat, baseEmissive, nightBoost });
     return mat;
+  }
+
+  _buildPlannedFootprint(x, z, halfW, halfD, yaw = 0) {
+    const y = this._groundAt(x, z);
+    const pg = new THREE.Group();
+    pg.position.set(x, y, z);
+    pg.rotation.y = yaw;
+
+    const stakeMat = flatMat(0x9a7148);
+    const ribbonMat = flatMat(0xf4d06f);
+    const padMat = new THREE.MeshBasicMaterial({
+      color: 0xf6de8a,
+      transparent: true,
+      opacity: 0.14,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+
+    const pad = new THREE.Mesh(new THREE.PlaneGeometry(halfW * 2, halfD * 2), padMat);
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.y = 0.06;
+    pg.add(pad);
+
+    const borderPts = [
+      new THREE.Vector3(-halfW, 0.1, -halfD),
+      new THREE.Vector3(halfW, 0.1, -halfD),
+      new THREE.Vector3(halfW, 0.1, halfD),
+      new THREE.Vector3(-halfW, 0.1, halfD),
+      new THREE.Vector3(-halfW, 0.1, -halfD),
+    ];
+    const borderGeom = new THREE.BufferGeometry().setFromPoints(borderPts);
+    const borderLine = new THREE.Line(
+      borderGeom,
+      new THREE.LineBasicMaterial({ color: 0xffe494, transparent: true, opacity: 0.72 })
+    );
+    pg.add(borderLine);
+
+    for (const sx of [-halfW, halfW]) {
+      for (const sz of [-halfD, halfD]) {
+        const stake = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.68, 5), stakeMat);
+        stake.position.set(sx, 0.34, sz);
+        pg.add(stake);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.16), ribbonMat);
+        cap.position.set(sx, 0.66, sz);
+        pg.add(cap);
+      }
+    }
+
+    this.group.add(pg);
+    return pg;
+  }
+
+  _registerSlot(id, group, x, z, halfW, halfD, yaw, colliders) {
+    const plannedGroup = this._buildPlannedFootprint(x, z, halfW, halfD, yaw);
+    this.slots.set(id, {
+      group,
+      plannedGroup,
+      x,
+      z,
+      radius: Math.hypot(halfW, halfD) + 0.6,
+      colliders,
+    });
+  }
+
+  getSlotFootprint(id) {
+    const s = this.slots.get(id);
+    if (!s) return null;
+    return { x: s.x, z: s.z, radius: s.radius };
   }
 
   _buildAllSlots() {
@@ -129,10 +198,9 @@ export class VillageDecorManager {
     g.add(flag);
 
     this.group.add(g);
-    this.slots.set('market_awning', {
-      group: g,
-      colliders: [{ type: 'box', x, z, halfW: 2.3, halfD: 1.25, yaw: -0.35 }],
-    });
+    this._registerSlot('market_awning', g, x, z, 2.6, 1.5, -0.35, [
+      { type: 'box', x, z, halfW: 2.3, halfD: 1.25, yaw: -0.35 },
+    ]);
   }
 
   _buildHarvestGazebo() {
@@ -203,10 +271,9 @@ export class VillageDecorManager {
     }
 
     this.group.add(g);
-    this.slots.set('harvest_gazebo', {
-      group: g,
-      colliders: [{ type: 'box', x, z, halfW: 2.4, halfD: 1.9, yaw: 0.25 }],
-    });
+    this._registerSlot('harvest_gazebo', g, x, z, 2.6, 2.2, 0.25, [
+      { type: 'box', x, z, halfW: 2.4, halfD: 1.9, yaw: 0.25 },
+    ]);
   }
 
   _buildRiverLighthouse() {
@@ -284,10 +351,9 @@ export class VillageDecorManager {
     this.pointLights.push({ light, baseIntensity: 0.15, nightIntensity: 2.2 });
 
     this.group.add(g);
-    this.slots.set('river_lighthouse', {
-      group: g,
-      colliders: [{ type: 'circle', x, z, radius: 2.45 }],
-    });
+    this._registerSlot('river_lighthouse', g, x, z, 2.5, 2.5, 0, [
+      { type: 'circle', x, z, radius: 2.45 },
+    ]);
   }
 
   _buildForgeFurnace() {
@@ -353,10 +419,9 @@ export class VillageDecorManager {
     this.pointLights.push({ light, baseIntensity: 0.4, nightIntensity: 1.9 });
 
     this.group.add(g);
-    this.slots.set('forge_furnace', {
-      group: g,
-      colliders: [{ type: 'box', x, z, halfW: 2.0, halfD: 1.55, yaw: 0.6 }],
-    });
+    this._registerSlot('forge_furnace', g, x, z, 2.3, 1.8, 0.6, [
+      { type: 'box', x, z, halfW: 2.0, halfD: 1.55, yaw: 0.6 },
+    ]);
   }
 
   _buildPioneerMonument() {
@@ -421,18 +486,31 @@ export class VillageDecorManager {
     this.pointLights.push({ light, baseIntensity: 0.2, nightIntensity: 1.8 });
 
     this.group.add(g);
-    this.slots.set('pioneer_monument', {
-      group: g,
-      colliders: [{ type: 'circle', x, z, radius: 1.85 }],
-    });
+    this._registerSlot('pioneer_monument', g, x, z, 2.4, 2.4, 0, [
+      { type: 'circle', x, z, radius: 1.85 },
+    ]);
+  }
+
+  updateChunkVisibility(isVisibleFn) {
+    this._isChunkVisible = typeof isVisibleFn === 'function' ? isVisibleFn : null;
+    this._applySlotVisibility();
+  }
+
+  _applySlotVisibility() {
+    for (const [id, slot] of this.slots.entries()) {
+      const inChunk = !this._isChunkVisible || this._isChunkVisible(slot.x, slot.z);
+      const isOwned = this.owned.has(id);
+      slot.group.visible = inChunk && isOwned;
+      if (slot.plannedGroup) {
+        slot.plannedGroup.visible = inChunk && !isOwned;
+      }
+    }
+    this.setNightGlow(this._nightFactor);
   }
 
   syncOwned(ownedIds = []) {
     this.owned = new Set(Array.isArray(ownedIds) ? ownedIds : []);
-    for (const [id, slot] of this.slots.entries()) {
-      slot.group.visible = this.owned.has(id);
-    }
-    this.setNightGlow(this._nightFactor);
+    this._applySlotVisibility();
   }
 
   getActiveColliders() {

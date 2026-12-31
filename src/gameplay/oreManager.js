@@ -72,6 +72,7 @@ export class OreNodeManager {
     this.outcrops = [];
     this.ledges = [];
     this._dummy = new THREE.Object3D();
+    this._isChunkVisible = null;
 
     this.group = new THREE.Group();
     this.group.name = 'ore_nodes';
@@ -301,13 +302,40 @@ export class OreNodeManager {
     this.crystalInst = new THREE.InstancedMesh(crysGeom, crysMat, n);
     this.crystalInst.frustumCulled = false;
 
+    // 5. Mined Ore Vein Regen Markers (subtle flat cracked-stone gravel base showing next-morning respawn spot)
+    const minedMarkerParts = [];
+    const baseDisc = new THREE.CylinderGeometry(0.95, 1.08, 0.12, 7);
+    baseDisc.translate(0, 0.05, 0);
+    minedMarkerParts.push(paintStrata(baseDisc, 0x565c64, 0x6f7780, 0x8d959e, 0, 0.14));
+    for (const [rx, rz, rr] of [
+      [-0.45, 0.3, 0.22],
+      [0.42, -0.25, 0.19],
+      [0.12, 0.48, 0.16],
+    ]) {
+      const pebble = new THREE.DodecahedronGeometry(rr, 0);
+      pebble.scale(1.1, 0.55, 0.95);
+      pebble.translate(rx, 0.12, rz);
+      minedMarkerParts.push(paintStrata(pebble, 0x6b727a, 0x8b939b, 0xadb6be, 0, 0.25));
+    }
+    const minedMarkerGeom = mergeGeoms(minedMarkerParts);
+    const minedMarkerMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      flatShading: true,
+      roughness: 0.94,
+    });
+    this.minedMarkerInst = new THREE.InstancedMesh(minedMarkerGeom, minedMarkerMat, n);
+    this.minedMarkerInst.receiveShadow = true;
+    this.minedMarkerInst.frustumCulled = false;
+    this.minedMarkerInst.count = 0;
+
     this.group.add(
       this.gravelInst,
       this.cliffInst,
       this.ledgeInst,
       this.rockInst,
       this.ironInst,
-      this.crystalInst
+      this.crystalInst,
+      this.minedMarkerInst
     );
   }
 
@@ -337,13 +365,23 @@ export class OreNodeManager {
     this.syncVisuals();
   }
 
-  regenerateAll() {
+  setChunkVisibilityFilter(fn) {
+    this._isChunkVisible = typeof fn === 'function' ? fn : null;
+    this.syncVisuals();
+  }
+
+  _isPosVisible(x, z) {
+    return !this._isChunkVisible || this._isChunkVisible(x, z);
+  }
+
+  regenerateAll(onNodeRespawn = null) {
     let count = 0;
     for (const node of this.nodes) {
       if (node.mined) {
         node.mined = false;
         node.hp = node.maxHp;
         count++;
+        if (typeof onNodeRespawn === 'function') onNodeRespawn(node);
       }
     }
     if (count > 0) this.syncVisuals();
@@ -565,9 +603,20 @@ export class OreNodeManager {
     let cRock = 0;
     let cIron = 0;
     let cCrys = 0;
+    let cMined = 0;
 
     for (const node of this.nodes) {
-      if (node.mined) continue;
+      if (!this._isPosVisible(node.x, node.z)) continue;
+      if (node.mined) {
+        if (this.minedMarkerInst) {
+          d.position.set(node.x, node.y + 0.02, node.z);
+          d.rotation.set(0, node.yaw, 0);
+          d.scale.set(1, 1, 1);
+          d.updateMatrix();
+          this.minedMarkerInst.setMatrixAt(cMined++, d.matrix);
+        }
+        continue;
+      }
       const shake = node.hitShake > 0 ? Math.sin(node.hitShake * 65) * 0.1 : 0;
       const scaleHp = 0.72 + (node.hp / node.maxHp) * 0.28;
 
@@ -598,15 +647,20 @@ export class OreNodeManager {
     this.rockInst.instanceMatrix.needsUpdate = true;
     this.ironInst.instanceMatrix.needsUpdate = true;
     this.crystalInst.instanceMatrix.needsUpdate = true;
+    if (this.minedMarkerInst) {
+      this.minedMarkerInst.count = cMined;
+      this.minedMarkerInst.instanceMatrix.needsUpdate = true;
+    }
   }
 
   syncVisuals() {
     const d = this._dummy;
 
-    // Scenic cliffs & gravel pads
+    // Scenic cliffs & gravel pads (culled to active 5x5 terrain chunks!)
     let cCliff = 0;
     let cGravel = 0;
     for (const oc of this.outcrops) {
+      if (!this._isPosVisible(oc.x, oc.z)) continue;
       d.position.set(oc.x, oc.y - 0.55, oc.z);
       d.rotation.set(0, oc.yaw, 0);
       d.scale.set(oc.radius, oc.height * 1.06, oc.radius);
@@ -636,6 +690,7 @@ export class OreNodeManager {
 
     let cLedge = 0;
     for (const ld of this.ledges) {
+      if (!this._isPosVisible(ld.x, ld.z)) continue;
       d.position.set(ld.x, ld.y - 0.2, ld.z);
       d.rotation.set(0.06, ld.yaw, 0);
       d.scale.set(ld.scale, ld.heightScale, ld.scale * 0.92);

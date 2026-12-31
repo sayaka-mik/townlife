@@ -178,12 +178,16 @@ export class ParcelSystem {
       const stage = proj.stage === 2 ? 2 : 1;
       const totalWeeks = Math.max(1, Math.floor(Number(proj.totalWeeks) || 1));
       const weeksLeft = Math.max(0, Math.floor(Number(proj.weeksLeft) || 0));
+      const regrowingKeys = Array.isArray(proj.regrowingKeys)
+        ? proj.regrowingKeys.filter((rk) => typeof rk === 'string')
+        : [];
       this.forestProjects.set(k, {
         stage,
         weeksLeft: stage === 2 ? 0 : weeksLeft,
         totalWeeks,
         isReserve: Boolean(proj.isReserve),
         regrownBoost: Boolean(proj.regrownBoost || stage === 2),
+        regrowingKeys: stage === 2 ? [] : regrowingKeys,
       });
     }
   }
@@ -224,7 +228,7 @@ export class ParcelSystem {
     };
   }
 
-  startForestProject(px, pz) {
+  startForestProject(px, pz, regrowingKeys = []) {
     const k = parcelKey(px, pz);
     if (!this.owned.has(k)) return { ok: false, reason: '소유한 구획에서만 실행할 수 있습니다.' };
     const existing = this.forestProjects.get(k);
@@ -232,12 +236,16 @@ export class ParcelSystem {
       return { ok: false, reason: `이미 숲 재건이 진행 중입니다 (${existing.weeksLeft}주 남음).` };
     }
     const spec = this.getForestRebuildSpec(px, pz);
+    const cleanKeys = Array.isArray(regrowingKeys)
+      ? [...new Set(regrowingKeys.filter((rk) => typeof rk === 'string'))]
+      : [];
     const proj = {
       stage: 1,
       weeksLeft: spec.weeks,
       totalWeeks: spec.weeks,
       isReserve: spec.isReserve,
       regrownBoost: false,
+      regrowingKeys: cleanKeys,
     };
     this.forestProjects.set(k, proj);
     return { ok: true, project: proj, spec };
@@ -251,9 +259,11 @@ export class ParcelSystem {
       proj.weeksLeft = Math.max(0, proj.weeksLeft - 1);
       const [px, pz] = k.split(',').map(Number);
       if (proj.weeksLeft === 0) {
+        const finishedKeys = Array.isArray(proj.regrowingKeys) ? [...proj.regrowingKeys] : [];
         proj.stage = 2;
         proj.regrownBoost = true;
-        completed.push({ key: k, px, pz, isReserve: proj.isReserve });
+        proj.regrowingKeys = [];
+        completed.push({ key: k, px, pz, isReserve: proj.isReserve, regrowingKeys: finishedKeys });
       } else {
         grown.push({ key: k, px, pz, weeksLeft: proj.weeksLeft, isReserve: proj.isReserve });
       }

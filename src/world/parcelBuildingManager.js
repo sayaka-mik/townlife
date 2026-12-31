@@ -72,6 +72,27 @@ export class ParcelBuildingManager {
     this._spinWheels = [];
     this._monumentCrystals = [];
     this._nightFactor = 0;
+    this._isChunkVisible = null;
+  }
+
+  updateChunkVisibility(isVisibleFn) {
+    this._isChunkVisible = typeof isVisibleFn === 'function' ? isVisibleFn : null;
+    for (const item of this._meshes.values()) {
+      const vis = !this._isChunkVisible || this._isChunkVisible(item.x, item.z);
+      item.group.visible = vis;
+    }
+    this.setNightGlow(this._nightFactor);
+  }
+
+  getBuildingFootprint(px, pz, kind) {
+    const key = `${px},${pz}:${kind}`;
+    const item = this._meshes.get(key);
+    if (item) {
+      return { x: item.x, z: item.z, radius: kind === 'outpost_hub' ? 5.6 : 4.2 };
+    }
+    const off = this._defaultOffsetForBuilding(px, pz, kind);
+    const spot = this._findDrySpot(px, pz, off.x, off.z);
+    return { x: spot.x, z: spot.z, radius: kind === 'outpost_hub' ? 5.6 : 4.2 };
   }
 
   _ensureEntry(px, pz) {
@@ -566,11 +587,14 @@ export class ParcelBuildingManager {
     g.add(signBoard);
 
     this.group.add(g);
+    g.visible = !this._isChunkVisible || this._isChunkVisible(x, z);
     this._meshes.set(key, {
       group: g,
       kind: 'outpost_hub',
       px,
       pz,
+      x,
+      z,
       colliders: [
         { type: 'box', x, z: z - 0.5, halfW: 3.3, halfD: 2.2, yaw: 0 },
         { type: 'box', x: outpost.bedX, z: outpost.bedZ, halfW: 0.78, halfD: 1.15, yaw: 0 },
@@ -732,7 +756,8 @@ export class ParcelBuildingManager {
     }
 
     this.group.add(g);
-    this._meshes.set(key, { group: g, kind: buildingId, px, pz, colliders });
+    g.visible = !this._isChunkVisible || this._isChunkVisible(x, z);
+    this._meshes.set(key, { group: g, kind: buildingId, px, pz, x, z, colliders });
   }
 
   getActiveColliders() {
@@ -749,8 +774,9 @@ export class ParcelBuildingManager {
       nm.mat.emissiveIntensity = nm.baseEmissive + this._nightFactor * nm.nightBoost;
     }
     for (const pl of this._pointLights) {
+      const parentVisible = pl.light.parent ? pl.light.parent.visible : true;
       const intensity = pl.baseIntensity + this._nightFactor * pl.nightIntensity;
-      pl.light.visible = intensity > 0.05;
+      pl.light.visible = parentVisible && intensity > 0.05;
       pl.light.intensity = intensity;
     }
   }

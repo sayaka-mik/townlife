@@ -261,7 +261,9 @@ class TownLifeApp {
         ? saved.playerPos
         : this.macro.spawnPoint;
     this._snapFloatingOrigin(startPos.x, startPos.z);
+    this.regionManager.onActiveChunksChanged = () => this._syncChunkVisibility();
     this.regionManager.updateStreaming(startPos.x, startPos.z, true);
+    this._syncChunkVisibility();
     this.player.teleportTo(startPos.x, startPos.z);
 
     // Multi-Clone Companion Helper Manager '미요 A' ~ '미요 Z' modeled after ./assets/char/miyo.webp
@@ -503,6 +505,12 @@ class TownLifeApp {
         this._buildParcelBuildingAtParcel(px, pz, buildingId, parcel);
       },
       onVillageUpgradeBought: (upgrade) => {
+        const fp = this.villageDecor.getSlotFootprint?.(upgrade.id);
+        let refundNote = '';
+        if (fp) {
+          const clr = this._clearOverlappingTilesForSite(fp.x, fp.z, fp.radius, upgrade.short || upgrade.name);
+          if (clr.clearedCount > 0) refundNote = ` (겹친 타일 ${clr.clearedCount}칸 자동 회수)`;
+        }
         this.villageDecor.syncOwned(this.economy.villageUpgrades);
         this._syncDynamicColliders();
         this.audio.playPerfectCatch();
@@ -514,7 +522,7 @@ class TownLifeApp {
           `${upgrade.short} 완공! (${upgrade.effectTag})`,
           'gold'
         );
-        this.hud.showToast(`거점 업그레이드 완공! [${upgrade.name}] · 효과: ${upgrade.effectTag}`, 'gold');
+        this.hud.showToast(`거점 업그레이드 완공! [${upgrade.name}] · 효과: ${upgrade.effectTag}${refundNote}`, 'gold');
         this._persistState();
       },
       onNewSeedWorld: () => this._regenerateWithNewSeed(),
@@ -687,6 +695,8 @@ class TownLifeApp {
         getParcelPrice: (basePrice, ownedCount = this.parcelSystem.getOwnedCount()) =>
           this.economy.getParcelDiscountedPrice(basePrice, this.economy.currentDay, ownedCount),
         getParcelBuildings: (px, pz) => this.parcelBuildings?.getParcelBuildings?.(px, pz) || [],
+        getChoppedCount: (px, pz) =>
+          this.regionManager.biomePcg.countChoppedInParcel(px, pz, this.macro),
         onToggleParcelClear: (px, pz, cleared, parcel) => {
           this._applyParcelClearToggle(px, pz, cleared, parcel);
         },
@@ -967,6 +977,19 @@ class TownLifeApp {
     this.sunLight.shadow.bias = -0.0005;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
+  }
+
+  _syncChunkVisibility() {
+    const isVisible = (wx, wz) => this.regionManager.isWorldPosInActiveChunks(wx, wz);
+    this.oreManager?.setChunkVisibilityFilter?.(isVisible);
+    this.tileGrid?.setChunkVisibilityFilter?.(isVisible);
+    this.parcelBuildings?.updateChunkVisibility?.(isVisible);
+    this.villageDecor?.updateChunkVisibility?.(isVisible);
+  }
+
+  _clearOverlappingTilesForSite(wx, wz, radius, _siteLabel = '') {
+    if (!this.tileGrid?.clearTilesInArea) return { clearedCount: 0, refunded: {} };
+    return this.tileGrid.clearTilesInArea(wx, wz, radius, this.economy.inventory);
   }
 
   _syncDynamicColliders() {
@@ -2065,10 +2088,26 @@ class TownLifeApp {
       ? this.wildlifeManager.resolveOvernightRaid(day)
       : null;
     const forestProgress = this.parcelSystem.advanceForestProjects();
+    let regenClearedTiles = 0;
     if (forestProgress.anyChanged) {
+      for (const comp of forestProgress.completed || []) {
+        for (const rk of comp.regrowingKeys || []) {
+          const [gx, gz] = rk.split(',').map(Number);
+          if (!Number.isFinite(gx) || !Number.isFinite(gz)) continue;
+          const pos = this.regionManager.biomePcg.getTreeWorldPos(gx, gz, this.macro);
+          const clr = this._clearOverlappingTilesForSite(pos.x, pos.z, 1.85, '숲 재건');
+          regenClearedTiles += clr.clearedCount;
+        }
+      }
       this.regionManager.reloadAllAround(this.player.position.x, this.player.position.z);
     }
-    const regenOres = this.oreManager.regenerateAll();
+    const regenOres = this.oreManager.regenerateAll((node) => {
+      const clr = this._clearOverlappingTilesForSite(node.x, node.z, 1.95, '광맥 리젠');
+      regenClearedTiles += clr.clearedCount;
+    });
+    if (regenClearedTiles > 0) {
+      this.hud.showToast(`리젠 예정지와 겹친 타일 ${regenClearedTiles}칸을 자동 정리·회수했습니다.`, 'gain');
+    }
     const recoveredFishingSpots = this.fishing.resetDailySpots();
     const miyoReports = this.miyoManager
       ? this.miyoManager.settleOffchunkOnSleep(day, Boolean(newCal.effects?.freezeCrops))
@@ -2195,6 +2234,12 @@ class TownLifeApp {
       this.hud.showToast(`이미 숲 재건이 진행 중입니다 (${existing.weeksLeft}주 남음).`, 'warn');
       return { ok: false, reason: '진행 중' };
     }
+    const choppedEntries = this.regionManager.biomePcg.getChoppedEntriesInParcel(px, pz, this.macro);
+    if (choppedEntries.length === 0) {
+      this.audio.playError();
+      this.hud.showToast('벌목된 나무가 없어 숲이 이미 온전합니다!', 'warn');
+      return { ok: false, reason: '벌목된 나무 없음' };
+    }
     const spec = this.parcelSystem.getForestRebuildSpec(px, pz);
     if (this.economy.gold < spec.cost) {
       this.audio.playError();
@@ -2202,7 +2247,8 @@ class TownLifeApp {
       return { ok: false, reason: '골드 부족' };
     }
 
-    const res = this.parcelSystem.startForestProject(px, pz);
+    const choppedKeys = choppedEntries.map((e) => e.key);
+    const res = this.parcelSystem.startForestProject(px, pz, choppedKeys);
     if (!res.ok) {
       this.audio.playError();
       this.hud.showToast(res.reason, 'warn');
@@ -2210,17 +2256,23 @@ class TownLifeApp {
     }
 
     this.economy.gold -= spec.cost;
+    let clearedOverlap = 0;
+    for (const entry of choppedEntries) {
+      const clr = this._clearOverlappingTilesForSite(entry.x, entry.z, 1.85, '숲 재건');
+      clearedOverlap += clr.clearedCount;
+    }
     const restoredCount = this.regionManager.biomePcg.clearChoppedInParcel(px, pz, this.macro);
     this.regionManager.reloadAllAround(this.player.position.x, this.player.position.z);
     this.audio.playPlant();
     const label = parcelMeta?.name || `구획 (${px},${pz})`;
     const bonusNote = spec.isReserve ? '목재+ 구역: 1주 완성 · 수확 1.8×' : '2주 후 울창한 목재림 완성';
+    const overlapNote = clearedOverlap > 0 ? ` · 겹친 타일 ${clearedOverlap}칸 회수` : '';
     this.hud.showToast(
-      `[${label}] 숲 재건 프로젝트 시작! (묘목 복원 ${restoredCount}그루 · ${bonusNote})`,
+      `[${label}] 숲 재건 프로젝트 시작! (벌목 자리 ${restoredCount}그루 복원 · ${bonusNote}${overlapNote})`,
       'gold'
     );
     this._persistState();
-    return { ok: true, restoredCount, spec, project: res.project };
+    return { ok: true, restoredCount, clearedOverlap, spec, project: res.project };
   }
 
   _buildOutpostAtParcel(px, pz, parcelMeta = null) {
@@ -2253,10 +2305,13 @@ class TownLifeApp {
       this.hud.showToast(res.reason, 'warn');
       return res;
     }
+    const fp = this.parcelBuildings.getBuildingFootprint?.(px, pz, 'outpost_hub');
+    const clr = fp ? this._clearOverlappingTilesForSite(fp.x, fp.z, fp.radius, '개척 지부') : { clearedCount: 0 };
+    const refundNote = clr.clearedCount > 0 ? ` (겹친 타일 ${clr.clearedCount}칸 회수)` : '';
     this._syncDynamicColliders();
     this.audio.playPerfectCatch();
     this.hud.showToast(
-      `[${parcelMeta?.name || `구획 (${px},${pz})`}] ${costSpec.order}호 개척 지부 완공! 지도 워프·침대 수면·직원 미요 배치 가능`,
+      `[${parcelMeta?.name || `구획 (${px},${pz})`}] ${costSpec.order}호 개척 지부 완공! 지도 워프·침대 수면·직원 미요 배치 가능${refundNote}`,
       'gold'
     );
     this._persistState();
@@ -2290,6 +2345,9 @@ class TownLifeApp {
       this.hud.showToast(res.reason, 'warn');
       return res;
     }
+    const fp = this.parcelBuildings.getBuildingFootprint?.(px, pz, buildingId);
+    const clr = fp ? this._clearOverlappingTilesForSite(fp.x, fp.z, fp.radius, def.name) : { clearedCount: 0 };
+    const refundNote = clr.clearedCount > 0 ? ` (겹친 타일 ${clr.clearedCount}칸 회수)` : '';
     this._syncDynamicColliders();
     this.audio.playPerfectCatch();
     const monSuffix =
@@ -2297,7 +2355,7 @@ class TownLifeApp {
         ? ` (전역 출하 +${Math.round(this.parcelBuildings.getGlobalMonumentBonus().pct * 100)}%)`
         : '';
     this.hud.showToast(
-      `[${parcelMeta?.name || `구획 (${px},${pz})`}] ${costSpec.order}번째 ${def.name} 완공! · ${def.effectTag}${monSuffix}`,
+      `[${parcelMeta?.name || `구획 (${px},${pz})`}] ${costSpec.order}번째 ${def.name} 완공! · ${def.effectTag}${monSuffix}${refundNote}`,
       'gold'
     );
     this._persistState();
