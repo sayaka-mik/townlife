@@ -37,11 +37,11 @@ export class MobileControls {
     this.optTouchInvX = document.getElementById('opt-touch-inv-x');
     this.optTouchInvY = document.getElementById('opt-touch-inv-y');
     this.pointerLockToggleBtn = document.getElementById('btn-toggle-pointer-lock');
+    this.openSaveTransferBtn = document.getElementById('btn-open-save-transfer');
     this.touchToggleBtn = document.getElementById('btn-touch-toggle');
     this.hudCollapseBtn = document.getElementById('btn-hud-collapse');
     this.hudExpandBtn = document.getElementById('btn-hud-expand');
     this.miniMapBtn = document.getElementById('btn-mini-map');
-    this.miniGuideBtn = document.getElementById('btn-mini-guide');
 
     this._bindJoystick();
     this._bindActionButtons();
@@ -194,7 +194,6 @@ export class MobileControls {
     bindClick(this.mapBtn, () => this.callbacks.onOpenMap?.());
     bindClick(this.miniMapBtn, () => this.callbacks.onOpenMap?.());
     bindClick(this.guideBtn, () => this.callbacks.onOpenGuide?.());
-    bindClick(this.miniGuideBtn, () => this.callbacks.onOpenGuide?.());
     bindClick(this.zoomInBtn, () => this.callbacks.onZoom?.(-1.5));
     bindClick(this.zoomOutBtn, () => this.callbacks.onZoom?.(1.5));
     bindClick(this.fullscreenBtn, () => this.toggleFullscreen());
@@ -222,6 +221,10 @@ export class MobileControls {
     bindClick(this.pointerLockToggleBtn, () => {
       this.closeCameraPopover();
       this.callbacks.onTogglePointerLock?.();
+    });
+    bindClick(this.openSaveTransferBtn, () => {
+      this.closeCameraPopover();
+      this.callbacks.onOpenSaveTransfer?.();
     });
   }
 

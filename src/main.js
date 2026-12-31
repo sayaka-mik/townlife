@@ -36,6 +36,7 @@ import { MorningReportModal } from './ui/morningReportModal.js';
 import { GuideModal } from './ui/guideModal.js';
 import { CalendarModal } from './ui/calendarModal.js';
 import { ShippingBinModal } from './ui/shippingBinModal.js';
+import { SaveTransferModal } from './ui/saveTransferModal.js';
 import { MobileControls } from './ui/mobileControls.js';
 import { DebugOverlay } from './ui/debugOverlay.js';
 
@@ -167,7 +168,6 @@ class TownLifeApp {
       },
       onCancelArmed: () => {
         this.audio.playUiClick();
-        this.hud.showToast('한 번 더 누르면 낚싯대를 거둡니다 (ESC/이동으로 취소)');
       },
       onCatch: (fishId, spot, meta = {}) => {
         const isPerfect = Boolean(meta.isPerfect);
@@ -757,9 +757,16 @@ class TownLifeApp {
           this.hud.showToast(`[${ob.name}] 앞으로 워프했습니다!`, 'gain');
           this._persistState();
         },
+        onOpenSaveTransfer: () => this._openSaveTransferModal(),
         onNewSeedWorld: () => this._regenerateWithNewSeed(),
       }
     );
+
+    this.saveTransferModal = new SaveTransferModal(this.saveSystem, {
+      onOpenChange: () => this._syncModalState(),
+      onBeforeExport: () => this._persistState(),
+      onToast: (msg, kind) => this.hud.showToast(msg, kind),
+    });
 
     this.morningReportModal = new MorningReportModal({
       onOpenChange: () => this._syncModalState(),
@@ -806,6 +813,7 @@ class TownLifeApp {
       onInteract: () => this._handleInteract(),
       onOpenMap: () => this._toggleWorldMap(),
       onOpenGuide: () => this._toggleGuideModal(),
+      onOpenSaveTransfer: () => this._openSaveTransferModal(),
       onZoom: (delta) => this.cameraController.zoomBy(delta),
       onToggleBgm: () => {
         const muted = this.audio.toggleMute();
@@ -1082,8 +1090,24 @@ class TownLifeApp {
       Boolean(this.morningReportModal?.isOpen) ||
       Boolean(this.guideModal?.isOpen) ||
       Boolean(this.calendarModal?.isOpen) ||
-      Boolean(this.shippingBinModal?.isOpen)
+      Boolean(this.shippingBinModal?.isOpen) ||
+      Boolean(this.saveTransferModal?.isOpen)
     );
+  }
+
+  _closeAllModalsExcept(keep = null) {
+    if (keep !== 'npc' && this.npcModal.isOpen) this.npcModal.close();
+    if (keep !== 'map' && this.worldMapModal.isOpen) this.worldMapModal.close();
+    if (keep !== 'morning' && this.morningReportModal?.isOpen) this.morningReportModal.close();
+    if (keep !== 'guide' && this.guideModal?.isOpen) this.guideModal.close();
+    if (keep !== 'calendar' && this.calendarModal?.isOpen) this.calendarModal.close();
+    if (keep !== 'shipping' && this.shippingBinModal?.isOpen) this.shippingBinModal.close();
+    if (keep !== 'saveTransfer' && this.saveTransferModal?.isOpen) this.saveTransferModal.close();
+  }
+
+  _openSaveTransferModal() {
+    this._closeAllModalsExcept('saveTransfer');
+    this.saveTransferModal?.open();
   }
 
   _syncModalState() {
@@ -1099,11 +1123,7 @@ class TownLifeApp {
   }
 
   _toggleWorldMap() {
-    if (this.npcModal.isOpen) this.npcModal.close();
-    if (this.morningReportModal?.isOpen) this.morningReportModal.close();
-    if (this.guideModal?.isOpen) this.guideModal.close();
-    if (this.calendarModal?.isOpen) this.calendarModal.close();
-    if (this.shippingBinModal?.isOpen) this.shippingBinModal.close();
+    this._closeAllModalsExcept('map');
     this.worldMapModal.toggle({
       playerPos: this.player.position,
       playerYaw: this.player.yaw,
@@ -1113,11 +1133,7 @@ class TownLifeApp {
   }
 
   _toggleGuideModal(tabId = null) {
-    if (this.npcModal.isOpen) this.npcModal.close();
-    if (this.worldMapModal.isOpen) this.worldMapModal.close();
-    if (this.morningReportModal?.isOpen) this.morningReportModal.close();
-    if (this.calendarModal?.isOpen) this.calendarModal.close();
-    if (this.shippingBinModal?.isOpen) this.shippingBinModal.close();
+    this._closeAllModalsExcept('guide');
     if (this.guideModal?.isOpen && !tabId) {
       this.guideModal.close();
       return;
@@ -1126,11 +1142,7 @@ class TownLifeApp {
   }
 
   _toggleCalendarModal() {
-    if (this.npcModal.isOpen) this.npcModal.close();
-    if (this.worldMapModal.isOpen) this.worldMapModal.close();
-    if (this.morningReportModal?.isOpen) this.morningReportModal.close();
-    if (this.guideModal?.isOpen) this.guideModal.close();
-    if (this.shippingBinModal?.isOpen) this.shippingBinModal.close();
+    this._closeAllModalsExcept('calendar');
     this.calendarModal?.toggle();
   }
 
@@ -1248,7 +1260,7 @@ class TownLifeApp {
     if (playSound) {
       this.audio.playUiClick();
       const tab = HOTBAR_TABS[this.activeTabIdx];
-      this.hud.showToast(`핫바 전환: [${tab.label}]`);
+      this.hud.flashCursorHint(`핫바 전환: [${tab.label}]`, 'tip', 1200);
     }
     if (this.activeTabIdx === 1) {
       this._recordTutorialFlag('openedInfra');
@@ -1271,7 +1283,7 @@ class TownLifeApp {
         this.player.setEquippedTool('barehand');
         if (playSound) {
           this.audio.playUiClick();
-          this.hud.showToast('맨손 모드 — 산책 · 풍경 감상 (F 상호작용)');
+          this.hud.flashCursorHint('맨손 모드 — 산책 · 풍경 감상 (F 상호작용)', 'tip', 1400);
         }
       }
       return;
@@ -1283,7 +1295,7 @@ class TownLifeApp {
       this.activeSlotIdx = -1;
       this.player.setEquippedTool('barehand');
       this.audio.playUiClick();
-      this.hud.showToast('맨손 모드 — 산책 · 풍경 감상 (F 상호작용)');
+      this.hud.flashCursorHint('맨손 모드 — 산책 · 풍경 감상 (F 상호작용)', 'tip', 1400);
       return;
     }
     this.activeSlotIdx = idx;
@@ -1612,7 +1624,7 @@ class TownLifeApp {
           return;
         }
         this.audio.playError();
-        this.hud.showToast(res.reason, 'warn');
+        this.hud.flashCursorHint(res.reason, 'invalid', 1500);
         return;
       }
       this.cameraController.addShake(res.broken ? 0.25 : 0.14);
@@ -1659,7 +1671,7 @@ class TownLifeApp {
       );
       if (!targetTree) {
         this.audio.playError();
-        this.hud.showToast('근처에 벌목할 나무가 없습니다 (소유 구획 숲 확인)', 'warn');
+        this.hud.flashCursorHint('근처에 벌목할 나무가 없습니다 (소유 구획 숲 확인)', 'invalid', 1500);
         return;
       }
       const extraWood = this.parcelBuildings?.getParcelBonusesAtWorld?.(targetTree.x, targetTree.z)?.woodBonus || 0;
@@ -1671,7 +1683,7 @@ class TownLifeApp {
       );
       if (!res.hit) {
         this.audio.playError();
-        this.hud.showToast(res.reason, 'warn');
+        this.hud.flashCursorHint(res.reason, 'invalid', 1500);
         return;
       }
       this.cameraController.addShake(res.felled ? 0.24 : 0.12);
@@ -1726,7 +1738,7 @@ class TownLifeApp {
         return;
       }
       this.audio.playError();
-      if (res.lastReason) this.hud.showToast(res.lastReason, 'warn');
+      if (res.lastReason) this.hud.flashCursorHint(res.lastReason, 'invalid', 1500);
       return;
     }
 
@@ -2379,7 +2391,8 @@ class TownLifeApp {
         return;
       }
       if (e.code === 'Escape') {
-        if (this.shippingBinModal?.isOpen) this.shippingBinModal.close();
+        if (this.saveTransferModal?.isOpen) this.saveTransferModal.close();
+        else if (this.shippingBinModal?.isOpen) this.shippingBinModal.close();
         else if (this.calendarModal?.isOpen) this.calendarModal.close();
         else if (this.guideModal?.isOpen) this.guideModal.close();
         else if (this.morningReportModal?.isOpen) this.morningReportModal.close();

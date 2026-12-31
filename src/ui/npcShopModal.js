@@ -29,6 +29,9 @@ export class NpcShopModal {
     this.outpostContext = null;
     this.activeHubTab = 'merchant'; // 'merchant' | 'blacksmith' | 'broker' | 'helper'
     this.showBagView = false;
+    this._sellQtyMap = {};
+    this._armedSellKey = null;
+    this._armedSellTimer = null;
 
     this.backdrop = document.getElementById('npc-modal');
     this.closeBtn = document.getElementById('npc-close-btn');
@@ -48,6 +51,7 @@ export class NpcShopModal {
     }
     if (this.bagBtn) {
       this.bagBtn.addEventListener('click', () => {
+        this._clearArmedSell();
         this.showBagView = !this.showBagView;
         this.render();
       });
@@ -69,7 +73,38 @@ export class NpcShopModal {
     }
   }
 
+  _clearArmedSell() {
+    this._armedSellKey = null;
+    if (this._armedSellTimer) {
+      clearTimeout(this._armedSellTimer);
+      this._armedSellTimer = null;
+    }
+  }
+
+  _armSellKey(key) {
+    this._clearArmedSell();
+    this._armedSellKey = key;
+    this._armedSellTimer = setTimeout(() => {
+      this._armedSellKey = null;
+      this._armedSellTimer = null;
+      if (this.isOpen) this.render();
+    }, 5000);
+  }
+
+  _getSellablePreview() {
+    let totalCount = 0;
+    let totalGold = 0;
+    for (const id of SELLABLE_ITEM_IDS) {
+      const qty = this.economy.inventory[id] || 0;
+      if (qty <= 0) continue;
+      totalCount += qty;
+      totalGold += qty * this.economy.getSellUnitPrice(id);
+    }
+    return { totalCount, totalGold };
+  }
+
   open(npcDef) {
+    this._clearArmedSell();
     if (npcDef?.shopType === 'helper' && npcDef.miyoId) {
       this.callbacks.onHelperSelect?.(npcDef.miyoId);
     }
@@ -92,6 +127,7 @@ export class NpcShopModal {
   }
 
   openOutpostHub(miyoDef, outpost, initialTab = 'merchant') {
+    this._clearArmedSell();
     if (miyoDef?.miyoId) {
       this.callbacks.onHelperSelect?.(miyoDef.miyoId);
     }
@@ -117,6 +153,7 @@ export class NpcShopModal {
 
   close() {
     if (!this.isOpen) return;
+    this._clearArmedSell();
     this.isOpen = false;
     this.isOutpostHub = false;
     this.outpostContext = null;
@@ -149,6 +186,7 @@ export class NpcShopModal {
       btn.dataset.hubTab = t.id;
       btn.textContent = t.label;
       btn.addEventListener('click', () => {
+        this._clearArmedSell();
         this.activeHubTab = t.id;
         this.showBagView = false;
         this.render();
@@ -264,18 +302,35 @@ export class NpcShopModal {
       this.contentEl.appendChild(evEl.firstElementChild);
     }
 
+    const sellPreview = this._getSellablePreview();
+    const isSellAllArmed = this._armedSellKey === 'all' && sellPreview.totalCount > 0;
     const banner = document.createElement('div');
     banner.className = 'shop-highlight-bar';
     banner.innerHTML = `
       <span>★ 오늘의 고가 매입 (<strong>1.5×</strong>): <span class="inline-svg">${getIconSvg(feat.id)}</span> <strong>${feat.name}</strong> (${this.economy.getSellUnitPrice(feat.id)}G)</span>
-      <button class="accent-btn compact-btn" id="btn-sell-all" type="button">수확물 일괄 판매</button>
+      <button class="${isSellAllArmed ? 'accent-btn compact-btn btn-sell-armed' : 'accent-btn compact-btn'}" id="btn-sell-all" type="button" ${sellPreview.totalCount <= 0 ? 'disabled' : ''}>
+        ${isSellAllArmed ? `다시 눌러 확인 (+${sellPreview.totalGold.toLocaleString()}G)` : `수확물 일괄 판매${sellPreview.totalCount > 0 ? ` (${sellPreview.totalCount})` : ''}`}
+      </button>
     `;
     this.contentEl.appendChild(banner);
     banner.querySelector('#btn-sell-all').addEventListener('click', () => {
+      const preview = this._getSellablePreview();
+      if (preview.totalCount <= 0) {
+        this._clearArmedSell();
+        this.callbacks.onTransaction?.('판매할 작물이나 광물이 없습니다.', 'warn');
+        this.render();
+        return;
+      }
+      if (this._armedSellKey !== 'all') {
+        this._armSellKey('all');
+        this.render();
+        return;
+      }
+      this._clearArmedSell();
       const res = this.economy.sellAllProduce();
       if (res.totalCount > 0) {
         this.callbacks.onSale?.();
-        this.callbacks.onTransaction?.(`수확물 ${res.totalCount}개 판매 완료! +${res.totalGold} G`, 'gold');
+        this.callbacks.onTransaction?.(`수확물 ${res.totalCount}개 판매 완료! +${res.totalGold.toLocaleString()} G`, 'gold');
       } else {
         this.callbacks.onTransaction?.('판매할 작물이나 광물이 없습니다.', 'warn');
       }
@@ -344,10 +399,10 @@ export class NpcShopModal {
       this.contentEl.appendChild(questSec);
     }
 
-    // Sell section
+    // Sell section (Partial Quantity Slider/Presets + 2-Tap Confirmation)
     const sellSec = document.createElement('div');
     sellSec.className = 'shop-section';
-    sellSec.innerHTML = `<div class="shop-sec-title">수확물 · 광물 매입</div>`;
+    sellSec.innerHTML = `<div class="shop-sec-title">수확물 · 광물 매입 <span class="shop-sec-tip">오조작 방지: 판매 버튼 2회 터치 확인</span></div>`;
     const sellGrid = document.createElement('div');
     sellGrid.className = 'shop-list';
 
@@ -358,28 +413,97 @@ export class NpcShopModal {
       const multInfo = this.economy.getSellMultiplierInfo(id);
       const isFeat = id === this.economy.featuredItemId;
 
+      if (have <= 0) {
+        delete this._sellQtyMap[id];
+      } else {
+        const prev = Number(this._sellQtyMap[id]);
+        this._sellQtyMap[id] = Number.isFinite(prev) && prev >= 1 ? Math.min(have, Math.floor(prev)) : have;
+      }
+      const selectedQty = have > 0 ? this._sellQtyMap[id] : 0;
+      const armKey = `item:${id}`;
+      const isArmed = have > 0 && this._armedSellKey === armKey;
+
       const row = document.createElement('div');
-      row.className = `shop-row ${isFeat || multInfo.isEventBoost ? 'featured-row' : ''}`;
+      row.className = `shop-row sell-item-row ${have > 1 ? 'has-partial-ctrl' : ''} ${isFeat || multInfo.isEventBoost ? 'featured-row' : ''}`;
       const badgeHtml = multInfo.isEventBoost
         ? `<span class="feat-tag ev-tag">${multInfo.source}</span>`
         : isFeat
           ? '<span class="feat-tag">1.5×</span>'
           : '';
+      const sellBtnLabel =
+        have <= 0
+          ? '보유 없음'
+          : isArmed
+            ? `다시 눌러 확인 (×${selectedQty} · +${(selectedQty * unit).toLocaleString()}G)`
+            : `×${selectedQty} 팔기 (+${(selectedQty * unit).toLocaleString()}G)`;
+
       row.innerHTML = `
-        <div class="sr-info">
-          <span class="sr-icon">${getIconSvg(id)}</span>
-          <div>
-            <div class="sr-name">${def.name} ${badgeHtml}</div>
-            <div class="sr-sub">보유 ${have}개 · 개당 ${unit}G</div>
+        <div class="sell-row-top">
+          <div class="sr-info">
+            <span class="sr-icon">${getIconSvg(id)}</span>
+            <div>
+              <div class="sr-name">${def.name} ${badgeHtml}</div>
+              <div class="sr-sub">보유 ${have}개 · 개당 ${unit}G</div>
+            </div>
           </div>
+          <button class="${isArmed ? 'accent-btn compact-btn btn-sell-armed' : 'secondary-btn compact-btn'} sell-confirm-btn" data-sell-id="${id}" type="button" ${have <= 0 ? 'disabled' : ''}>${sellBtnLabel}</button>
         </div>
-        <button class="secondary-btn compact-btn" type="button" ${have <= 0 ? 'disabled' : ''}>모두 팔기 (+${have * unit}G)</button>
+        ${
+          have > 1
+            ? `
+          <div class="sell-partial-bar">
+            <input class="sell-range" type="range" min="1" max="${have}" step="1" value="${selectedQty}" aria-label="${def.name} 판매 수량" />
+            <div class="sell-preset-btns">
+              <button class="sell-qbtn" data-preset="1" type="button">×1</button>
+              <button class="sell-qbtn" data-preset="${Math.max(1, Math.floor(have / 2))}" type="button">절반</button>
+              <button class="sell-qbtn accent" data-preset="${have}" type="button">전량</button>
+            </div>
+          </div>
+        `
+            : ''
+        }
       `;
-      row.querySelector('button').addEventListener('click', () => {
-        const res = this.economy.sellItem(id, have);
+
+      const sellBtn = row.querySelector('.sell-confirm-btn');
+      const rangeInput = row.querySelector('.sell-range');
+
+      const updateLocalQty = (nextQty) => {
+        const clamped = Math.max(1, Math.min(have, Math.floor(Number(nextQty) || 1)));
+        this._sellQtyMap[id] = clamped;
+        if (this._armedSellKey === armKey) {
+          this._clearArmedSell();
+        }
+        if (rangeInput) rangeInput.value = String(clamped);
+        if (sellBtn) {
+          sellBtn.className = 'secondary-btn compact-btn sell-confirm-btn';
+          sellBtn.textContent = `×${clamped} 팔기 (+${(clamped * unit).toLocaleString()}G)`;
+        }
+      };
+
+      if (rangeInput) {
+        rangeInput.addEventListener('input', () => {
+          updateLocalQty(rangeInput.value);
+        });
+      }
+      row.querySelectorAll('.sell-qbtn').forEach((qbtn) => {
+        qbtn.addEventListener('click', () => {
+          updateLocalQty(qbtn.dataset.preset);
+        });
+      });
+
+      sellBtn?.addEventListener('click', () => {
+        if (have <= 0) return;
+        const qty = Math.max(1, Math.min(have, this._sellQtyMap[id] || have));
+        if (this._armedSellKey !== armKey) {
+          this._armSellKey(armKey);
+          this.render();
+          return;
+        }
+        this._clearArmedSell();
+        const res = this.economy.sellItem(id, qty);
         if (res.ok) {
           this.callbacks.onSale?.();
-          this.callbacks.onTransaction?.(`${def.name} ×${res.qty} 판매! +${res.earned} G`, 'gold');
+          this.callbacks.onTransaction?.(`${def.name} ×${res.qty} 판매! +${res.earned.toLocaleString()} G`, 'gold');
           this.render();
         }
       });
@@ -403,9 +527,9 @@ export class NpcShopModal {
     buyList.className = 'shop-list';
 
     const seedCatalog = [
-      { id: 'wheat_seed', desc: '1일 성장 황금 밀', bulk: 5 },
-      { id: 'pumpkin_seed', desc: '1일 성숙 → 다음 날부터 인접 빈 경작지에 열매 결실', bulk: 5 },
-      { id: 'apple_sapling', desc: '다년생 과수 · 3×3 간격 시 매일 3개 (좁으면 1개)', bulk: 3 },
+      { id: 'wheat_seed', desc: '1일 성장 황금 밀', bulk: 5, mega: 100 },
+      { id: 'pumpkin_seed', desc: '1일 성숙 → 다음 날부터 인접 빈 경작지에 열매 결실', bulk: 5, mega: 100 },
+      { id: 'apple_sapling', desc: '다년생 과수 · 3×3 간격 시 매일 3개 (좁으면 1개)', bulk: 5, mega: 100 },
     ];
     const discInfo = this.economy.getBuyDiscountInfo ? this.economy.getBuyDiscountInfo() : { totalDisc: 0, isFairActive: false };
     for (const sc of seedCatalog) {
@@ -428,11 +552,13 @@ export class NpcShopModal {
         </div>
         <div class="sr-actions">
           <button class="secondary-btn compact-btn" data-qty="1" type="button">×1 (${unitPrice}G)</button>
-          <button class="accent-btn compact-btn" data-qty="${sc.bulk}" type="button">×${sc.bulk} (${unitPrice * sc.bulk}G)</button>
+          <button class="secondary-btn compact-btn" data-qty="${sc.bulk}" type="button">×${sc.bulk} (${(unitPrice * sc.bulk).toLocaleString()}G)</button>
+          <button class="accent-btn compact-btn" data-qty="${sc.mega}" type="button">×${sc.mega} (${(unitPrice * sc.mega).toLocaleString()}G)</button>
         </div>
       `;
       row.querySelectorAll('button').forEach((btn) => {
         btn.addEventListener('click', () => {
+          this._clearArmedSell();
           const qty = Number(btn.dataset.qty);
           const res = this.economy.buyItem(sc.id, qty);
           if (res.ok) {
@@ -500,13 +626,13 @@ export class NpcShopModal {
     list.className = 'shop-list';
 
     const catalog = [
-      { id: 'stone_path', desc: '밟으면 이동속도 +35% · 정돈된 마을 도로', batch: 5 },
-      { id: 'wooden_pier', desc: '강가/연못 위에 이어 붙이는 수변 잔교', batch: 5 },
-      { id: 'fish_trap', desc: '잔교 위/옆에 설치 · 수면 후 강물고기·은빛 송어 어획', batch: 1 },
-      { id: 'shipping_bin', desc: '밭/광맥 옆에 두는 현장 출하함 (수면 시 정산)', batch: 1 },
-      { id: 'fence', desc: '인접 울타리와 자동 연결되는 목재 울타리', batch: 8 },
-      { id: 'street_lamp', desc: '석양·밤 시간대에 자동으로 따뜻하게 점등', batch: 1 },
-      { id: 'warp_obelisk', desc: '지도 [M]에서 클릭해 즉시 워프할 수 있는 비석', batch: 1 },
+      { id: 'stone_path', desc: '밟으면 이동속도 +35% · 정돈된 마을 도로', batch: 5, mega: 100 },
+      { id: 'wooden_pier', desc: '강가/연못 위에 이어 붙이는 수변 잔교', batch: 5, mega: 100 },
+      { id: 'fish_trap', desc: '잔교 위/옆에 설치 · 수면 후 강물고기·은빛 송어 어획', batch: 1, mega: 10 },
+      { id: 'shipping_bin', desc: '밭/광맥 옆에 두는 현장 출하함 (수면 시 정산)', batch: 1, mega: 10 },
+      { id: 'fence', desc: '인접 울타리와 자동 연결되는 목재 울타리', batch: 8, mega: 100 },
+      { id: 'street_lamp', desc: '석양·밤 시간대에 자동으로 따뜻하게 점등', batch: 1, mega: 10 },
+      { id: 'warp_obelisk', desc: '지도 [M]에서 클릭해 즉시 워프할 수 있는 비석', batch: 1, mega: 5 },
     ];
     for (const c of catalog) {
       const def = ITEMS[c.id];
@@ -516,6 +642,7 @@ export class NpcShopModal {
       const reqTier = TRADE_TIERS.find((t) => t.rank === reqRank);
       const unitPrice = this.economy.getBuyUnitPrice(c.id);
       const totalCost = unitPrice * c.batch;
+      const megaCost = unitPrice * c.mega;
       const recipe = this.economy.getWoodRecipe ? this.economy.getWoodRecipe(c.id) : null;
       const lockBadge = !unlocked
         ? `<span class="lock-tag">🔒 ${reqTier?.label || `Lv.${reqRank}`} 해금 (${reqTier?.minScore || 0}점)</span>`
@@ -525,6 +652,10 @@ export class NpcShopModal {
       const craftBtnHtml =
         unlocked && recipe
           ? `<button class="secondary-btn compact-btn craft-wood-btn" data-action="craft" type="button" ${haveWood >= recipe.wood && this.economy.gold >= recipe.gold ? '' : 'title="목재 또는 골드 부족"'}>목재${recipe.wood}+${recipe.gold}G</button>`
+          : '';
+      const megaBtnHtml =
+        unlocked && c.mega
+          ? `<button class="accent-btn compact-btn" data-action="buy-mega" type="button">×${c.mega} (${megaCost.toLocaleString()}G)</button>`
           : '';
       row.innerHTML = `
         <div class="sr-info">
@@ -536,9 +667,10 @@ export class NpcShopModal {
         </div>
         <div class="sr-actions">
           ${craftBtnHtml}
-          <button class="accent-btn compact-btn" data-action="buy" type="button" ${unlocked ? '' : 'disabled'}>
-            ${unlocked ? `×${c.batch} (${totalCost}G)` : `${reqTier?.label || '잠금'} 필요`}
+          <button class="${unlocked ? 'secondary-btn' : 'accent-btn'} compact-btn" data-action="buy" type="button" ${unlocked ? '' : 'disabled'}>
+            ${unlocked ? `×${c.batch} (${totalCost.toLocaleString()}G)` : `${reqTier?.label || '잠금'} 필요`}
           </button>
+          ${megaBtnHtml}
         </div>
       `;
       if (unlocked) {
@@ -546,6 +678,15 @@ export class NpcShopModal {
           const res = this.economy.buyItem(c.id, c.batch);
           if (res.ok) {
             this.callbacks.onTransaction?.(`${def.name} ×${c.batch} 구매 완료!`, 'gain');
+          } else {
+            this.callbacks.onTransaction?.(res.reason, 'warn');
+          }
+          this.render();
+        });
+        row.querySelector('[data-action="buy-mega"]')?.addEventListener('click', () => {
+          const res = this.economy.buyItem(c.id, c.mega);
+          if (res.ok) {
+            this.callbacks.onTransaction?.(`${def.name} ×${c.mega} 대량 구매 완료!`, 'gain');
           } else {
             this.callbacks.onTransaction?.(res.reason, 'warn');
           }

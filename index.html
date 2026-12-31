@@ -28,25 +28,8 @@
 
     <!-- Main HUD -->
     <div id="hud">
-      <!-- Top Left: Gold, Owned Territory, Tool Range & Stone Path Buff -->
+      <!-- Top Left: Always-Visible Calendar/Event Chip + Collapsible Buff & Quest -->
       <div class="top-left-dock">
-        <div class="hud-panel resource-pill">
-          <span class="res-gold" id="hud-gold">150 G</span>
-          <span class="res-sep">·</span>
-          <span class="res-parcel" id="hud-parcels">영토 1/25</span>
-          <span class="res-sep">·</span>
-          <span class="res-tool" id="hud-tool-range">도구 1×1</span>
-        </div>
-        <div class="path-buff-chip hidden" id="hud-path-buff">⚡ 돌길 이속 +35%</div>
-        <div class="hud-panel quest-tracker-chip hidden" id="hud-quest-tracker">
-          <button class="qt-toggle" id="hud-quest-toggle" type="button" title="의뢰 접기/펼치기" aria-label="의뢰 접기/펼치기">▾</button>
-          <span class="qt-label">의뢰(보유)</span>
-          <span class="qt-body" id="hud-quest-body"></span>
-        </div>
-      </div>
-
-      <!-- Top Center: Calendar Week, Clock, Event Forecast & Shipping Status -->
-      <div class="top-center">
         <button class="day-time-chip phase-day" id="hud-day-chip" type="button" title="연간 계절 · 행사 일정표 열기">
           <span class="day-icon" id="hud-day-icon">✿</span>
           <span class="day-label" id="hud-day-text">Y1 봄 W1</span>
@@ -62,6 +45,23 @@
           <span class="ship-pill hidden" id="hud-ship-pill"></span>
           <span class="day-chevron" aria-hidden="true">▾</span>
         </button>
+        <div class="path-buff-chip hidden" id="hud-path-buff">⚡ 돌길 이속 +35%</div>
+        <div class="hud-panel quest-tracker-chip hidden" id="hud-quest-tracker">
+          <button class="qt-toggle" id="hud-quest-toggle" type="button" title="의뢰 접기/펼치기" aria-label="의뢰 접기/펼치기">▾</button>
+          <span class="qt-label">의뢰(보유)</span>
+          <span class="qt-body" id="hud-quest-body"></span>
+        </div>
+      </div>
+
+      <!-- Top Center: Gold, Owned Territory & Tool Range (Hidden when HUD collapsed) -->
+      <div class="top-center">
+        <div class="hud-panel resource-pill">
+          <span class="res-gold" id="hud-gold">150 G</span>
+          <span class="res-sep">·</span>
+          <span class="res-parcel" id="hud-parcels">영토 1/25</span>
+          <span class="res-sep">·</span>
+          <span class="res-tool" id="hud-tool-range">도구 1×1</span>
+        </div>
       </div>
 
       <!-- Top Right: Unified Quick Action Toolbar -->
@@ -138,6 +138,10 @@
             <div class="cam-pop-group-title">PC 선택 옵션 (기본: 우클릭 회전)</div>
             <button class="secondary-btn cam-action-btn" id="btn-toggle-pointer-lock" type="button">포인터 잠금 시점 토글 (중클릭)</button>
           </div>
+          <div class="cam-pop-group">
+            <div class="cam-pop-group-title">세이브 백업 · 기기 이동</div>
+            <button class="accent-btn cam-action-btn" id="btn-open-save-transfer" type="button">세이브 내보내기 · 불러오기</button>
+          </div>
         </div>
 
         <div class="hud-panel desktop-legend-chip">
@@ -166,10 +170,9 @@
         </div>
       </div>
 
-      <!-- Mini Dock when Top HUD Collapsed -->
+      <!-- Mini Dock when Top HUD Collapsed (Strictly Map + Expand UI; Time Chip stays Top-Left) -->
       <div class="hud-collapsed-dock" id="hud-collapsed-dock">
         <button class="mini-dock-btn accent" id="btn-mini-map" type="button">지도</button>
-        <button class="mini-dock-btn" id="btn-mini-guide" type="button" title="개척 안내서 (H)">?</button>
         <button class="mini-dock-btn" id="btn-hud-expand" type="button">▼ UI</button>
       </div>
 
@@ -351,9 +354,47 @@
             </details>
             <div class="map-actions">
               <button class="accent-btn" id="map-home-warp-btn" type="button">강변 마을 거점으로 복귀</button>
+              <button class="secondary-btn" id="map-save-transfer-btn" type="button">세이브 이동</button>
               <button class="secondary-btn" id="map-new-seed-btn" type="button">새 제약 랜덤 시드 생성</button>
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Cross-Device Save Export / Import Modal (Horizontal 2-Column Landscape Layout) -->
+    <div class="modal-backdrop hidden" id="save-transfer-modal">
+      <div class="save-transfer-card" role="dialog" aria-modal="true" aria-labelledby="save-transfer-title">
+        <div class="guide-header">
+          <div>
+            <div class="guide-eyebrow">SAVE DATA TRANSFER · JSON / CODE</div>
+            <h2 class="guide-title" id="save-transfer-title">세이브 내보내기 · 불러오기</h2>
+          </div>
+          <button class="close-btn" id="save-transfer-close-btn" type="button">닫기 [ESC]</button>
+        </div>
+        <div class="st-layout">
+          <section class="st-col">
+            <div class="st-col-title">내보내기 (현재 기기 → 백업)</div>
+            <div class="st-summary-card" id="st-current-summary">현재 세이브 정보를 불러오는 중...</div>
+            <div class="st-btn-row">
+              <button class="accent-btn" id="st-download-json-btn" type="button">JSON 파일 내려받기</button>
+              <button class="secondary-btn" id="st-copy-code-btn" type="button">세이브 코드 복사</button>
+            </div>
+            <textarea class="st-code-box" id="st-export-code" readonly rows="4" aria-label="내보낸 세이브 코드" placeholder="세이브 코드가 여기에 표시됩니다"></textarea>
+            <div class="st-hint">모바일 ↔ PC 이동 시 파일 내려받기 또는 세이브 코드 복사 후 다른 기기에 붙여넣으세요.</div>
+          </section>
+          <section class="st-col">
+            <div class="st-col-title">불러오기 (다른 기기 → 현재 기기)</div>
+            <div class="st-btn-row">
+              <button class="secondary-btn" id="st-upload-json-btn" type="button">JSON 파일 선택</button>
+              <input type="file" id="st-file-input" accept=".json,application/json,text/plain" class="hidden" />
+              <button class="secondary-btn" id="st-parse-code-btn" type="button">붙여넣은 코드 검증</button>
+            </div>
+            <textarea class="st-code-box" id="st-import-input" rows="4" aria-label="불러올 세이브 코드 또는 JSON" placeholder="TL1:... 세이브 코드 또는 JSON 텍스트를 붙여넣으세요"></textarea>
+            <div class="st-preview-box hidden" id="st-import-preview"></div>
+            <div class="st-error-box hidden" id="st-import-error"></div>
+            <button class="accent-btn st-apply-btn" id="st-apply-import-btn" type="button" disabled>검증 후 이 세이브 적용 · 재시작</button>
+          </section>
         </div>
       </div>
     </div>

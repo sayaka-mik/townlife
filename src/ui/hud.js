@@ -110,6 +110,7 @@ export class HUD {
     this.tabBtnEl = null;
     this.barehandBtnEl = null;
     this._activeToasts = [];
+    this._cursorFlash = null;
     this._buildHotbar(0);
   }
 
@@ -379,8 +380,30 @@ export class HUD {
     }
   }
 
+  flashCursorHint(message, mode = 'invalid', durationMs = 1500) {
+    if (!this.cursorHintEl) return;
+    const text = String(message || '').trim();
+    if (!text) return;
+    this._cursorFlash = {
+      text,
+      mode: mode || 'invalid',
+      until: performance.now() + Math.max(600, durationMs),
+    };
+    this.cursorHintEl.textContent = text;
+    this.cursorHintEl.className = `cursor-hint-pill mode-${this._cursorFlash.mode} flash-bump`;
+    void this.cursorHintEl.offsetWidth;
+  }
+
   updateCursorHint(evalInfo, slot, contextTip = null) {
     if (!this.cursorHintEl) return;
+    if (this._cursorFlash) {
+      if (performance.now() < this._cursorFlash.until) {
+        this.cursorHintEl.textContent = this._cursorFlash.text;
+        this.cursorHintEl.className = `cursor-hint-pill mode-${this._cursorFlash.mode} flash-bump`;
+        return;
+      }
+      this._cursorFlash = null;
+    }
     if (contextTip && contextTip.text) {
       this.cursorHintEl.textContent = contextTip.text;
       this.cursorHintEl.className = `cursor-hint-pill mode-${contextTip.mode || 'tip'}`;

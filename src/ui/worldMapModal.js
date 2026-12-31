@@ -31,6 +31,7 @@ export class WorldMapModal {
     this.obeliskListEl = document.getElementById('map-obelisk-list');
     this.obeliskCountEl = document.getElementById('map-obelisk-count');
     this.homeWarpBtn = document.getElementById('map-home-warp-btn');
+    this.saveTransferBtn = document.getElementById('map-save-transfer-btn');
     this.newSeedBtn = document.getElementById('map-new-seed-btn');
     this._renderedObelisks = [];
     this._renderedOutposts = [];
@@ -100,6 +101,12 @@ export class WorldMapModal {
       this.homeWarpBtn.addEventListener('click', () => {
         this.close();
         this.callbacks.onWarpHome?.();
+      });
+    }
+    if (this.saveTransferBtn) {
+      this.saveTransferBtn.addEventListener('click', () => {
+        this.close();
+        this.callbacks.onOpenSaveTransfer?.();
       });
     }
     if (this.canvas) {
