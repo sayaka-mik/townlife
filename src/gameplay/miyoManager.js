@@ -25,9 +25,20 @@ export class MiyoManager {
 
     this.clones = [];
     this.selectedId = 'A';
-    // Global auto-replant controls (shared across all Miyos & future Mini-Miyos)
+    // Global auto-replant controls (shared across all Miyos & Mini-Miyos)
     this.autoReplantPaused = false;
     this.seedReserveQty = 10;
+    // Optional cheerful Mini-Miyo parade during `stroll` mode (non-working)
+    this.strollMiniMiyosEnabled = false;
+  }
+
+  setStrollMiniMiyosEnabled(enabled) {
+    this.strollMiniMiyosEnabled = Boolean(enabled);
+    return this.strollMiniMiyosEnabled;
+  }
+
+  getStrollMiniMiyosEnabled() {
+    return this.strollMiniMiyosEnabled;
   }
 
   setAutoReplantPaused(paused) {
@@ -115,15 +126,17 @@ export class MiyoManager {
   loadState(savedMiyos, legacyMiyo, fallbackPos = { x: 2.2, z: -1.6 }) {
     this._clearClones();
 
-    // Restore global auto-replant & seed reserve policy
+    // Restore global auto-replant, seed reserve & stroll Mini-Miyo parade policy
     if (savedMiyos && typeof savedMiyos === 'object') {
       this.autoReplantPaused = Boolean(savedMiyos.autoReplantPaused);
       this.seedReserveQty = Number.isFinite(Number(savedMiyos.seedReserveQty))
         ? Math.max(0, Math.min(999, Math.floor(Number(savedMiyos.seedReserveQty))))
         : 10;
+      this.strollMiniMiyosEnabled = Boolean(savedMiyos.strollMiniMiyosEnabled);
     } else {
       this.autoReplantPaused = false;
       this.seedReserveQty = 10;
+      this.strollMiniMiyosEnabled = false;
     }
 
     // New multi-clone format (`saved.miyos`)
@@ -159,6 +172,7 @@ export class MiyoManager {
       selectedId: this.selectedId,
       autoReplantPaused: this.autoReplantPaused,
       seedReserveQty: this.seedReserveQty,
+      strollMiniMiyosEnabled: this.strollMiniMiyosEnabled,
       list: this.clones.map((c) => c.serialize()),
     };
   }
@@ -224,20 +238,35 @@ export class MiyoManager {
     }
   }
 
-  update(dt, elapsedTime, playerPos, playerYaw = 0, paused = false) {
+  update(dt, elapsedTime, playerPos, playerYaw = 0, paused = false, dayPhase = 'day') {
     let followIdx = 0;
     const claimedKeys = new Set();
+    const claimedOffDutyKeys = new Set();
     for (const c of this.clones) {
       const k = c.getTargetKey?.(c.pendingTarget);
       if (k) claimedKeys.add(k);
+      if (c.offDuty?.key) claimedOffDutyKeys.add(c.offDuty.key);
     }
     for (const c of this.clones) {
       const isFollow = c.mode === 'assist' || c.mode === 'stroll';
       const ownKey = c.getTargetKey?.(c.pendingTarget);
       if (ownKey) claimedKeys.delete(ownKey);
-      c.update(dt, elapsedTime, playerPos, playerYaw, paused, isFollow ? followIdx++ : 0, claimedKeys);
+      const ownOffKey = c.offDuty?.key;
+      if (ownOffKey) claimedOffDutyKeys.delete(ownOffKey);
+      c.update(
+        dt,
+        elapsedTime,
+        playerPos,
+        playerYaw,
+        paused,
+        isFollow ? followIdx++ : 0,
+        claimedKeys,
+        dayPhase,
+        claimedOffDutyKeys
+      );
       const newKey = c.getTargetKey?.(c.pendingTarget);
       if (newKey) claimedKeys.add(newKey);
+      if (c.offDuty?.key) claimedOffDutyKeys.add(c.offDuty.key);
     }
   }
 

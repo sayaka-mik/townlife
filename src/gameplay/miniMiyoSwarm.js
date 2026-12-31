@@ -423,6 +423,10 @@ export class MiniMiyoSwarm {
     return (this.miyoManager?.clones || []).filter((c) => c.joined && c.mode === 'assist');
   }
 
+  _getStrollMiyos() {
+    return (this.miyoManager?.clones || []).filter((c) => c.joined && c.mode === 'stroll');
+  }
+
   /**
    * Claims the closest unreserved task in `queue`, locking `task.reserved = true`
    * and pre-deducting 1 seed on dispatch for `replant` tasks!
@@ -662,26 +666,31 @@ export class MiniMiyoSwarm {
     };
   }
 
-  update(dt, elapsedTime, playerPos, paused = false) {
+  update(dt, elapsedTime, playerPos, playerYaw = 0, paused = false, dayPhase = 'day') {
     if (paused || !playerPos) return;
 
+    const isNightOffDuty = dayPhase === 'night';
     const staffManagers = this._getStaffManagers();
     const assistMiyos = this._getAssistMiyos();
+    const strollMiyos = this._getStrollMiyos();
+    const strollParadeOn = Boolean(this.miyoManager?.strollMiniMiyosEnabled) && strollMiyos.length > 0;
 
-    // 1. Periodic lightweight scan (~2.2s) to pick up newly arrived seeds / ripe tiles / trees
+    // 1. Periodic lightweight scan (~2.2s) during daytime to pick up newly arrived seeds / ripe tiles / trees
     this._scanTimer -= dt;
     if (this._scanTimer <= 0) {
       this._scanTimer = 2.2;
-      for (const m of staffManagers) {
-        const [px, pz] = m.assignedParcel.split(',').map(Number);
-        if (Number.isFinite(px) && Number.isFinite(pz)) {
-          this.refreshParcelQueue(px, pz);
+      if (!isNightOffDuty) {
+        for (const m of staffManagers) {
+          const [px, pz] = m.assignedParcel.split(',').map(Number);
+          if (Number.isFinite(px) && Number.isFinite(pz)) {
+            this.refreshParcelQueue(px, pz);
+          }
         }
-      }
-      if (assistMiyos.length > 0) {
-        this.refreshFollowQueue(playerPos, assistMiyos);
-      } else {
-        this._recallAgentsForQueue('follow');
+        if (assistMiyos.length > 0) {
+          this.refreshFollowQueue(playerPos, assistMiyos);
+        } else {
+          this._recallAgentsForQueue('follow');
+        }
       }
     }
 
@@ -689,7 +698,9 @@ export class MiniMiyoSwarm {
     this._autoForestTimer -= dt;
     if (this._autoForestTimer <= 0) {
       this._autoForestTimer = 4.0;
-      this._tryAutoForestRebuild(staffManagers);
+      if (!isNightOffDuty) {
+        this._tryAutoForestRebuild(staffManagers);
+      }
     }
 
     // Build active source descriptors (all managed parcels + optional follow-assist pool)
@@ -728,10 +739,12 @@ export class MiniMiyoSwarm {
       activeSourceKeys.add('follow');
     }
 
-    // Clean up agents whose source manager was reassigned or removed
+    // Clean up working agents whose source manager was reassigned or removed (keep stroll parade agents managed below)
     for (let i = this.agents.length - 1; i >= 0; i--) {
-      if (!activeSourceKeys.has(this.agents[i].queueKey)) {
-        if (this.agents[i].task) this._releaseTask(this.agents[i].task);
+      const a = this.agents[i];
+      if (a.queueKey === 'stroll') continue;
+      if (!activeSourceKeys.has(a.queueKey)) {
+        if (a.task) this._releaseTask(a.task);
         this.agents.splice(i, 1);
       }
     }
@@ -739,13 +752,23 @@ export class MiniMiyoSwarm {
     // Prioritize closest on-screen sources first when enforcing GLOBAL_RENDER_CAP = 60
     activeSources.sort((a, b) => a.dist - b.dist);
 
-    // 3. Process each source: off-screen = math consumption, on-screen = spawn 3D Mini-Miyos!
+    // 3. Process each working source: at deep night recall working bots; daytime = math (off-screen) or 3D bots (on-screen)
     for (const src of activeSources) {
       const queue = this.queues.get(src.qKey);
       if (!queue) continue;
       this._pruneQueue(queue);
 
-      if (!src.onScreen) {
+      if (isNightOffDuty) {
+        // Deep night: gracefully recall active working Mini-Miyos & release uncompleted reserved tasks
+        for (const a of this.agents) {
+          if (a.queueKey !== src.qKey) continue;
+          if (a.task) {
+            this._releaseTask(a.task);
+            a.task = null;
+          }
+          a.state = 'returning';
+        }
+      } else if (!src.onScreen) {
         // Off-screen parcel: recall 3D bots & consume pendingTasks mathematically!
         this._recallAgentsForQueue(src.qKey);
         const unreserved = this._getPendingUnreservedCount(queue);
@@ -792,17 +815,87 @@ export class MiniMiyoSwarm {
       if (queue.statsBuf.total > 0) {
         queue.flushTimer += dt;
         const activeBotsNow = this.agents.filter((a) => a.queueKey === src.qKey).length;
-        const idleDone = activeBotsNow === 0 && this._getPendingUnreservedCount(queue) === 0;
+        const idleDone = activeBotsNow === 0 && (isNightOffDuty || this._getPendingUnreservedCount(queue) === 0);
         if (queue.flushTimer >= 2.0 || idleDone) {
           this._flushSummary(queue, src.onScreen);
         }
       }
     }
 
+    // 3b. Optional Stroll Mini-Miyo Parade (non-working cheerful followers when strollMiniMiyosEnabled === true!)
+    const targetStrollCount = strollParadeOn
+      ? Math.min(
+          MINI_MIYO_FOLLOW_POOL_CAP,
+          strollMiyos.reduce((sum, c) => sum + (c.getMiniMiyoCapacity ? c.getMiniMiyoCapacity() : 10), 0)
+        )
+      : 0;
+    const strollAgents = this.agents.filter((a) => a.queueKey === 'stroll');
+    if (strollAgents.length < targetStrollCount) {
+      const lead = strollMiyos[0];
+      const spawnAvail = Math.min(
+        targetStrollCount - strollAgents.length,
+        Math.max(0, MINI_MIYO_GLOBAL_RENDER_CAP - this.agents.length)
+      );
+      for (let k = 0; k < spawnAvail; k++) {
+        const slotIdx = strollAgents.length + k;
+        const ang = (slotIdx / Math.max(1, targetStrollCount)) * Math.PI * 2;
+        this.agents.push({
+          queueKey: 'stroll',
+          manager: lead,
+          x: (lead?.position.x ?? playerPos.x) + Math.cos(ang) * 1.1,
+          z: (lead?.position.z ?? playerPos.z) + Math.sin(ang) * 1.1,
+          yaw: playerYaw,
+          hopPhase: slotIdx * 0.65,
+          state: 'stroll_follow',
+          strollSlot: slotIdx,
+          task: null,
+        });
+      }
+    } else if (strollAgents.length > targetStrollCount) {
+      let excess = strollAgents.length - targetStrollCount;
+      for (let i = this.agents.length - 1; i >= 0 && excess > 0; i--) {
+        if (this.agents[i].queueKey === 'stroll') {
+          this.agents.splice(i, 1);
+          excess--;
+        }
+      }
+    }
+
     // 4. Advance all active 3D Mini-Miyo agents (straight bounce, zero terrain/obstacle collision!)
     const sourceByKey = new Map(activeSources.map((s) => [s.qKey, s]));
+    let strollIdxCounter = 0;
     for (let i = this.agents.length - 1; i >= 0; i--) {
       const a = this.agents[i];
+
+      // Non-working Stroll Parade Mini-Miyo
+      if (a.queueKey === 'stroll') {
+        const idx = strollIdxCounter++;
+        const row = Math.floor(idx / 5);
+        const col = (idx % 5) - 2;
+        const back = 2.6 + row * 1.35;
+        const side = col * 1.15 + Math.sin(elapsedTime * 1.6 + idx) * 0.18;
+        const gx = playerPos.x - Math.sin(playerYaw) * back + Math.cos(playerYaw) * side;
+        const gz = playerPos.z - Math.cos(playerYaw) * back - Math.sin(playerYaw) * side;
+        const dx = gx - a.x;
+        const dz = gz - a.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 38) {
+          a.x = gx;
+          a.z = gz;
+        } else if (dist > 0.35) {
+          const spd = dist > 8 ? MINI_BOT_SPEED * 1.3 : Math.min(MINI_BOT_SPEED, dist * 3.8 + 1.8);
+          const step = Math.min(dist, spd * dt);
+          a.x += (dx / dist) * step;
+          a.z += (dz / dist) * step;
+          a.yaw = Math.atan2(dx, dz);
+          a.hopPhase += dt * 12.5;
+        } else {
+          a.yaw = playerYaw;
+          a.hopPhase += dt * 3.2;
+        }
+        continue;
+      }
+
       const src = sourceByKey.get(a.queueKey);
       const queue = this.queues.get(a.queueKey);
       if (!src || !queue) {
@@ -835,7 +928,7 @@ export class MiniMiyoSwarm {
           a.task = null;
         }
         // Immediately claim next unreserved task if any remain, else hop back & recall!
-        const nextTask = this._claimNextTask(queue, a.x, a.z, true);
+        const nextTask = isNightOffDuty ? null : this._claimNextTask(queue, a.x, a.z, true);
         if (nextTask) {
           a.task = nextTask;
         } else {
@@ -854,7 +947,8 @@ export class MiniMiyoSwarm {
       const a = this.agents[i];
       if (Math.hypot(a.x - playerPos.x, a.z - playerPos.z) > MINI_MIYO_VISIBLE_RANGE + 8) continue;
       const groundY = Math.max(this.terrain?.getHeight?.(a.x, a.z) ?? 0, -0.75);
-      const hopY = Math.abs(Math.sin(a.hopPhase)) * 0.48;
+      const hopAmp = a.queueKey === 'stroll' ? 0.32 : 0.48;
+      const hopY = Math.abs(Math.sin(a.hopPhase)) * hopAmp;
       d.position.set(a.x, groundY + hopY, a.z);
       d.rotation.set(0, a.yaw, Math.sin(a.hopPhase) * 0.08);
       d.scale.setScalar(1.0);

@@ -2994,9 +2994,54 @@ export class TileGridSystem {
   }
 
   /**
+   * Finds nearby cozy evening/night off-duty spots (wood benches, street lamps, wooden piers)
+   * for big Miyos during in-game dusk/night routines.
+   */
+  getOffDutySpotsNear(centerPos, maxRadius = 28) {
+    const out = [];
+    if (!centerPos) return out;
+    for (const [k, t] of this.tiles.entries()) {
+      const isBench = t.obj === 'wood_bench';
+      const isLamp = t.obj === 'street_lamp';
+      const isPier = t.floor === 'wooden_pier' && !t.obj;
+      if (!isBench && !isLamp && !isPier) continue;
+      const [tx, tz] = k.split(',').map(Number);
+      const [wx, wz] = tileToWorldCenter(tx, tz);
+      const dist = Math.hypot(wx - centerPos.x, wz - centerPos.z);
+      if (dist > maxRadius) continue;
+
+      if (isBench) {
+        const yaw = Number.isFinite(t.meta?.yaw)
+          ? t.meta.yaw
+          : ((Math.abs(tx + tz) % 2) * Math.PI) / 2;
+        out.push({ kind: 'bench', key: `bench:${k}`, x: wx, z: wz, lookYaw: yaw, dist });
+      } else if (isLamp) {
+        out.push({ kind: 'lamp', key: `lamp:${k}`, x: wx, z: wz, lookYaw: 0, dist });
+      } else if (isPier) {
+        // Compute outward river-facing angle if adjacent water exists
+        let waterDx = 0;
+        let waterDz = 0;
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const wInfo = this.terrain?.getWaterInfo?.(wx + dx * TILE_SIZE, wz + dz * TILE_SIZE);
+          if (wInfo && wInfo.submerged && this.getTile(tx + dx, tz + dz)?.floor !== 'wooden_pier') {
+            waterDx += dx;
+            waterDz += dz;
+          }
+        }
+        const lookYaw = waterDx !== 0 || waterDz !== 0 ? Math.atan2(waterDx, waterDz) : 0;
+        out.push({ kind: 'pier', key: `pier:${k}`, x: wx, z: wz, lookYaw, dist });
+      }
+    }
+    return out;
+  }
+
+  /**
    * Executes tile action on one or more tiles. Returns summary object for SFX/VFX/Inventory.
    */
-  applyAction(targets, slotId, inventory) {
+  applyAction(targets, slotId, inventory, playerYaw = null) {
+    const facingYaw = Number.isFinite(playerYaw)
+      ? ((((Math.round((playerYaw + Math.PI) / (Math.PI / 2)) % 4) + 4) % 4) * (Math.PI / 2))
+      : null;
     let actedCount = 0;
     let harvestedWheat = 0;
     const harvested = { wheat: 0, pumpkin: 0, apple: 0 };
@@ -3094,7 +3139,7 @@ export class TileGridSystem {
           obj: 'shipping_bin',
           stage: 0,
           watered: false,
-          meta: { hadStonePath },
+          meta: facingYaw !== null ? { hadStonePath, yaw: facingYaw } : { hadStonePath },
         });
         actedCount++;
         changedCenters.push([wx, wz]);
@@ -3155,12 +3200,13 @@ export class TileGridSystem {
       ) {
         if ((inventory[slotId] || 0) <= 0) break;
         inventory[slotId] -= 1;
+        const useFacing = slotId !== 'stone_well' && facingYaw !== null;
         this.tiles.set(key, {
           floor: existing?.floor || null,
           obj: slotId,
           stage: 0,
           watered: false,
-          meta: null,
+          meta: useFacing ? { yaw: facingYaw } : null,
         });
         actedCount++;
         changedCenters.push([wx, wz]);
@@ -3649,7 +3695,7 @@ export class TileGridSystem {
       } else if (t.obj === 'shipping_bin' && cBin < 128) {
         const baseY = t.floor === 'stone_path' || t.floor === 'tilled_soil' ? groundY + 0.1 : groundY + 0.02;
         d.position.set(wx, baseY, wz);
-        d.rotation.set(0, 0, 0);
+        d.rotation.set(0, Number.isFinite(t.meta?.yaw) ? t.meta.yaw : 0, 0);
         d.scale.set(1, 1, 1);
         d.updateMatrix();
         this.binInst.setMatrixAt(cBin, d.matrix);
@@ -3741,15 +3787,19 @@ export class TileGridSystem {
         this._obeliskAnchors.push({ wx, y: baseY, wz, phase: tx * 0.7 + tz * 1.1 });
       } else if (t.obj === 'wood_bench' && cBench < 128) {
         const baseY = t.floor === 'stone_path' || t.floor === 'tilled_soil' ? groundY + 0.1 : groundY;
+        const benchYaw = Number.isFinite(t.meta?.yaw) ? t.meta.yaw : ((Math.abs(tx + tz) % 2) * Math.PI) / 2;
         d.position.set(wx, baseY, wz);
-        d.rotation.set(0, ((Math.abs(tx + tz) % 2) * Math.PI) / 2, 0);
+        d.rotation.set(0, benchYaw, 0);
         d.scale.set(1, 1, 1);
         d.updateMatrix();
         this.benchInst.setMatrixAt(cBench++, d.matrix);
       } else if (t.obj === 'flower_planter' && cPlanter < 256) {
         const baseY = t.floor === 'stone_path' || t.floor === 'tilled_soil' ? groundY + 0.1 : groundY;
+        const planterYaw = Number.isFinite(t.meta?.yaw)
+          ? t.meta.yaw
+          : ((Math.abs(tx * 3 + tz) % 2) * Math.PI) / 2;
         d.position.set(wx, baseY, wz);
-        d.rotation.set(0, ((Math.abs(tx * 3 + tz) % 2) * Math.PI) / 2, 0);
+        d.rotation.set(0, planterYaw, 0);
         d.scale.set(1, 1, 1);
         d.updateMatrix();
         this.planterBoxInst.setMatrixAt(cPlanter, d.matrix);
@@ -3768,7 +3818,7 @@ export class TileGridSystem {
         const baseY = t.floor === 'stone_path' || t.floor === 'tilled_soil' ? groundY + 0.1 : groundY;
         const hasNS = this.getTile(tx, tz - 1)?.floor === 'stone_path' || this.getTile(tx, tz + 1)?.floor === 'stone_path';
         const hasEW = this.getTile(tx - 1, tz)?.floor === 'stone_path' || this.getTile(tx + 1, tz)?.floor === 'stone_path';
-        const yaw = !hasNS && hasEW ? Math.PI / 2 : 0;
+        const yaw = Number.isFinite(t.meta?.yaw) ? t.meta.yaw : !hasNS && hasEW ? Math.PI / 2 : 0;
         d.position.set(wx, baseY, wz);
         d.rotation.set(0, yaw, 0);
         d.scale.set(1, 1, 1);
@@ -3778,8 +3828,11 @@ export class TileGridSystem {
         cArch++;
       } else if (t.obj === 'scarecrow' && cScarecrow < 64) {
         const baseY = t.floor === 'stone_path' || t.floor === 'tilled_soil' ? groundY + 0.1 : groundY;
+        const scYaw = Number.isFinite(t.meta?.yaw)
+          ? t.meta.yaw
+          : ((Math.abs(tx * 7 + tz * 13) % 4) * Math.PI) / 2;
         d.position.set(wx, baseY, wz);
-        d.rotation.set(0, ((Math.abs(tx * 7 + tz * 13) % 4) * Math.PI) / 2, 0);
+        d.rotation.set(0, scYaw, 0);
         d.scale.set(1, 1, 1);
         d.updateMatrix();
         this.scarecrowInst.setMatrixAt(cScarecrow++, d.matrix);

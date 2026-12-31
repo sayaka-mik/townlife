@@ -1259,10 +1259,11 @@ export class NpcShopModal {
       modeSec.appendChild(staffRow);
     }
 
-    // Mini-Miyo Squad Capacity Upgrade Strip (10 -> 20 -> 30 Mini-Miyos!)
+    // Mini-Miyo Squad Capacity Upgrade Strip (10 -> 20 -> 30 Mini-Miyos!) + Stroll Parade Toggle
     const miniCap = hs.miniMiyoCapacity || 10;
     const nextMini = hs.nextMiniUpgrade || null;
     const qStat = hs.miniQueueStatus || { pending: 0, activeBots: 0 };
+    const strollMinisOn = Boolean(hs.strollMiniMiyosEnabled);
     const squadBar = document.createElement('div');
     squadBar.className = 'miyo-pin-row miyo-squad-bar';
     const canUpMini = Boolean(
@@ -1274,12 +1275,17 @@ export class NpcShopModal {
     squadBar.innerHTML = `
       <div class="msb-info">
         <strong>작은 미요 분대: ${miniCap} / 30마리</strong>
-        <span class="mrb-hint">출동 ${qStat.activeBots} · 대기 작업 ${qStat.pending} · 수확/기억재파종/통발/채광/벌목 지원 (동행 합산 최대 30마리)</span>
+        <span class="mrb-hint">출동 ${qStat.activeBots} · 대기 작업 ${qStat.pending} · 저녁~밤에는 큰 미요가 벤치·가로등·잔교에서 휴식</span>
       </div>
       <div class="miyo-assign-controls">
+        <button class="secondary-btn compact-btn ${strollMinisOn ? 'toggle-on' : ''}" id="btn-miyo-stroll-minis" type="button" title="산책 동행 모드일 때 작은 미요도 작업 없이 함께 따라다닙니다">${strollMinisOn ? '산책 작은미요 ON' : '산책 작은미요 OFF'}</button>
         ${miniBtnHtml}
       </div>
     `;
+    squadBar.querySelector('#btn-miyo-stroll-minis')?.addEventListener('click', () => {
+      this.callbacks.onHelperStrollMinisToggle?.(!strollMinisOn);
+      this.render();
+    });
     squadBar.querySelector('#btn-miyo-mini-upgrade')?.addEventListener('click', () => {
       this.callbacks.onHelperUpgradeMiniMiyo?.(hs.id);
       this.render();

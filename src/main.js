@@ -628,6 +628,7 @@ class TownLifeApp {
           outposts: this.parcelBuildings?.getOutposts?.() || [],
           roster: this.miyoManager.getRosterState(),
           replantSettings: this.miyoManager.getReplantSettings(),
+          strollMiniMiyosEnabled: this.miyoManager.getStrollMiniMiyosEnabled(),
           miniMiyoTier: target.miniMiyoTier || 1,
           miniMiyoCapacity: target.getMiniMiyoCapacity ? target.getMiniMiyoCapacity() : 10,
           nextMiniUpgrade: target.getNextMiniMiyoUpgrade ? target.getNextMiniMiyoUpgrade() : null,
@@ -747,6 +748,17 @@ class TownLifeApp {
           enabled
             ? `${target.displayName} 자동 숲 재건 ON (벌목 누적 시 자동 실행)`
             : `${target.displayName} 자동 숲 재건 OFF`,
+          'gain'
+        );
+        this._persistState();
+      },
+      onHelperStrollMinisToggle: (enabled) => {
+        const next = this.miyoManager.setStrollMiniMiyosEnabled(enabled);
+        this.audio.playUiClick();
+        this.hud.showToast(
+          next
+            ? '산책 동행 작은 미요 ON — 산책 모드에서 작은 미요도 함께 따라다닙니다!'
+            : '산책 동행 작은 미요 OFF — 산책 시 큰 미요만 조용히 동행합니다',
           'gain'
         );
         this._persistState();
@@ -1909,7 +1921,7 @@ class TownLifeApp {
       this.economy.inventory,
       aimOverride
     );
-    const res = this.tileGrid.applyAction(targets, slot.id, this.economy.inventory);
+    const res = this.tileGrid.applyAction(targets, slot.id, this.economy.inventory, this.player.yaw);
 
     if (res.actedCount === 0) {
       // Friendly mobile UX: tapping 사용·배치 at a pier edge with a non-applicable tool starts direct fishing
@@ -2741,18 +2753,23 @@ class TownLifeApp {
     this.parcelBuildings?.update(this.elapsedTime);
     this.oreManager.update(dt);
     this.npcManager.update(this.elapsedTime);
+    const curDayPhase = this.dayNight.getPhaseInfo()?.phase || 'day';
+    const isPausedSim = this._isAnyModalOpen() || this.isSleeping;
     this.miyoManager?.update(
       dt,
       this.elapsedTime,
       this.player.position,
       this.player.yaw,
-      this._isAnyModalOpen() || this.isSleeping
+      isPausedSim,
+      curDayPhase
     );
     this.miniMiyoSwarm?.update(
       dt,
       this.elapsedTime,
       this.player.position,
-      this._isAnyModalOpen() || this.isSleeping
+      this.player.yaw,
+      isPausedSim,
+      curDayPhase
     );
     this.wildlifeManager?.update(
       dt,

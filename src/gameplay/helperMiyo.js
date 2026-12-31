@@ -104,8 +104,11 @@ export class HelperMiyo {
     this.scanCooldown = 0.25;
     this.offchunkCooldown = 6.0;
     this.pendingTarget = null; // { kind: 'crop'|'fish_trap'|'ore'|'tree', tx?, tz?, node?, tree?, x, z }
+    this.offDuty = null; // { kind: 'bench'|'lamp'|'pier'|'plaza', key, x, z, lookYaw, timer, seated }
+    this._offDutyCycle = 0;
     this.lastActionLabel = '';
     this._labelKey = '';
+    this._upAxis = new THREE.Vector3(0, 1, 0);
 
     // Local Grid A* pathfinding state
     this._path = [];
@@ -342,7 +345,13 @@ export class HelperMiyo {
 
   _refreshNameplate() {
     const modeDef = MIYO_MODES.find((m) => m.id === this.mode) || MIYO_MODES[0];
-    const labelMode = this.joined ? modeDef.short : '대기';
+    let labelMode = this.joined ? modeDef.short : '대기';
+    if (this.offDuty && this.joined) {
+      if (this.offDuty.kind === 'bench') labelMode = '휴식·벤치';
+      else if (this.offDuty.kind === 'lamp') labelMode = '휴식·가로등';
+      else if (this.offDuty.kind === 'pier') labelMode = '휴식·잔교';
+      else labelMode = '퇴근 산책';
+    }
     const parcelTag =
       (this.mode === 'zone' || this.mode === 'staff') && this.assignedParcel
         ? `(${this.assignedParcel})`
@@ -972,14 +981,92 @@ export class HelperMiyo {
     return this.performWorkAction(tgt, center, { quiet: true });
   }
 
-  update(dt, elapsedTime, playerPos, playerYaw = 0, paused = false, followIndex = 0, claimedKeys = null) {
+  _pickOffDutySpot(center, claimedOffDutyKeys = null) {
+    const spots = this.tileGrid?.getOffDutySpotsNear?.(center, 28) || [];
+    const benches = spots.filter((s) => s.kind === 'bench' && !(claimedOffDutyKeys && claimedOffDutyKeys.has(s.key)));
+    const lamps = spots.filter((s) => s.kind === 'lamp');
+    const piers = spots.filter((s) => s.kind === 'pier' && !(claimedOffDutyKeys && claimedOffDutyKeys.has(s.key)));
+
+    const idSeed = (this.id.charCodeAt(0) - 65) + this._offDutyCycle++;
+    const orderedBuckets = [];
+    if (benches.length > 0) orderedBuckets.push(benches);
+    if (lamps.length > 0) orderedBuckets.push(lamps);
+    if (piers.length > 0) orderedBuckets.push(piers);
+
+    if (orderedBuckets.length > 0) {
+      const bucket = orderedBuckets[idSeed % orderedBuckets.length];
+      const pick = bucket[Math.floor(idSeed / orderedBuckets.length) % bucket.length];
+      if (pick.kind === 'lamp') {
+        // Stand slightly beside the glowing street lamp, facing inward to chat under the warm halo
+        const ang = ((this.id.charCodeAt(0) * 1.9 + this._offDutyCycle * 1.1) % (Math.PI * 2));
+        const sx = pick.x + Math.cos(ang) * 1.35;
+        const sz = pick.z + Math.sin(ang) * 1.35;
+        const safe = this._findSafeSpotNear(sx, sz, null, 0.45);
+        return {
+          kind: 'lamp',
+          key: `${pick.key}:${this.id}`,
+          x: safe.x,
+          z: safe.z,
+          lookYaw: Math.atan2(pick.x - safe.x, pick.z - safe.z),
+          timer: 18 + (idSeed % 6),
+          seated: false,
+        };
+      }
+      if (pick.kind === 'bench') {
+        return {
+          kind: 'bench',
+          key: pick.key,
+          x: pick.x,
+          z: pick.z,
+          lookYaw: pick.lookYaw,
+          timer: 20 + (idSeed % 8),
+          seated: false,
+        };
+      }
+      return {
+        kind: 'pier',
+        key: pick.key,
+        x: pick.x,
+        z: pick.z,
+        lookYaw: pick.lookYaw,
+        timer: 18 + (idSeed % 7),
+        seated: false,
+      };
+    }
+
+    // Fallback: cozy evening stroll point near village / anchor
+    const ang = ((this.id.charCodeAt(0) * 1.3 + this._offDutyCycle * 2.1) % (Math.PI * 2));
+    const r = 3.2 + (idSeed % 4) * 1.8;
+    const safe = this._findSafeSpotNear(center.x + Math.cos(ang) * r, center.z + Math.sin(ang) * r, null, 0.65);
+    return {
+      kind: 'plaza',
+      key: `plaza:${this.id}:${this._offDutyCycle}`,
+      x: safe.x,
+      z: safe.z,
+      lookYaw: ang + Math.PI,
+      timer: 12 + (idSeed % 6),
+      seated: false,
+    };
+  }
+
+  update(
+    dt,
+    elapsedTime,
+    playerPos,
+    playerYaw = 0,
+    paused = false,
+    followIndex = 0,
+    claimedKeys = null,
+    dayPhase = 'day',
+    claimedOffDutyKeys = null
+  ) {
     const distToPlayer = this.getDistanceTo(playerPos);
     const isStationaryMode = this.mode === 'zone' || this.mode === 'staff';
     this.isFarCulled = isStationaryMode && distToPlayer > 140;
 
     if (this.isFarCulled) {
       this.group.visible = false;
-      if (!paused) this.tickOffchunk(dt);
+      if (!paused && dayPhase !== 'dusk' && dayPhase !== 'night') this.tickOffchunk(dt);
       return;
     }
     this.group.visible = true;
@@ -990,7 +1077,8 @@ export class HelperMiyo {
         this.label.visible = false;
       } else {
         this.label.visible = true;
-        this.label.quaternion.copy(this.camera.quaternion);
+        // Compensate parent group Y-rotation so nameplate always faces camera upright & unmirrored!
+        this.label.quaternion.setFromAxisAngle(this._upAxis, -this.yaw).multiply(this.camera.quaternion);
         const t = Math.max(0, Math.min(1, (distToPlayer - 18) / 24));
         const sc = 1.0 - t * 0.28;
         this.label.scale.set(sc, sc, 1);
@@ -1005,17 +1093,40 @@ export class HelperMiyo {
     if (this.scanCooldown > 0) this.scanCooldown = Math.max(0, this.scanCooldown - dt);
     if (this._pathReplanTimer > 0) this._pathReplanTimer = Math.max(0, this._pathReplanTimer - dt);
 
-    // 1. Determine movement goal
+    // 1. Determine movement goal (in-game Dusk/Night Off-Duty vs Daytime Work)
+    const isOffDutyPhase = (dayPhase === 'dusk' || dayPhase === 'night') && this.joined && isStationaryMode;
     let goalX = this.position.x;
     let goalZ = this.position.z;
     let stopDist = 0.2;
 
-    if (this.mode === 'staff') {
-      const anchor = this.anchor || this.position;
-      goalX = anchor.x;
-      goalZ = anchor.z;
-      stopDist = 0.9;
-    } else if (this.joined && this.mode !== 'stroll') {
+    if (isOffDutyPhase) {
+      if (this.pendingTarget) {
+        this.pendingTarget = null;
+        this._clearPath();
+      }
+      const center = this.anchor || this.position;
+      if (!this.offDuty || this.offDuty.timer <= 0) {
+        this.offDuty = this._pickOffDutySpot(center, claimedOffDutyKeys);
+        this._clearPath();
+        this._refreshNameplate();
+      } else {
+        this.offDuty.timer -= dt;
+      }
+      goalX = this.offDuty.x;
+      goalZ = this.offDuty.z;
+      stopDist = this.offDuty.kind === 'bench' ? 0.35 : 0.75;
+    } else {
+      if (this.offDuty) {
+        this.offDuty = null;
+        this._clearPath();
+        this._refreshNameplate();
+      }
+      if (this.mode === 'staff') {
+        const anchor = this.anchor || this.position;
+        goalX = anchor.x;
+        goalZ = anchor.z;
+        stopDist = 0.9;
+      } else if (this.joined && this.mode !== 'stroll') {
       const workCenter = this._getWorkCenter(playerPos);
       if (!this.pendingTarget && this.scanCooldown <= 0) {
         this.scanCooldown = 0.35;
@@ -1094,20 +1205,21 @@ export class HelperMiyo {
         }
         stopDist = 1.55;
       }
-    } else {
-      // Stroll mode: fan beside player (fallback to player pos on narrow piers/bridges)
-      const side = (followIndex % 2 === 0 ? -1 : 1) * (1.5 + Math.floor(followIndex / 2) * 1.3);
-      const back = 1.8 + Math.floor(followIndex / 3) * 1.4;
-      const fanX = playerPos.x - Math.sin(playerYaw) * back + Math.cos(playerYaw) * side;
-      const fanZ = playerPos.z - Math.cos(playerYaw) * back - Math.sin(playerYaw) * side;
-      if (this._isWalkableForPath(fanX, fanZ)) {
-        goalX = fanX;
-        goalZ = fanZ;
       } else {
-        goalX = playerPos.x;
-        goalZ = playerPos.z;
+        // Stroll mode: fan beside player (fallback to player pos on narrow piers/bridges)
+        const side = (followIndex % 2 === 0 ? -1 : 1) * (1.5 + Math.floor(followIndex / 2) * 1.3);
+        const back = 1.8 + Math.floor(followIndex / 3) * 1.4;
+        const fanX = playerPos.x - Math.sin(playerYaw) * back + Math.cos(playerYaw) * side;
+        const fanZ = playerPos.z - Math.cos(playerYaw) * back - Math.sin(playerYaw) * side;
+        if (this._isWalkableForPath(fanX, fanZ)) {
+          goalX = fanX;
+          goalZ = fanZ;
+        } else {
+          goalX = playerPos.x;
+          goalZ = playerPos.z;
+        }
+        stopDist = 1.45;
       }
-      stopDist = 1.45;
     }
 
     // Soft catch-up teleport if player warped far away in follow/stroll mode
@@ -1120,6 +1232,7 @@ export class HelperMiyo {
     const directDist = Math.hypot(goalX - this.position.x, goalZ - this.position.z);
 
     if (directDist > stopDist) {
+      if (this.offDuty) this.offDuty.seated = false;
       const walkFn = (wx, wz) => this._isWalkableForPath(wx, wz);
 
       // Pop any waypoints we've already reached
@@ -1239,11 +1352,22 @@ export class HelperMiyo {
           this._markTargetUnreachable(this.pendingTarget, elapsedTime, 8.0);
           this.pendingTarget = null;
           this._clearPath();
+        } else if (this._stuckTimer > 2.2 && this.offDuty) {
+          // Pick a different cozy evening spot if blocked
+          this.offDuty.timer = 0;
+          this._clearPath();
         }
       }
     } else {
       this.isMoving = false;
       this._clearPath();
+      if (this.offDuty) {
+        this.offDuty.seated = this.offDuty.kind === 'bench';
+        let diff = (this.offDuty.lookYaw || 0) - this.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.yaw += diff * Math.min(1, dt * 8);
+      }
       // Execute pending work action when in range!
       if (this.pendingTarget && this.actionCooldown <= 0) {
         const tgt = this.pendingTarget;
@@ -1260,12 +1384,14 @@ export class HelperMiyo {
       }
     }
 
-    const groundY = Math.max(this._sampleGroundY(this.position.x, this.position.z), -0.45);
+    const isSeated = Boolean(this.offDuty && this.offDuty.seated);
+    const seatOffset = isSeated ? 0.16 : 0;
+    const groundY = Math.max(this._sampleGroundY(this.position.x, this.position.z), -0.45) + seatOffset;
     this.position.y += (groundY - this.position.y) * Math.min(1, dt * 14);
     this.group.position.copy(this.position);
     this.group.rotation.y = this.yaw;
 
-    // 3. Cute procedural animation (walking swing + bunny ear bounce + work wave)
+    // 3. Cute procedural animation (walking swing + seated bench pose + lamp chat + bunny ear bounce)
     if (this.isMoving) {
       const s = Math.sin(this.walkCycle);
       this.leftLegPivot.rotation.x = s * 0.55;
@@ -1275,6 +1401,15 @@ export class HelperMiyo {
       this.bodyPivot.position.y = Math.abs(Math.cos(this.walkCycle)) * 0.05;
       this.leftEarPivot.rotation.x = Math.sin(this.walkCycle * 1.1) * 0.14 - 0.06;
       this.rightEarPivot.rotation.x = Math.sin(this.walkCycle * 1.1 + 0.4) * 0.14 - 0.06;
+    } else if (isSeated) {
+      // Relaxed seated pose on wood_bench facing outward along bench yaw
+      this.leftLegPivot.rotation.x += (-1.28 - this.leftLegPivot.rotation.x) * Math.min(1, dt * 10);
+      this.rightLegPivot.rotation.x += (-1.28 - this.rightLegPivot.rotation.x) * Math.min(1, dt * 10);
+      this.leftArmPivot.rotation.x += (-0.32 - this.leftArmPivot.rotation.x) * Math.min(1, dt * 8);
+      this.rightArmPivot.rotation.x += (-0.32 - this.rightArmPivot.rotation.x) * Math.min(1, dt * 8);
+      this.bodyPivot.position.y = -0.14 + Math.sin(elapsedTime * 2.0) * 0.015;
+      this.leftEarPivot.rotation.x = Math.sin(elapsedTime * 1.8) * 0.06;
+      this.rightEarPivot.rotation.x = Math.sin(elapsedTime * 1.8 + 0.5) * 0.06;
     } else {
       this.leftLegPivot.rotation.x *= Math.pow(0.05, dt);
       this.rightLegPivot.rotation.x *= Math.pow(0.05, dt);
@@ -1284,6 +1419,10 @@ export class HelperMiyo {
       if (this.workTimer > 0) {
         this.leftArmPivot.rotation.x = -0.75 + Math.sin(elapsedTime * 18) * 0.5;
         this.rightArmPivot.rotation.x = -0.95 + Math.sin(elapsedTime * 18 + 0.9) * 0.42;
+      } else if (this.offDuty && this.offDuty.kind === 'lamp') {
+        // Gentle cheerful evening chat gesture beneath street lamp
+        this.leftArmPivot.rotation.x = -0.25 + Math.sin(elapsedTime * 3.2) * 0.16;
+        this.rightArmPivot.rotation.x = -0.3 + Math.cos(elapsedTime * 2.8) * 0.18;
       } else {
         this.leftArmPivot.rotation.x *= Math.pow(0.05, dt);
         this.rightArmPivot.rotation.x *= Math.pow(0.05, dt);
